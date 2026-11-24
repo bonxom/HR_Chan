@@ -5,8 +5,8 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { AccountPage } from "@/features/auth/AccountPage";
+import { ConsentActionPage } from "@/features/candidates/ConsentActionPage";
 import { HrDashboardOverview } from "@/features/hr/HrDashboardOverview";
-import { JobBoard } from "@/features/jobs/JobBoard";
 import { DashboardLayout } from "@/shared/layouts/DashboardLayout";
 import { CSRF_ROUTE, jsonResponse, stubFetch } from "@/test/apiStub";
 import { accountJson } from "@/test/fixtures";
@@ -87,10 +87,10 @@ describe("MockDataIndicator", () => {
     expect(await screen.findByTestId("mock-data-banner")).toBeInTheDocument();
   });
 
-  it("renders the mock data banner on the candidate job board", () => {
+  it("renders the mock data banner on mocked candidate action pages", () => {
     render(
       <MemoryRouter>
-        <JobBoard />
+        <ConsentActionPage />
       </MemoryRouter>,
     );
 

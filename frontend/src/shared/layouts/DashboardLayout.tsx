@@ -68,7 +68,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
       label: "Tuyển dụng",
       items: [
         { label: "Tổng quan Tuyển dụng", path: "/app/hr", icon: BarChart3, isMock: true },
-        { label: "Tin tuyển dụng & Tiêu chí", path: "/app/hr/jobs", icon: Briefcase, isMock: true },
+        { label: "Tin tuyển dụng & Tiêu chí", path: "/app/hr/jobs", icon: Briefcase, isMock: false },
         { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon, isMock: true },
         { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar, isMock: true },
         { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText, isMock: true },
@@ -97,149 +97,208 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Thử việc",
       items: [
-        { label: "Nhiệm vụ thử việc của tôi", path: "/app/trainee", icon: CheckSquare, isMock: true },
-        { label: "Kết quả đánh giá", path: "/app/trainee/results", icon: FileText, isMock: true },
+        { label: "Nhiệm vụ & Tiến độ của tôi", path: "/app/trainee", icon: CheckSquare, isMock: true },
       ],
     });
   }
+
   groups.push({ label: "Cá nhân", items: [ACCOUNT_ITEM] });
   return groups;
 }
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+function roleBadge(account: AuthAccount): string {
+  if (account.accountType === "ADMIN") return "Quản trị viên";
+  return account.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ") || "Nhân viên";
 }
 
-interface SidebarProps {
+interface SidebarContentProps {
   account: AuthAccount;
   groups: NavGroup[];
-  roleSummary: string;
   collapsed: boolean;
-  onToggleCollapse?: () => void;
+  onToggleCollapsed?: () => void;
   onNavigate?: () => void;
+  onOpenPalette: () => void;
   onLogout: () => void;
 }
 
-function Sidebar({ account, groups, roleSummary, collapsed, onToggleCollapse, onNavigate, onLogout }: SidebarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+function SidebarContent({
+  account,
+  groups,
+  collapsed,
+  onToggleCollapsed,
+  onNavigate,
+  onOpenPalette,
+  onLogout,
+}: SidebarContentProps) {
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   return (
     <div className="flex h-full flex-col">
-      <div className={`flex h-14 shrink-0 items-center gap-2.5 ${collapsed ? "justify-center px-2" : "px-4"}`}>
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]">
-          <Briefcase className="h-4 w-4" />
-        </span>
-        {!collapsed && (
-          <div className="min-w-0 leading-tight">
-            <div className="text-[15px] font-semibold text-ink">HR_Chan</div>
-            <div className="text-xs text-ink-subtle">Workspace nội bộ</div>
-          </div>
+      {/* Brand */}
+      <div className="flex h-16 items-center justify-between border-b border-line px-4">
+        <Link to="/app" onClick={onNavigate} className="flex items-center gap-2.5 overflow-hidden">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]">
+            <Briefcase className="h-4 w-4" />
+          </span>
+          {!collapsed && (
+            <div className="truncate">
+              <span className="block text-sm font-semibold tracking-tight text-ink">HR_Chan</span>
+              <span className="block text-[11px] text-ink-subtle">Hệ thống nội bộ</span>
+            </div>
+          )}
+        </Link>
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            className="hidden rounded-control p-1 text-ink-subtle hover:bg-white/60 hover:text-ink md:inline-flex"
+          >
+            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
+          </button>
         )}
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-3">
+      {/* Quick Search Trigger */}
+      <div className="p-3">
+        <button
+          type="button"
+          onClick={onOpenPalette}
+          className={`flex w-full items-center gap-2 rounded-control border border-line bg-surface/60 text-xs text-ink-muted transition-colors hover:border-line-strong hover:bg-surface ${
+            collapsed ? "justify-center px-2 py-2" : "px-3 py-2"
+          }`}
+          title="Tìm kiếm nhanh (Ctrl+K)"
+        >
+          <Search className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+          {!collapsed && (
+            <>
+              <span className="flex-1 text-left">Tìm nhanh...</span>
+              <kbd className="rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-mono text-ink-subtle">
+                ⌘K
+              </kbd>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
         {groups.map((group) => (
-          <div key={group.label}>
-            {!collapsed && <p className="mb-1 px-2.5 text-xs font-medium text-ink-subtle">{group.label}</p>}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end
-                    onClick={onNavigate}
-                    title={collapsed ? item.label : undefined}
-                    className={({ isActive }) =>
-                      `flex h-9 items-center gap-2.5 rounded-control text-[13px] transition-colors ${
-                        collapsed ? "justify-center px-0" : "px-2.5"
-                      } ${
-                        isActive
-                          ? "bg-white/90 font-medium text-ink shadow-[inset_0_1px_0_rgba(255,255,255,1),0_1px_4px_rgba(15,60,50,0.14)]"
-                          : "text-ink-muted hover:bg-white/50 hover:text-ink"
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-brand" : ""}`} />
-                        <span className={collapsed ? "sr-only" : "flex-1 truncate"}>{item.label}</span>
-                        {item.isMock && !collapsed && <MockDataBadge variant="sidebar" />}
-                        {item.isMock && collapsed && <span className="sr-only">MOCK</span>}
-                      </>
-                    )}
-                  </NavLink>
-                );
-              })}
-            </div>
+          <div key={group.label} className="space-y-1">
+            {!collapsed && (
+              <p className="px-2 pb-1 text-[11px] font-medium tracking-wider text-ink-subtle uppercase">
+                {group.label}
+              </p>
+            )}
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end={item.path === "/app" || item.path === "/app/hr"}
+                  onClick={onNavigate}
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) =>
+                    `group relative flex items-center gap-2.5 rounded-control text-sm transition-all ${
+                      collapsed ? "justify-center p-2.5" : "px-3 py-2"
+                    } ${
+                      isActive
+                        ? "bg-brand text-white shadow-[0_1px_2px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.2)] font-medium"
+                        : "text-ink hover:bg-white/60"
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-ink-muted group-hover:text-ink"}`} />
+                      {!collapsed && (
+                        <>
+                          <span className="flex-1 truncate">{item.label}</span>
+                          {item.isMock && (
+                            <MockDataBadge variant="sidebar" className={isActive ? "!text-white/80 !border-white/30" : ""} />
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
           </div>
         ))}
       </nav>
 
-      <div className="shrink-0 border-t border-white/70 p-2">
-        <div className="relative">
-          {menuOpen && (
-            <div className={`absolute bottom-full left-0 right-0 mb-2 rounded-xl p-3 text-[13px] ${GLASS_LAYER} ${collapsed ? "w-60" : ""}`}>
-              <p className="truncate font-medium text-ink">{account.email}</p>
-              <p className="mt-1 text-xs leading-relaxed text-ink-subtle">
-                Phiên làm việc dùng cookie an toàn; quyền hạn do máy chủ quyết định.
-              </p>
-              <div className="mt-2 space-y-0.5 border-t border-line/80 pt-2">
-                <Link
-                  to="/"
-                  className="flex items-center gap-2 rounded-control px-2 py-1.5 text-ink-muted hover:bg-ink/5 hover:text-ink"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" /> Về Cổng ứng viên
-                </Link>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-left text-danger-ink hover:bg-danger-soft"
-                >
-                  <LogOut className="h-3.5 w-3.5" /> Đăng xuất
-                </button>
-              </div>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-label="Tài khoản hiện hành"
-            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-control p-2 text-left transition-colors hover:bg-white/50 ${
-              collapsed ? "justify-center" : ""
+      {/* User Card */}
+      <div className="relative border-t border-line p-3">
+        {userMenuOpen && (
+          <div
+            className={`absolute bottom-full mb-2 rounded-2xl border border-line bg-surface p-1 shadow-lg ${
+              collapsed ? "left-3 w-56" : "left-3 right-3"
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-ink">
-              {initials(account.fullName)}
-            </span>
-            {!collapsed && (
-              <>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium text-ink">{account.fullName}</span>
-                  <span className="block truncate text-xs text-ink-subtle">{roleSummary}</span>
-                </span>
-                <ChevronUp className={`h-4 w-4 shrink-0 text-ink-subtle transition-transform ${menuOpen ? "" : "rotate-180"}`} />
-              </>
-            )}
-          </button>
-        </div>
-        {onToggleCollapse && (
+            <Link
+              to="/app/account"
+              onClick={() => {
+                setUserMenuOpen(false);
+                onNavigate?.();
+              }}
+              className="flex items-center gap-2 rounded-control px-3 py-2 text-xs font-medium text-ink hover:bg-white/70"
+            >
+              <UserCheck className="h-3.5 w-3.5 text-ink-muted" /> Xem thông tin tài khoản
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setUserMenuOpen(false);
+                onLogout();
+              }}
+              className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-xs font-medium text-danger-ink hover:bg-danger-surface/60"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Đăng xuất
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setUserMenuOpen((open) => !open)}
+          className={`flex w-full items-center gap-2.5 rounded-control p-2 text-left transition-colors hover:bg-white/60 ${
+            collapsed ? "justify-center" : ""
+          }`}
+          aria-expanded={userMenuOpen}
+          aria-label="Menu tài khoản"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-surface font-semibold text-brand text-xs">
+            {account.fullName.charAt(0).toUpperCase()}
+          </span>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink">{account.fullName}</p>
+              <p className="truncate text-[11px] text-ink-subtle">{account.email}</p>
+            </div>
+          )}
+          {!collapsed && <ChevronUp className={`h-3.5 w-3.5 text-ink-subtle transition-transform ${userMenuOpen ? "" : "rotate-180"}`} />}
+        </button>
+
+        {!collapsed && (
           <button
             type="button"
-            onClick={onToggleCollapse}
-            className="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-control text-xs text-ink-subtle hover:bg-white/50 hover:text-ink"
+            onClick={onToggleCollapsed}
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-control py-1 text-[11px] text-ink-subtle hover:text-ink"
           >
-            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
-            {!collapsed && "Thu gọn"}
+            <ChevronsLeft className="h-3.5 w-3.5" />
+            Thu gọn
           </button>
         )}
       </div>
     </div>
   );
 }
+
+// Các trang này dùng API thật nên không hiện cảnh báo dữ liệu minh họa.
+// Những màn hình tuyển dụng chưa tích hợp API vẫn giữ cảnh báo để tránh hiểu nhầm.
+const API_BACKED_PATHS = new Set(["/app/hr/jobs", "/app/account"]);
 
 export function DashboardLayout() {
   const { account, logout } = useAuth();
@@ -262,108 +321,130 @@ export function DashboardLayout() {
   if (!account) return null;
 
   const groups = navigationFor(account);
-  const roleSummary =
-    account.accountType === "ADMIN"
-      ? "Quản trị hệ thống"
-      : account.roles.map((role) => ROLE_LABELS[role] ?? role).join(", ");
 
   const commands: CommandItem[] = groups.flatMap((group) =>
     group.items.map((item) => ({ label: item.label, to: item.path, icon: item.icon, group: group.label })),
   );
-  const current = commands
-    .filter((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))
-    .sort((a, b) => b.to.length - a.to.length)[0];
 
-  const handleLogout = () => void logout();
-  const sidebarProps = { account, groups, roleSummary, onLogout: handleLogout };
+  const handleLogout = async () => {
+    await logout();
+  };
 
   return (
     <div className="relative isolate flex min-h-screen bg-canvas text-ink">
       <AmbientBackdrop />
 
+      {/* Desktop Sidebar with Liquid Glass */}
       <aside
-        className={`sticky top-3 my-3 ml-3 hidden h-[calc(100vh-1.5rem)] shrink-0 overflow-hidden rounded-2xl transition-[width] duration-200 lg:block ${GLASS_BAR} ${
-          collapsed ? "w-16" : "w-64"
+        className={`relative z-20 hidden md:block transition-[width] duration-200 ease-out p-3 ${
+          collapsed ? "w-20" : "w-64"
         }`}
       >
-        <Sidebar {...sidebarProps} collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} />
+        <div className={`sticky top-3 h-[calc(100vh-24px)] rounded-3xl ${GLASS_LAYER}`}>
+          <SidebarContent
+            account={account}
+            groups={groups}
+            collapsed={collapsed}
+            onToggleCollapsed={() => setCollapsed((c) => !c)}
+            onOpenPalette={() => setPaletteOpen(true)}
+            onLogout={handleLogout}
+          />
+        </div>
       </aside>
 
+      {/* Mobile Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Điều hướng">
-          <button
-            type="button"
-            aria-label="Đóng menu"
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="fixed inset-0 bg-ink/30 backdrop-blur-xs transition-opacity"
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]"
           />
-          <div className={`relative h-full w-72 rounded-r-2xl ${GLASS_LAYER}`}>
-            <button
-              type="button"
-              aria-label="Đóng menu"
-              onClick={() => setDrawerOpen(false)}
-              className="absolute right-3 top-3.5 z-10 cursor-pointer rounded-control p-1.5 text-ink-muted hover:bg-ink/5"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <Sidebar {...sidebarProps} collapsed={false} onNavigate={() => setDrawerOpen(false)} />
+          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] p-3">
+            <div className={`h-full rounded-3xl ${GLASS_LAYER}`}>
+              <div className="flex h-14 items-center justify-between border-b border-line px-4">
+                <span className="text-sm font-semibold text-ink">Điều hướng</span>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="rounded-control p-1 text-ink-subtle hover:text-ink"
+                  aria-label="Đóng thanh điều hướng"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <SidebarContent
+                account={account}
+                groups={groups}
+                collapsed={false}
+                onNavigate={() => setDrawerOpen(false)}
+                onOpenPalette={() => {
+                  setDrawerOpen(false);
+                  setPaletteOpen(true);
+                }}
+                onLogout={handleLogout}
+              />
+            </div>
           </div>
         </div>
       )}
 
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className={`sticky top-3 z-30 mx-3 mt-3 flex h-14 items-center gap-3 rounded-2xl px-3 sm:px-4 ${GLASS_BAR}`}>
-          <button
-            type="button"
-            aria-label="Mở menu"
-            onClick={() => setDrawerOpen(true)}
-            className="cursor-pointer rounded-control p-1.5 text-ink-muted hover:bg-white/60 lg:hidden"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="min-w-0 truncate text-sm text-ink-muted">
-            <span>{account.accountType === "ADMIN" ? "Quản trị" : "Workspace"}</span>
-            {current && (
-              <>
-                <span className="mx-2 text-line-strong">/</span>
-                <span className="font-medium text-ink">{current.label}</span>
-              </>
-            )}
-          </div>
+        {/* Top App Bar */}
+        <header className="sticky top-3 z-30 px-3 sm:px-6">
+          <div className={`flex h-14 items-center justify-between gap-3 rounded-2xl px-4 ${GLASS_BAR}`}>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="rounded-control p-1.5 text-ink hover:bg-white/60 md:hidden"
+                aria-label="Mở menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <Link
+                to="/"
+                className="hidden items-center gap-1.5 text-xs text-ink-subtle hover:text-ink lg:inline-flex"
+              >
+                <ArrowLeft className="h-3 w-3" /> Cổng ứng viên
+              </Link>
+            </div>
 
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="hidden h-9 w-64 cursor-pointer items-center gap-2 rounded-control border border-white/80 bg-white/55 px-3 text-left text-sm text-ink-subtle transition-colors hover:bg-white/85 md:flex"
-            >
-              <Search className="h-4 w-4" />
-              <span className="flex-1">Đi tới trang…</span>
-              <kbd className="rounded border border-line bg-surface/80 px-1.5 text-[11px] font-medium text-ink-muted">Ctrl K</kbd>
-            </button>
-            <button
-              type="button"
-              aria-label="Đi tới trang"
-              onClick={() => setPaletteOpen(true)}
-              className="cursor-pointer rounded-control p-2 text-ink-muted hover:bg-white/60 md:hidden"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-            <Badge variant={account.accountType === "ADMIN" ? "danger" : "neutral"}>
-              {account.accountType === "ADMIN" ? "Quản trị" : "Nhân viên"}
-            </Badge>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-control px-3 text-[13px] font-medium text-ink-muted transition-colors hover:bg-white/60 hover:text-ink sm:inline-flex"
-            >
-              <LogOut className="h-4 w-4" /> Đăng xuất
-            </button>
+            <div className="flex items-center gap-2.5">
+              <Badge variant="neutral" size="sm" className="hidden sm:inline-flex">
+                {roleBadge(account)}
+              </Badge>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex h-9 items-center gap-2 rounded-control border border-line bg-surface/70 px-3 text-xs text-ink-subtle transition-colors hover:border-line-strong hover:bg-surface"
+              >
+                <Search className="h-3.5 w-3.5 text-ink-subtle" />
+                <span className="hidden sm:inline">Tìm kiếm</span>
+                <kbd className="hidden rounded border border-line bg-canvas px-1 text-[10px] sm:inline">
+                  ⌘K
+                </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-control px-3 text-[13px] font-medium text-ink-muted transition-colors hover:bg-white/60 hover:text-ink sm:inline-flex"
+              >
+                <LogOut className="h-4 w-4" /> Đăng xuất
+              </button>
+            </div>
           </div>
         </header>
 
         <main className="flex-1 px-3 pb-10 pt-6 sm:px-6">
           <div className="mx-auto max-w-7xl space-y-6">
+            {account.accountType === "EMPLOYEE" && !API_BACKED_PATHS.has(location.pathname.replace(/\/+$/, "")) && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                Dữ liệu nghiệp vụ trên các màn hình này là dữ liệu minh họa đóng gói trong ứng
+                dụng, không phải dữ liệu được bảo vệ bởi API. Phân quyền máy chủ chỉ áp dụng cho
+                tài khoản, phiên đăng nhập và nhật ký kiểm toán.
+              </p>
+            )}
             <Outlet />
           </div>
         </main>
