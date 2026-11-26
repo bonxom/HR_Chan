@@ -75,9 +75,11 @@ describe("MockDataIndicator", () => {
     const nav = screen.getByRole("navigation");
     const hrLink = within(nav).getByRole("link", { name: /Tổng quan Tuyển dụng/ });
     const accountLink = within(nav).getByRole("link", { name: /Tài khoản của tôi/ });
+    const pipelineLink = within(nav).getByRole("link", { name: /Pipeline Hồ sơ ứng tuyển/ });
 
     expect(within(hrLink).getByText("MOCK")).toBeInTheDocument();
     expect(within(accountLink).queryByText("MOCK")).not.toBeInTheDocument();
+    expect(within(pipelineLink).queryByText("MOCK")).not.toBeInTheDocument();
   });
 
   it("renders the mock data banner on mocked workspace and candidate pages", async () => {

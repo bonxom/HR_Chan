@@ -9,6 +9,7 @@ EXPECTED_PATHS = {
     "/api/v1/candidates/submissions",
     "/api/v1/applications/otp",
     "/api/v1/applications",
+    "/api/v1/applications/{application_id}",
     "/api/v1/public/jobs",
     "/api/v1/public/jobs/{job_id}",
     "/api/v1/auth/login",

@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.modules.recruitment.models import JobStatus
 
@@ -49,6 +49,7 @@ class CriterionIn(_In):
     description: str = Field(min_length=1, max_length=CRITERION_DESCRIPTION_MAX)
     is_mandatory: bool = False
     weight: Weight
+    threshold: Threshold | None = None
 
 
 class CriteriaIn(_In):
@@ -128,6 +129,11 @@ class CriterionOut(BaseModel):
     description: str
     is_mandatory: bool
     weight: Decimal
+    threshold: Decimal | None
+
+    @field_serializer("threshold", when_used="json")
+    def serialize_threshold(self, value: Decimal | None) -> str | None:
+        return format(value, ".2f") if value is not None else None
 
 
 class CriteriaSetOut(BaseModel):

@@ -145,6 +145,41 @@ const jobPosts = (calls: RecordedRequest[]) =>
 
 const fastApi422 = (detail: unknown[]) => jsonResponse({ detail }, 422);
 
+describe("HrJobManagement — criterion threshold roundtrip", () => {
+  it("creates a job with a configured criterion threshold", async () => {
+    const { calls } = stubFetch(hrRoutes({ "POST /api/v1/jobs": () => jsonResponse(jobDetailJson(), 201) }));
+    const user = await openCreate();
+    await fillValidPublishForm(user);
+    fireEvent.change(screen.getByLabelText("Ngưỡng đạt tiêu chí 1"), { target: { value: "85.50" } });
+    await user.click(formButton("Đăng tin"));
+    await waitFor(() => expect(jobPosts(calls)).toHaveLength(1));
+    expect(jobPosts(calls)[0].body).toMatchObject({ criteria: { criteria: [{ threshold: 85.5 }] } });
+  });
+
+  it("loads a saved threshold and saves a new version with zero and an unset mandatory threshold", async () => {
+    const detail = jobDetailJson();
+    detail.current_criteria!.criteria[0].threshold = "85.50";
+    detail.current_criteria!.criteria[1].threshold = "60.00";
+    const { calls } = stubFetch(hrRoutes({
+      "GET /api/v1/jobs/1": () => jsonResponse(detail),
+      "PUT /api/v1/jobs/1/criteria": () => jsonResponse(jobDetailJson({ version: 2 })),
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText("Lập trình viên Backend Python")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Bộ tiêu chí" }));
+    const first = await screen.findByLabelText("Ngưỡng đạt tiêu chí 1");
+    expect(first).toHaveValue(85.5);
+    await user.clear(first);
+    expect(screen.getByText("Chưa có ngưỡng đạt, hồ sơ sẽ cần HR đánh giá.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Ngưỡng đạt tiêu chí 2"), { target: { value: "0" } });
+    await user.click(screen.getByRole("button", { name: "Lưu phiên bản mới" }));
+    const saves = () => calls.filter((call) => call.method === "PUT" && call.path === "/api/v1/jobs/1/criteria");
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0].body).toMatchObject({ version: 1, criteria: [{ threshold: null }, { threshold: 0 }] });
+  });
+});
+
 describe("HrJobManagement — danh sách", () => {
   it("hiển thị tin từ API, không có cột ngưỡng và không còn dữ liệu giả", async () => {
     stubFetch(
@@ -529,8 +564,8 @@ describe("HrJobManagement — bộ tiêu chí", () => {
       auto_invite_threshold: null,
       interviewer_ids: ["iv-1"],
       criteria: [
-        { name: "Python", description: "Kinh nghiệm Python", is_mandatory: true, weight: 60 },
-        { name: "SQL", description: "Thiết kế CSDL", is_mandatory: false, weight: 40 },
+        { name: "Python", description: "Kinh nghiệm Python", is_mandatory: true, weight: 60, threshold: null },
+        { name: "SQL", description: "Thiết kế CSDL", is_mandatory: false, weight: 40, threshold: null },
       ],
     });
 

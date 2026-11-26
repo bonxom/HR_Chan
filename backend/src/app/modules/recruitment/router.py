@@ -80,6 +80,7 @@ def _criteria_out(view: CriteriaSetView) -> CriteriaSetOut:
                 description=criterion.description,
                 is_mandatory=criterion.is_mandatory,
                 weight=criterion.weight,
+                threshold=criterion.threshold,
             )
             for criterion in view.criteria
         ],

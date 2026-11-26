@@ -13,13 +13,42 @@ behavior, contracts, and data.
 | Account administration | [Accounts router](../../backend/src/app/modules/accounts/router.py) and [Admin UI API](../../frontend/src/features/admin/api.ts) support listing, employee/Admin creation, role replacement, lock, unlock, disable, and resend. The current account schema has no department or work ownership. Role validation allows standalone `PROBATION`, with the offer and conclusion restrictions still pending. |
 | Authorization | [Identity dependencies](../../backend/src/app/core/security.py) resolve the principal from a live session. [Resource policy](../../backend/src/app/modules/auth/policies.py) denies business access for Admin and denies when a policy is absent. Department and assignment checks need business data and per-resource policies. |
 | Activity log | [Audit API](../../backend/src/app/modules/audit/router.py) lists append-only events for Admin. [Audit metadata schema](../../backend/src/app/modules/audit/schemas.py) limits exposed metadata. The source's detailed change reports, business access events, and Excel/PDF export require additional work. |
-| Recruitment and candidate flows | [API composition](../../backend/src/app/api/v1/router.py) registers the candidate, application, and recommendation scaffolds. Job module files are empty and the router is absent from the API. [Recommendation service](../../backend/src/app/modules/recommendations/service.py) holds integration interfaces without a scoring or recommendation pipeline. |
-| Frontend demonstrations | [Routes](../../frontend/src/routes/routes.tsx) and the [mock store](../../frontend/src/shared/services/mockStore.ts) illustrate journeys for jobs, applicants, interviews, and reports. Admin's settings and work reassignment have no registered routes. Frontend demonstration states, scores, roles, IDs, and simulated OTP behavior carry no authority for backend contracts. |
-| External services and storage | SMTP currently serves account messages. CV file storage, candidate OTP, business email delivery workers, Google Workspace provisioning and scheduling, and recruitment persistence need feature work. [Architecture overview](../architecture/overview.md#ai-and-storage-boundaries) |
+| Recruitment and candidate flows | [API composition](../../backend/src/app/api/v1/router.py) registers real job management/public jobs, validated encrypted CV intake, OTP application creation and HR application reads. [Application modules](../../backend/src/app/modules/applications/) implement saved criteria capture, typed scoring, durable worker claims and result snapshots. Cross-job recommendations remain deferred in [Recommendation service](../../backend/src/app/modules/recommendations/service.py). |
+| Real UI and demonstrations | [Routes](../../frontend/src/routes/routes.tsx) connect real jobs, candidate intake/OTP, and `/app/hr/applications` list/detail to APIs. Real review is read-only with disabled decision controls. The interviewer's separate review, HR dashboard, interviews, probation and reports retain [mock data](../../frontend/src/shared/services/mockStore.ts). Admin settings/work reassignment have no registered routes. Demo states and mutations carry no authority for real records. |
+| External services and storage | SMTP/outbox serve account mail and candidate OTP. Private encrypted CV envelopes, CAPTCHA and antivirus adapters support intake; a structured OpenAI-compatible adapter supports parsing/scoring. Google Workspace scheduling/provisioning, candidate result mail, HR reminders and decision delivery remain deferred. [Architecture overview](../architecture/overview.md#ai-and-storage-boundaries) |
+
+## Current Screening Decision
+
+The [CV screening spec](../superpowers/specs/2026-11-25-cv-screening-design.md)
+defines the current implementation decision. Every terminal screening enters
+`PENDING_HR_REVIEW` with one saved result and history transition, including
+`INVITE_RECOMMENDED` and failures. HR owns approval/rejection and scheduling;
+neither is executed by the screening worker. Real HR list/detail reads are
+employee-HR-only and exclude parsed profiles, raw text, storage/claim fields and
+credentials. The UI preserves the interviewer's explicit demo mode separately.
+
+`criteria.threshold` is nullable `NUMERIC(5,2)` in 0–100. Blank/omitted input is
+null, zero is valid, and editing creates a new immutable criteria version.
+Historical rows retain null; a missing mandatory threshold produces a valid
+`SCORED` total with `REVIEW_REQUIRED` and `mandatory_threshold_missing`.
+Old terminal applications without saved results remain unchanged and show
+unavailable AI detail. Old queued applications become eligible through schema
+defaults; incompatible cached parsed JSON is revalidated and reparsed.
+
+The source differences below remain traceable history. A paragraph marked as a
+current resolution closes that part of the question for screening; unresolved
+downstream choices remain future work. Runtime settings and exact failure/retry
+budgets are authoritative in [screening operations](../guides/local-development.md#cv-screening-worker).
 
 ## Open Decisions
 
 ### Criteria versioning
+
+Current resolution: application creation captures `criteria_set_id`; later scoring
+loads that immutable version, including aggregate and per-criterion thresholds.
+Job edits or closure do not redirect or cancel queued scoring. Saved results
+snapshot the criteria. Interviewer-assignment behavior during future booking is
+still unresolved; the source conflict that motivated this decision follows.
 
 UC2.08 step 1 says to load the current criteria. BR05, report §3.1.2, and S2
 tie the intended result to the version applicable when the application was
@@ -30,6 +59,25 @@ Report S1 updates job interviewer assignments separately from the criteria
 version. Keep already-scored results reproducible.
 
 ### AI scoring and evidence
+
+Current resolution: preserve and verify nonnull quotes against CV text after NFKC
+normalization and whitespace collapsing, with case/punctuation retained. Positive
+scores require evidence; null evidence is valid only at zero. Validate exactly one
+finite 0–100 score with at most two decimals per criterion and no unexpected data.
+Backend Decimal aggregation rounds the total once with `ROUND_HALF_UP`; mandatory
+pass uses the saved criterion threshold. Invalid output/evidence/criteria gives
+`NEEDS_REVIEW` with a null total, rather than a total from remaining valid rows.
+
+Current parsing accepts PDF/DOCX text layers only, with no OCR. Upload inspection
+and extraction share byte/ZIP/XML protections; extraction flags the character cap
+and preserves page/paragraph boundaries. Truncated or over-60,000-character AI
+input fails with `cv_too_long`. Parsing covers education, skills, experience and
+certificates, leaves absent facts empty/null, and never overwrites verified
+identity. Valid profiles survive scoring failures and can be reused.
+Provider faults use at most three attempts, delayed 30 then 120 seconds, with
+10-second provider calls and a 60-second overall attempt. The conflicting source
+evidence/OCR/budget descriptions below are retained as history, not open choices
+for the current feature.
 
 UC1.08, UC2.08, NFR09, and NFR16 show CV excerpts and verification. Report
 §6.3 and the later score design in Figure 4.7 describe dropping evidence
@@ -48,6 +96,11 @@ candidate fallback when the budget is spent. UC2.08 and report S2 also need
 a shared definition of total attempts versus retries.
 
 ### Invitation delivery
+
+Current boundary: screening never books or sends an invitation. Every terminal
+score/failure enters HR review, without candidate result mail, HR reminders or
+review-deadline automation. The following partial-delivery and five-working-day
+questions remain open for the deferred HR decision/scheduling feature.
 
 UC1.07 branch 5d leaves an incomplete operation in *Chờ HR duyệt*. UC1.09 and
 UC2.09 retain an existing booking and flag failed email after retries.
@@ -107,7 +160,8 @@ Group 5 source uses an OTP and distinguishes a 72-hour Admin initial setup
 window from an Admin-authorized reset window of 30 minutes. Current public
 recovery has no UC5.07 Admin window check. Confirm whether the current link
 flow or the source OTP/eligibility model is intended for internal users.
-Candidate application OTP is a separate purpose and a new business path.
+Candidate application OTP is a separate implemented purpose; the source's internal
+OTP/password differences remain outside screening.
 
 Current password validation is length-based, and password change keeps and
 rotates the performing session. UC5.17 adds a different-password and
@@ -181,7 +235,7 @@ of editable fields. Derive the configuration surface from an agreed list.
 | --- | --- |
 | NFR13–NFR14 | Validate input type, shape, and length on the server. Use ORM or parameterized queries. |
 | NFR15, NFR18, BR46 | Escape inserted text for its display context and strip line breaks from email headers. Check required variables on template saves. |
-| NFR16 | Treat CV content as untrusted data and validate the shape of AI outputs. Confirm the evidence contract above. |
+| NFR16 | Treat CV content as untrusted data, strictly validate AI output and verify evidence using the current resolution above. |
 | NFR07, NFR17, NFR23 | Verify file content type, scan uploads, use randomized private storage, encrypt at rest, use HTTPS, and apply consent and retention rules. |
 | BR27–BR29, NFR05–NFR06, NFR26, NFR30 | Enforce permission checks on the server. Audit application access, review decisions, and administrative operations. Keep Admin audit and handover views within their data boundaries. |
 
@@ -190,6 +244,8 @@ of editable fields. Derive the configuration surface from an agreed list.
 Use these expected outcomes as inputs to feature-level tests after the relevant
 contract is confirmed. Test fixtures and performance results belong to their
 feature work.
+Screening rows below reflect the current decision. Scheduling, decision delivery,
+probation and reassignment rows remain source-derived future acceptance inputs.
 
 | Scenario | Expected result | Source |
 | --- | --- | --- |
@@ -199,7 +255,9 @@ feature work.
 | Two requests try to submit the same email to the same job | At most one application is created after successful OTP. | UC2.05, BR17, BR19 |
 | HR saves a new criteria version before previously queued scoring runs | The earlier application remains associated with the version applicable to its submission. A later application uses the new version. | BR05, report §3.1.2 |
 | High score misses a mandatory criterion, or the scoring provider stays unavailable | The application goes to HR review and records the applicable reason. Only HR can reject it. | BR06, BR08, UC2.08 |
-| Automatic scheduling finds no slot that meets the working-day gap | The application goes to HR review with the manual invitation note and no active interview is created. | UC2.09, BR06, BR09 |
+| High score meets every configured mandatory threshold | Save `INVITE_RECOMMENDED` and `SCORED`, then enter HR review without creating an interview or sending candidate result mail. | Current screening decision; supersedes UC2.09 routing |
+| Mandatory threshold is null, including historical criteria | Keep a valid total and `SCORED`, but save `REVIEW_REQUIRED` with `mandatory_threshold_missing`. | Current screening decision |
+| Automatic scheduling finds no slot that meets the working-day gap | Historical UC2.09 expected a manual-invitation fallback. Current screening creates no booking; this scenario is reserved for future scheduling design. | UC2.09, BR06, BR09; current screening boundary |
 | HR rejects the application and the email provider is down | Preserve the decision and internal reason. Record and surface the notification failure according to retries. | UC1.10, BR08, BR11, NFR03 |
 | An interview invitation sent on Friday receives no response before Tuesday closing, with Monday and Tuesday working days | The default deadline falls at Tuesday closing. When it expires, record interview decline, invalidate the reply link, and cancel the event. | BR20, BR23–BR24, NFR33 |
 | Two replies target one valid offer link | One confirmed response consumes the link. A later request sees the recorded response, and acceptance causes one provisioning flow. | UC2.10–UC2.12, BR20 |

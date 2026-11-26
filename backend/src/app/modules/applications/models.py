@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -16,8 +17,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -90,6 +92,11 @@ class Application(Base):
         Enum(AiScoreStatus, name="ai_score_status"), nullable=False
     )
     ai_total_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    ai_result: Mapped[dict | None] = mapped_column(JSONB)
+    ai_attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    ai_next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_claim_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    ai_claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_failure_reason: Mapped[str | None] = mapped_column(Text)
     hr_note: Mapped[str | None] = mapped_column(Text)
     email_issue: Mapped[str | None] = mapped_column(String(EMAIL_ISSUE_MAX))
@@ -104,6 +111,17 @@ class Application(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
 
     __table_args__ = (
+        CheckConstraint(
+            "ai_attempt_count BETWEEN 0 AND 3", name="applications_ai_attempt_count_check"
+        ),
+        CheckConstraint(
+            "(ai_claim_token IS NULL) = (ai_claim_expires_at IS NULL)",
+            name="applications_ai_claim_pair_check",
+        ),
+        CheckConstraint(
+            "ai_result IS NULL OR jsonb_typeof(ai_result) = 'object'",
+            name="applications_ai_result_object_check",
+        ),
         # Bộ tiêu chí phải thuộc đúng tin của hồ sơ (FK ghép criteria_set_id + job_id).
         ForeignKeyConstraint(
             ["criteria_set_id", "job_id"],
@@ -113,4 +131,11 @@ class Application(Base):
         UniqueConstraint("candidate_id", "job_id", name="applications_candidate_id_job_id_key"),
         Index("applications_job_idx", "job_id", "status"),
         Index("applications_status_idx", "status", "submitted_at"),
+        Index(
+            "applications_screening_due_idx",
+            "ai_next_attempt_at",
+            "submitted_at",
+            "id",
+            postgresql_where=text("status = 'SCORING' AND ai_status = 'PENDING'"),
+        ),
     )

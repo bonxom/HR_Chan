@@ -69,7 +69,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
       items: [
         { label: "Tổng quan Tuyển dụng", path: "/app/hr", icon: BarChart3, isMock: true },
         { label: "Tin tuyển dụng & Tiêu chí", path: "/app/hr/jobs", icon: Briefcase, isMock: false },
-        { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon, isMock: true },
+        { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon, isMock: false },
         { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar, isMock: true },
         { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText, isMock: true },
       ],

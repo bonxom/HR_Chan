@@ -237,6 +237,7 @@ class CriteriaService:
                     description=item.description,
                     is_mandatory=item.is_mandatory,
                     weight=item.weight,
+                    threshold=item.threshold,
                 )
                 for item in criteria_in.criteria
             ]

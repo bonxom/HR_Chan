@@ -2,7 +2,9 @@
 
 An AI-assisted hiring and employee onboarding platform. The monorepo contains a
 FastAPI backend and React frontend. Authentication, account administration, and
-security auditing are implemented; recruitment business workflows are not.
+security auditing, job management, candidate CV upload and email OTP, background
+CV screening, and HR application list/detail review use real APIs. HR owns hiring
+decisions; screening recommendations never send interview invitations automatically.
 
 ## Technology
 
@@ -102,13 +104,25 @@ migration contents before applying them. See the
 occupied ports, environment variables, test database setup, Mailpit, and Docker
 images. Do not stop another service to free port 5432.
 
-The public job board and candidate application (CV upload → email OTP) use real
-APIs; they need the outbox worker, Mailpit/SMTP, ClamAV and Turnstile settings
-described in the local development guide (templates must be seeded first).
+The public job board and candidate application (CV upload → email OTP) need the
+outbox worker, Mailpit/SMTP, ClamAV and Turnstile settings described in the
+local development guide; seed email templates first. Run
+`uv run python -m app.worker` from `backend/` for email, cleanup, and screening.
+Configure backend-only `BASE_URL`, `API_KEY`, and `MODEL` for a provider supporting
+Chat Completions JSON objects. Screening runs at startup and polls every 15 seconds
+by default, processing up to five applications per sweep. See
+[screening operations](docs/guides/local-development.md#cv-screening-worker)
+for timeouts, retries, storage, and missing-configuration fallback.
 
-Other business screens under the guarded workspace still use bundled demonstration data
-and mock interactions. They are not backed by protected APIs; authentication and
-authorization apply to their navigation only.
+HR job criteria include an editable, nullable per-criterion threshold. Screening
+uses the application's saved criteria version and sends every terminal outcome to
+`PENDING_HR_REVIEW`, including high scores and failures. The real HR pipeline at
+`/app/hr/applications` shows saved recommendations, scores, and evidence. Decision
+controls are disabled pending the HR decision and scheduling feature.
+
+The HR dashboard, interviews, probation, and reports still use bundled demonstration
+data and mock interactions. The interviewer's existing review remains a separate
+demo. Job recommendations across openings and embeddings are deferred.
 
 ## Documentation
 

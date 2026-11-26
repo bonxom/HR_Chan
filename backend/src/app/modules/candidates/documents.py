@@ -1,4 +1,4 @@
-"""Inspect an uploaded CV by its real content (PDF/DOCX with a text layer, <= 5 MiB).
+"""Inspect and extract CV text by real content (PDF/DOCX with text, <= 5 MiB).
 
 Synchronous and side-effect free: the service runs it in a worker thread. The type is
 detected from the bytes, never from the file name or the client's Content-Type. No OCR:
@@ -11,7 +11,9 @@ never echo file content.
 import io
 import re
 import zipfile
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from xml.etree.ElementTree import Element
 
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import ParseError
@@ -56,6 +58,13 @@ class InspectedCv:
     text_length: int
 
 
+@dataclass(frozen=True)
+class ExtractedCv:
+    mime_type: str
+    text: str
+    is_truncated: bool
+
+
 def _check_text(text: str, mime_type: str) -> InspectedCv:
     # Chỉ từ chối khi không có ký tự nào ngoài khoảng trắng.
     if not text.strip():
@@ -63,7 +72,29 @@ def _check_text(text: str, mime_type: str) -> InspectedCv:
     return InspectedCv(mime_type=mime_type, text_length=len(text.strip()))
 
 
-def _inspect_pdf(data: bytes) -> InspectedCv:
+def _bounded_text(chunks: Iterable[str], mime_type: str) -> ExtractedCv:
+    parts: list[str] = []
+    total = 0
+    for chunk in chunks:
+        part = chunk[: MAX_TEXT_CHARS - total]
+        parts.append(part)
+        total += len(part)
+        if total >= MAX_TEXT_CHARS:
+            break
+    text = "".join(parts)
+    _check_text(text, mime_type)
+    # Hitting the limit is conservative: callers must not score incomplete text.
+    return ExtractedCv(mime_type=mime_type, text=text, is_truncated=total >= MAX_TEXT_CHARS)
+
+
+def _page_chunks(pages: Iterable[str]) -> Iterator[str]:
+    for index, page in enumerate(pages):
+        if index:
+            yield "\n\n"
+        yield page
+
+
+def _extract_pdf(data: bytes) -> ExtractedCv:
     if _ENCRYPT_MARKER.search(data):
         raise CvRejected("encrypted")
     from pypdf import PdfReader
@@ -77,23 +108,32 @@ def _inspect_pdf(data: bytes) -> InspectedCv:
             raise CvRejected("unreadable")
         if len(pages) > MAX_PDF_PAGES:
             raise CvRejected("unsafe_document")
-        parts: list[str] = []
-        total = 0
-        for page in pages:
-            chunk = page.extract_text() or ""
-            parts.append(chunk)
-            total += len(chunk)
-            if total >= MAX_TEXT_CHARS:
-                break
+        chunks = _page_chunks(page.extract_text() or "" for page in pages)
+        return _bounded_text(chunks, PDF_MIME)
     except CvRejected:
         raise
     except Exception:
         # Lỗi cấu trúc PDF: không đưa thông báo của thư viện ra ngoài.
         raise CvRejected("unreadable") from None
-    return _check_text("".join(parts), PDF_MIME)
 
 
-def _inspect_docx(data: bytes) -> InspectedCv:
+def _document_chunks(root: Element) -> Iterator[str]:
+    paragraph_seen = False
+    for node in root.iter():
+        if node.tag == f"{{{WORD_NS}}}p":
+            if paragraph_seen:
+                yield "\n\n"
+            paragraph_seen = True
+        elif node.tag == f"{{{WORD_NS}}}t" and node.text:
+            # Runs can divide a single word; do not insert spaces between them.
+            yield node.text
+        elif node.tag == f"{{{WORD_NS}}}tab":
+            yield "\t"
+        elif node.tag in (f"{{{WORD_NS}}}br", f"{{{WORD_NS}}}cr"):
+            yield "\n"
+
+
+def _extract_docx(data: bytes) -> ExtractedCv:
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, ValueError):
@@ -135,16 +175,25 @@ def _inspect_docx(data: bytes) -> InspectedCv:
         raise CvRejected("unsafe_document") from None
     except (ParseError, ValueError):
         raise CvRejected("unreadable") from None
-    text = " ".join(node.text for node in root.iter(f"{{{WORD_NS}}}t") if node.text)
-    return _check_text(text, DOCX_MIME)
+    return _bounded_text(_document_chunks(root), DOCX_MIME)
+
+
+def extract_cv_text(data: bytes, filename: str) -> ExtractedCv:
+    """Read bounded CV text; ``filename`` never decides the detected document type.
+
+    Page and paragraph boundaries use blank lines. Reaching ``MAX_TEXT_CHARS``
+    sets ``is_truncated``, even when the document ends exactly at that limit.
+    """
+    if len(data) > MAX_CV_BYTES:
+        raise CvRejected("too_large")
+    if data.startswith(b"%PDF-"):
+        return _extract_pdf(data)
+    if data.startswith(b"PK\x03\x04"):
+        return _extract_docx(data)
+    raise CvRejected("unsupported_type")
 
 
 def inspect_cv(data: bytes, filename: str) -> InspectedCv:
     """Validate a CV; ``filename`` is informational only and never decides the type."""
-    if len(data) > MAX_CV_BYTES:
-        raise CvRejected("too_large")
-    if data.startswith(b"%PDF-"):
-        return _inspect_pdf(data)
-    if data.startswith(b"PK\x03\x04"):
-        return _inspect_docx(data)
-    raise CvRejected("unsupported_type")
+    extracted = extract_cv_text(data, filename)
+    return _check_text(extracted.text, extracted.mime_type)

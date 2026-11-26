@@ -10,12 +10,20 @@ Values must fit the PostgreSQL column/parameter types so that out-of-range input
 """
 
 from collections.abc import Callable
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from app.modules.recruitment.schemas import CriteriaSaveIn, JobCreateIn, JobUpdateIn, VersionIn
+from app.modules.recruitment.schemas import (
+    CriteriaSaveIn,
+    CriterionIn,
+    CriterionOut,
+    JobCreateIn,
+    JobUpdateIn,
+    VersionIn,
+)
 
 MAX_INTEGER = 2_147_483_647
 MAX_BIGINT = 9_223_372_036_854_775_807
@@ -87,3 +95,41 @@ def test_version_accepts_integer_boundaries(model: str, version: int) -> None:
 def test_version_outside_integer_range_is_rejected(model: str, version: int) -> None:
     with pytest.raises(ValidationError):
         VERSIONED_MODELS[model](version)
+
+
+@pytest.mark.parametrize("fields", [{}, {"threshold": None}])
+def test_criterion_threshold_is_optional_even_when_mandatory(fields: dict) -> None:
+    criterion = CriterionIn(
+        name="Python", description="API", weight=100, is_mandatory=True, **fields
+    )
+    assert criterion.threshold is None
+
+
+@pytest.mark.parametrize("value", [0, 100, "85.50", Decimal("0.01")])
+def test_criterion_threshold_accepts_decimal_boundaries(value: object) -> None:
+    criterion = CriterionIn(name="Python", description="API", weight=100, threshold=value)
+    assert criterion.threshold == Decimal(str(value))
+
+
+@pytest.mark.parametrize(
+    "value", [-1, 100.01, "NaN", "Infinity", "-Infinity", "abc", "", "85.501", True]
+)
+def test_criterion_threshold_rejects_invalid_values(value: object) -> None:
+    with pytest.raises(ValidationError):
+        CriterionIn(name="Python", description="API", weight=100, threshold=value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, None), (Decimal("0"), "0.00"), (Decimal("100"), "100.00"), (Decimal("85.5"), "85.50")],
+)
+def test_criterion_threshold_response_uses_two_decimal_places(value, expected) -> None:
+    criterion = CriterionOut(
+        id=1,
+        name="Python",
+        description="API",
+        is_mandatory=True,
+        weight=Decimal("100"),
+        threshold=value,
+    )
+    assert criterion.model_dump(mode="json")["threshold"] == expected

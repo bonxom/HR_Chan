@@ -1,8 +1,8 @@
 # Hướng dẫn nhanh Prototype
 
-Cách chạy và trải nghiệm prototype HR_Chan hiện tại: backend FastAPI đã có xác thực,
-quản trị tài khoản và nhật ký kiểm toán; frontend React với các màn hình nghiệp vụ
-vẫn dùng dữ liệu minh họa.
+The prototype uses real APIs for authentication, account administration, audit,
+job management, candidate CV submission with email OTP, background AI screening,
+and HR application list/detail review. HR owns interview and rejection decisions.
 
 Tài liệu chi tiết: [xác thực](authentication.md),
 [phát triển cục bộ](local-development.md), [kiến trúc](../architecture/overview.md).
@@ -121,6 +121,44 @@ rồi hoàn tất lời mời trong Mailpit.
 
 ## 7. Kiểm chứng prototype
 
+### CV Screening and HR Review
+
+Prepare the private CV store, its encryption/signing keys, email templates,
+ClamAV and Turnstile using the
+[candidate application setup](local-development.md#candidate-applications-and-email-outbox).
+Review the target database and apply the additive `application_screening`
+migration before starting the API and worker.
+
+Configure the screening provider in `backend/.env` and restart the worker.
+
+```dotenv
+BASE_URL=
+API_KEY=
+MODEL=
+SCREENING_INTERVAL_SECONDS=15
+SCREENING_BATCH_SIZE=5
+LLM_TIMEOUT_SECONDS=10
+```
+
+Use a Chat Completions-compatible API root, including its `/v1` path when required.
+The worker appends `/chat/completions`. Parser and Scorer share the configured
+model. Start the worker from `backend/` with `uv run python -m app.worker`.
+See [screening operations](local-development.md#cv-screening-worker) for retry,
+lease recovery and missing-configuration behavior.
+
+As HR, create a job at `/app/hr/jobs`, configure criterion weights and per-criterion
+`Ngưỡng đạt`, and publish it. A blank mandatory threshold requires manual HR
+assessment. Submit a PDF/DOCX through the candidate portal and verify its email
+OTP. The new application starts in `SCORING` and enters `PENDING_HR_REVIEW` after
+screening, including provider failures.
+
+Open `/app/hr/applications` as HR. Search for the synthetic applicant and open
+the review detail. Check the saved criteria version, total against the aggregate
+threshold, recommendation, individual scores, weights, mandatory outcomes and
+verified CV quotes. Real decision controls show the deferred-workflow message.
+
+### Quality Checks
+
 ```sh
 cd backend
 uv run ruff check .
@@ -138,11 +176,11 @@ Test trình duyệt là tùy chọn, cần backend đang chạy, Mailpit và dat
 
 ## Giới hạn
 
-- Cổng ứng viên và các workspace nghiệp vụ (HR, phỏng vấn, thử việc, báo cáo) dùng
-  dữ liệu minh họa đóng gói trong ứng dụng. Đây là dữ liệu demo, không phải bản ghi
-  được API bảo vệ; chỉ xác thực, tài khoản và kiểm toán nói chuyện với backend.
+- HR overview metrics, interviews, probation and reports use bundled demonstration
+  data. The application pipeline and its read-only review detail use protected APIs.
 - Các màn hình bàn giao công việc và cấu hình hệ thống cố ý không được định tuyến.
 - Đăng nhập nhanh chỉ dành cho dev: khối nút không có trong bản build production và
   route backend trả `404` nếu `DEV_LOGIN_ENABLED` không bật.
-- Không có đăng ký công khai, đổi email/loại tài khoản, phục hồi tài khoản đã vô hiệu
-  hóa, MFA/SSO, hay gửi email thật.
+- HR invitation/rejection actions, scheduling and candidate result emails belong
+  to the subsequent decision workflow. SMTP delivers the implemented account and
+  application OTP messages through the configured provider.

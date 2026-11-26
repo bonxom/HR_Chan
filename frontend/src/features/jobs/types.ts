@@ -39,6 +39,7 @@ export interface CriterionJson {
   description: string;
   is_mandatory: boolean;
   weight: string | number;
+  threshold?: string | number | null;
 }
 
 export interface CriteriaSetJson {
@@ -103,6 +104,8 @@ export interface Criterion {
   description: string;
   isMandatory: boolean;
   weight: number;
+  /** Omitted or null means undetermined; zero is a configured threshold. */
+  threshold?: number | null;
 }
 
 export interface CriteriaSet {

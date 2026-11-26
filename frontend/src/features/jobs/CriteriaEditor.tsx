@@ -28,7 +28,7 @@ function newRowKey(): string {
 }
 
 function blankRow(weight: number): CriteriaDraftRow {
-  return { key: newRowKey(), name: "", description: "", isMandatory: false, weight };
+  return { key: newRowKey(), name: "", description: "", isMandatory: false, weight, threshold: null };
 }
 
 export function emptyCriteriaDraft(): CriteriaDraft {
@@ -56,7 +56,8 @@ export function isCriteriaDraftPristine(draft: CriteriaDraft): boolean {
     row.name === "" &&
     row.description === "" &&
     !row.isMandatory &&
-    row.weight === FIRST_ROW_WEIGHT
+    row.weight === FIRST_ROW_WEIGHT &&
+    row.threshold == null
   );
 }
 
@@ -65,7 +66,7 @@ export function criteriaDraftFrom(set: CriteriaSet | null, interviewers: Intervi
   return {
     useDefaultThreshold: false,
     threshold: set.autoInviteThreshold,
-    criteria: set.criteria.map((item) => ({ ...item, key: newRowKey() })),
+    criteria: set.criteria.map((item) => ({ ...item, threshold: item.threshold ?? null, key: newRowKey() })),
     interviewerIds: interviewers.map((item) => item.id),
   };
 }
@@ -79,6 +80,7 @@ export function criteriaInputFrom(draft: CriteriaDraft): CriteriaInput {
       description: item.description.trim(),
       isMandatory: item.isMandatory,
       weight: item.weight,
+      threshold: item.threshold ?? null,
     })),
     interviewerIds: draft.interviewerIds,
   };
@@ -234,7 +236,9 @@ export function CriteriaEditor({
           const keyOf = (field: RowField) => rowErrorKey(item.key, field);
           const nameKey = keyOf("name");
           const weightKey = keyOf("weight");
+          const thresholdKey = keyOf("threshold");
           const descriptionKey = keyOf("description");
+          const missingThreshold = item.isMandatory && item.threshold == null;
           return (
             <div key={item.key} className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2">
               <div className="flex items-start justify-between gap-3">
@@ -294,6 +298,39 @@ export function CriteriaEditor({
                 {...aria(descriptionKey)}
               />
               {errorText(descriptionKey, "text-[11px]")}
+              <div className="space-y-1">
+                <label htmlFor={idOf(thresholdKey)} className="flex items-center gap-2 text-xs text-slate-600">
+                  Ngưỡng đạt
+                  <input
+                    id={idOf(thresholdKey)}
+                    type="number"
+                    aria-label={`Ngưỡng đạt tiêu chí ${number}`}
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={item.threshold ?? ""}
+                    onChange={(event) => updateCriterion(
+                      index,
+                      { threshold: event.target.value === "" ? null : Number(event.target.value) },
+                      [thresholdKey],
+                    )}
+                    className={`w-24 rounded p-1 text-center text-xs ${
+                      messageOf(thresholdKey) ? INVALID_FIELD : "border border-slate-300"
+                    }`}
+                    {...aria(thresholdKey)}
+                    aria-describedby={[
+                      messageOf(thresholdKey) ? `${idOf(thresholdKey)}-error` : "",
+                      missingThreshold ? `${idOf(thresholdKey)}-hint` : "",
+                    ].filter(Boolean).join(" ") || undefined}
+                  />
+                </label>
+                {errorText(thresholdKey, "text-[11px]")}
+                {missingThreshold && (
+                  <p id={`${idOf(thresholdKey)}-hint`} className="text-[11px] text-slate-500">
+                    Chưa có ngưỡng đạt, hồ sơ sẽ cần HR đánh giá.
+                  </p>
+                )}
+              </div>
               <div className="flex items-center justify-between pt-1 text-[11px]">
                 <label className="flex items-center gap-1.5 text-slate-700">
                   <input

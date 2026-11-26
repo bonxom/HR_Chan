@@ -5,10 +5,19 @@ It covers the 46 use cases selected for the current phase. Each group page
 describes expected business behavior. The [implementation notes](implementation-notes.md)
 identify existing code, unresolved source differences, and acceptance scenarios.
 
+Current delivery includes job management, CV upload/email OTP, background parsing
+and scoring, and HR application list/detail review. Every terminal screening
+enters `PENDING_HR_REVIEW`; HR owns the hiring decision. The
+[screening decision](../superpowers/specs/2026-11-25-cv-screening-design.md)
+replaces the source's automatic-invitation screening route. Real decision controls
+are disabled pending a later feature. Scheduling, candidate result emails,
+HR reminders, cross-job recommendations and the later interview/probation flows
+below remain source-derived scope for future work.
+
 | Group | Use cases | Start here for |
 | --- | --- | --- |
 | [Recruitment Management](recruitment-management.md) | UC1.01–UC1.15 | Job postings, versioned scoring criteria, HR review, manual invitations, and reports |
-| [Application and Job Recommendations](candidate-application.md) | UC2.01–UC2.13 | CV intake, recommendations, candidate OTP, AI scoring, automatic invitations, consent, and account provisioning |
+| [Application and Job Recommendations](candidate-application.md) | UC2.01–UC2.13 | CV intake, candidate OTP and human-review screening; source history for recommendations, invitations, consent and provisioning |
 | [System Administration](system-administration.md) | UC5.01–UC5.18 | Accounts, roles, work reassignment, audit, settings, and password flows |
 
 Group 3 (Interviewing) and Group 4 (Onboarding and Probation) appear at handoff
@@ -29,6 +38,8 @@ supplies cross-group context and design history. Where their descriptions differ
 use the [open decisions](implementation-notes.md#open-decisions) to locate the
 original passages and confirm the affected contract through the
 [engineering workflow](../engineering/workflow.md).
+Resolved screening choices are recorded alongside the source differences in the
+implementation notes; historical descriptions do not override the current flow.
 
 ## Actors and Access
 
@@ -52,7 +63,7 @@ recruitment serve different purposes.
 | Record | Relationship |
 | --- | --- |
 | Candidate and CV submission | A candidate can send multiple CVs. A temporary submission represents one upload and any extraction, suggestions, and consent associated with it. |
-| Job posting and criteria | A job progresses from Draft to Open to Closed. A criteria save creates a new version. The recommendation threshold filters suggested jobs. The per-job invitation threshold and mandatory criteria determine eligibility for automatic invitations. |
+| Job posting and criteria | A job progresses from Draft to Open to Closed. A criteria save creates a new immutable version. Screening uses its saved aggregate job threshold and nullable per-criterion thresholds to recommend an HR action. The historical `auto_invite_threshold` field does not trigger an invitation. Cross-job recommendation filtering remains deferred. |
 | Application | Created after successful OTP verification for a selected open job. It links the candidate, CV submission, and job. The same email can apply once per job. Scoring and review use saved results and the applicable criteria version. |
 | Interview and response link | Each interview has one interviewer. The report permits interview history with at most one active interview per application. A link addresses a specific response and has its own expiry. Interview status, application status, and email delivery outcome are distinct. |
 | Probation offer, account, and period | An interview pass can lead to one offer per application. Its acceptance triggers company mailbox and internal account provisioning. The probation period and result provide boundary data for reporting and account lifecycle actions. |
@@ -66,12 +77,9 @@ describes the repository's current data and runtime.
 ```mermaid
 flowchart TD
     CV["Temporary CV submission"] -->|Open job and successful OTP| Scoring["Scoring"]
-    Scoring -->|Below threshold, mandatory criterion missed, or scoring failure| Review["Pending HR review"]
-    Scoring -->|Meets threshold and all mandatory criteria| Auto["Automatic invitation"]
-    Auto -->|No valid booking| Review
-    Auto -->|Invitation succeeds| Invited["Interview invited"]
-    Review -->|HR invites successfully| Invited
-    Review -->|HR rejects with a reason| Rejected["Rejected"]
+    Scoring -->|Every terminal score or failure| Review["Pending HR review with saved recommendation"]
+    Review -.->|Deferred: HR invites successfully| Invited["Interview invited"]
+    Review -.->|Deferred: HR rejects with a reason| Rejected["Rejected"]
     Invited -->|Declines or reply expires| Declined["Interview declined"]
     Invited -->|Interview and result from Group 3| Result["Interview result"]
     Result -->|Passed and offered probation| Offer["Probation offer"]
@@ -85,8 +93,8 @@ flowchart TD
 | State or transition | Trigger and source |
 | --- | --- |
 | `SCORING` · Đang chấm điểm | OTP verified and application created (UC2.05, BR19). |
-| `PENDING_HR_REVIEW` · Chờ HR duyệt | Low score, missed mandatory criterion, unusable score, or automatic scheduling failure (UC2.08–UC2.09, BR06). Group 3 can return a cancelled interview to HR review (BR55). |
-| `INTERVIEW_INVITED` · Đã mời phỏng vấn | Valid slot booked and invitation successfully issued (UC1.09 or UC2.09). See the [delivery decision](implementation-notes.md#invitation-delivery) for partial success. |
+| `PENDING_HR_REVIEW` · Chờ HR duyệt | Current screening: every terminal outcome, including a high score, unmet/missing mandatory threshold, or failure. HR decisions and review deadline automation are deferred. Source Group 3 also allows a cancelled interview to return here (BR55). |
+| `INTERVIEW_INVITED` · Đã mời phỏng vấn | Deferred HR scheduling: a valid slot is booked and an invitation issued (UC1.09). The automatic UC2.09 route is source history. See the [delivery decision](implementation-notes.md#invitation-delivery) for unresolved partial success. |
 | `REJECTED` · Đã từ chối | HR rejects the application with a recorded reason (UC1.10, BR08). |
 | `INTERVIEW_CONFIRMED` · Đã xác nhận lịch | Group 3 records the candidate's confirmation (UC3.01). |
 | `INTERVIEW_DECLINED` · Từ chối phỏng vấn | Group 3 records an explicit decline, or the system processes an expired interview reply and cancels the event (UC3.01, BR24). |
@@ -103,3 +111,5 @@ The states above apply to an application. The job can close while existing
 applications progress. A retention consent reply changes retention eligibility.
 An unanswered invitation can move an application to an invitation-specific
 decline state under BR24. Only HR can move an application to `REJECTED`.
+Only intake, scoring and the transition to HR review in this diagram are backed
+by the current screening feature. Downstream states describe later source flows.

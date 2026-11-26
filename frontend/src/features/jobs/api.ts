@@ -82,6 +82,7 @@ function mapCriteriaSet(data: CriteriaSetJson): CriteriaSet {
       description: item.description,
       isMandatory: item.is_mandatory,
       weight: Number(item.weight),
+      threshold: item.threshold == null ? null : Number(item.threshold),
     })),
   };
 }
@@ -125,6 +126,7 @@ function criteriaBody(input: CriteriaInput) {
       description: item.description,
       is_mandatory: item.isMandatory,
       weight: item.weight,
+      threshold: item.threshold ?? null,
     })),
     interviewer_ids: input.interviewerIds,
   };

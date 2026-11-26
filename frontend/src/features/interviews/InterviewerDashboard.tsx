@@ -119,6 +119,7 @@ export const InterviewerDashboard: React.FC = () => {
       />
 
       <ApplicationReviewModal
+        mode="demo"
         isOpen={isDossierOpen}
         onClose={() => setIsDossierOpen(false)}
         application={selectedInterview?.application}
