@@ -8,6 +8,7 @@ import { AuthProvider } from "@/features/auth/AuthProvider";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedRequest, type RouteHandler } from "@/test/apiStub";
 import { accountJson, applicationSummaryJson, jobSummaryJson } from "@/test/fixtures";
 import { COUNTS_ROUTE, countsJson, countsRoute, params } from "@/features/applications/testUtils";
+import { interviewJson } from "@/features/interviews/testFixtures";
 import { HrDashboardOverview } from "./HrDashboardOverview";
 
 let queryClient: QueryClient;
@@ -37,6 +38,7 @@ function routes(extra: Record<string, RouteHandler> = {}): Record<string, RouteH
     [COUNTS_ROUTE]: countsRoute(countsJson(undefined, 1)),
     "GET /api/v1/jobs": () => jsonResponse({ items: [jobSummaryJson()], total: 2, page: 1, page_size: 1 }),
     "GET /api/v1/applications": () => page([applicationSummaryJson()]),
+    "GET /api/v1/interviews": () => page([]),
     ...extra,
   };
 }
@@ -201,15 +203,48 @@ describe("HrDashboardOverview — biểu đồ và nội dung giả đã bỏ", 
     expect(within(chart).getByTestId("stage-Đã kết thúc")).toHaveTextContent("1");
   });
 
-  it("không còn banner MOCK, không còn dữ liệu phỏng vấn giả; có link Lịch phỏng vấn", async () => {
+  it("không còn banner MOCK; khung Phỏng vấn sắp tới lấy dữ liệu thật", async () => {
+    const { calls } = stubFetch(
+      routes({
+        "GET /api/v1/interviews": () =>
+          page([
+            interviewJson({ status: "CONFIRMED" }),
+            interviewJson({ id: 2, candidate_name: "Lê Văn A", status: "RESCHEDULE_REQUESTED" }),
+          ]),
+      }),
+    );
+    renderOverview();
+
+    const panel = await screen.findByTestId("upcoming-interviews");
+    expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
+    await within(panel).findByText("Trần Thị B");
+    expect(within(panel).getByText("Lê Văn A")).toBeInTheDocument();
+    expect(within(panel).getByText("Xin đổi lịch")).toBeInTheDocument();
+    expect(within(panel).getAllByRole("link", { name: /Vào phòng Meet/ })[0]).toHaveAttribute(
+      "href",
+      "https://meet.google.com/abc-defg-hij",
+    );
+    expect(within(panel).getByRole("link", { name: "Mở lịch" })).toHaveAttribute("href", "/app/hr/interviews");
+    const call = calls.find((item) => item.path.startsWith("/api/v1/interviews"))!;
+    expect(params(call).getAll("status")).toEqual(["SCHEDULED", "CONFIRMED", "RESCHEDULE_REQUESTED"]);
+    expect(params(call).get("page_size")).toBe("5");
+    expect(params(call).get("start_from")).not.toBeNull();
+  });
+
+  it("khung Phỏng vấn sắp tới lỗi riêng, không ảnh hưởng thẻ số liệu", async () => {
+    stubFetch(routes({ "GET /api/v1/interviews": () => errorResponse(500, "internal", "boom") }));
+    renderOverview();
+
+    const panel = await screen.findByTestId("upcoming-interviews");
+    expect(await within(panel).findByText("Không tải được lịch phỏng vấn. Vui lòng thử lại.")).toBeInTheDocument();
+    await waitFor(() => expect(tile("tile-total")).toHaveTextContent("12"));
+  });
+
+  it("khung Phỏng vấn sắp tới rỗng", async () => {
     stubFetch(routes());
     renderOverview();
 
-    await screen.findByText("Trần Thị Ứng Viên");
-    expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
-    expect(screen.queryByText("Phỏng vấn sắp tới")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Vào phòng Meet/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/5 ngày làm việc/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Lịch phỏng vấn/ })).toHaveAttribute("href", "/app/hr/interviews");
+    const panel = await screen.findByTestId("upcoming-interviews");
+    expect(await within(panel).findByText("Chưa có buổi phỏng vấn nào sắp tới.")).toBeInTheDocument();
   });
 });

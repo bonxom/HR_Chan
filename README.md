@@ -136,11 +136,12 @@ Do not stop another service to free port 5432.
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
 | CV scoring | Runs in the worker with a **deterministic demo scorer**, not a real AI model |
 | HR review, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
-| HR overview (`/app/hr`): counts, pending applications, stage chart | Real API (`/api/v1/applications/counts`, list, jobs); upcoming interviews not shown yet |
+| HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |
+| HR interview schedule (`/app/hr/interviews`): upcoming, reschedule requests with notes, cancelled | Real API (`GET /api/v1/interviews`, read-only) |
 | Candidate responses at `/r/{token}` (interview confirm/decline/reschedule, talent-pool consent) | Real API |
 | Google Calendar/Meet | Development fake stored in `FAKE_GOOGLE_DB_PATH`; no real Google events |
-| HR handling of reschedule requests, consent withdrawal | Not implemented |
-| Other workspace screens (interviews, probation, reports; marked MOCK) | Bundled demonstration data |
+| HR acting on reschedule requests (new slot, cancel, results), consent withdrawal | Not implemented |
+| Other workspace screens (Interviewer, probation, reports; marked MOCK) | Bundled demonstration data |
 
 Screens marked MOCK are not backed by protected APIs; authentication and
 authorization apply to their navigation only.

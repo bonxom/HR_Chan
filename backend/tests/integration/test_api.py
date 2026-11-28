@@ -22,6 +22,7 @@ EXPECTED_PATHS = {
     "/api/v1/applications/{application_id}/reject",
     "/health",
     "/api/v1/candidates/submissions",
+    "/api/v1/interviews",
     "/api/v1/applications/otp",
     "/api/v1/applications",
     "/api/v1/public/jobs",

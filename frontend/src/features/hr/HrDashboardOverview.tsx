@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDownUp, Calendar, CheckCircle2, FileText, Plus } from 'lucide-react';
+import { ArrowDownUp, CheckCircle2, FileText, Plus, Video } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { listApplications } from '@/features/applications/api';
 import { ScoreCell, countOf, interviewingCount, useApplicationCounts } from '@/features/applications/display';
 import { formatCompanyDateTime } from '@/features/applications/format';
 import type { ApplicationCounts, ApplicationStatus } from '@/features/applications/types';
+import { describeInterviewError, useInterviews } from '@/features/interviews/api';
+import { InterviewStatusBadge, formatInterviewTime } from '@/features/interviews/display';
 import { listJobs } from '@/features/jobs/api';
 import { Card } from '@/shared/components/ui/Card';
 import { StatusBadge } from '@/shared/components/ui/Badge';
@@ -53,6 +55,68 @@ const ErrorBlock: React.FC<{ message: string; onRetry: () => void }> = ({ messag
     </button>
   </div>
 );
+
+/** Next five active interviews from now; its own loading/error so other panels keep working. */
+const UpcomingInterviews: React.FC = () => {
+  const [now] = useState(() => new Date().toISOString());
+  const query = useInterviews({
+    status: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULE_REQUESTED'],
+    startFrom: now,
+    order: 'asc',
+    pageSize: 5,
+  });
+  const dateFormatter = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' });
+
+  return (
+    <Card className="overflow-hidden p-0!">
+      <div data-testid="upcoming-interviews">
+        <PanelHeader
+          title="Phỏng vấn sắp tới"
+          description={query.data ? `${query.data.total} buổi đang chờ diễn ra` : undefined}
+          action={
+            <Link to="/app/hr/interviews" className="shrink-0 text-[13px] font-medium text-brand hover:underline">
+              Mở lịch
+            </Link>
+          }
+        />
+        {query.isPending ? (
+          <p className="px-5 py-8 text-center text-[13px] text-ink-subtle">Đang tải…</p>
+        ) : query.isError ? (
+          <ErrorBlock message={describeInterviewError(query.error)} onRetry={() => void query.refetch()} />
+        ) : query.data.items.length === 0 ? (
+          <p className="px-5 py-8 text-center text-[13px] text-ink-muted">Chưa có buổi phỏng vấn nào sắp tới.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {query.data.items.map((item) => (
+              <li key={item.id} className="space-y-1 px-5 py-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="truncate text-sm font-medium text-ink">{item.candidateName}</p>
+                  <InterviewStatusBadge status={item.status} />
+                </div>
+                <p className="truncate text-xs text-ink-muted">{item.jobTitle}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-xs tabular-nums text-ink-subtle">
+                    {dateFormatter.format(new Date(item.startAt))} · {formatInterviewTime(item)} · {item.interviewerName}
+                  </p>
+                  {item.meetLink && (
+                    <a
+                      href={item.meetLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand hover:underline"
+                    >
+                      <Video className="h-3.5 w-3.5" /> Vào phòng Meet
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+};
 
 /** Value, loading placeholder, or error marker — never a fake 0. */
 const StatTile: React.FC<{
@@ -309,11 +373,7 @@ export const HrDashboardOverview: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_360px]">
         <ApplicationsPanel counts={data} />
         <div className="space-y-6">
-          <Card className="px-5! py-4!">
-            <Link to="/app/hr/interviews" className="flex items-center gap-2 text-sm font-medium text-brand hover:underline">
-              <Calendar className="h-4 w-4" /> Lịch phỏng vấn
-            </Link>
-          </Card>
+          <UpcomingInterviews />
           <StageBreakdown counts={counts} />
         </div>
       </div>
