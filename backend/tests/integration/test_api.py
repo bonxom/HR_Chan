@@ -11,12 +11,14 @@ EXPECTED_PATHS = {
     "/api/applications/counts",
     "/api/applications/{application_id}",
     "/api/applications/{application_id}/cv",
+    "/api/applications/{application_id}/cv/preview",
     "/api/applications/{application_id}/interview-slots",
     "/api/applications/{application_id}/invite",
     "/api/applications/{application_id}/reject",
     "/api/v1/applications/counts",
     "/api/v1/applications/{application_id}",
     "/api/v1/applications/{application_id}/cv",
+    "/api/v1/applications/{application_id}/cv/preview",
     "/api/v1/applications/{application_id}/interview-slots",
     "/api/v1/applications/{application_id}/invite",
     "/api/v1/applications/{application_id}/reject",
@@ -52,6 +54,9 @@ EXPECTED_PATHS = {
     "/api/v1/jobs/{job_id}/criteria/versions",
     "/api/v1/interviewers",
     "/api/v1/departments",
+    "/api/v1/talent-pool",
+    "/api/v1/talent-pool/{candidate_id}/cv",
+    "/api/v1/talent-pool/{candidate_id}/cv/preview",
 }
 
 

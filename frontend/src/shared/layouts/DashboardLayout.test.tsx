@@ -48,4 +48,13 @@ describe("DashboardLayout — nhãn dữ liệu MOCK", () => {
     const pipelineLink = within(nav).getByRole("link", { name: /Pipeline Hồ sơ ứng tuyển/ });
     expect(within(pipelineLink).queryByText("MOCK")).not.toBeInTheDocument();
   });
+
+  it("hiển thị mục Kho ứng viên tiềm năng cho HR và không gắn MOCK", async () => {
+    renderLayout();
+    await screen.findByText("Nội dung trang");
+    const nav = screen.getByRole("navigation");
+    const poolLink = within(nav).getByRole("link", { name: /Kho ứng viên tiềm năng/ });
+    expect(poolLink).toHaveAttribute("href", "/app/hr/talent-pool");
+    expect(within(poolLink).queryByText("MOCK")).not.toBeInTheDocument();
+  });
 });

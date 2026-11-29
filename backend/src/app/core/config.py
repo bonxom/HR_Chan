@@ -116,8 +116,14 @@ class Settings(BaseSettings):
     clamav_timeout_seconds: float = Field(default=10.0, gt=0, le=10)
     # Tác vụ dọn CV tạm/OTP cũ trong worker (giây).
     application_cleanup_interval_seconds: PositiveInt = 3600
-    cv_scoring_interval_seconds: PositiveInt = 30
-    cv_scoring_timeout_seconds: float = Field(default=10, gt=0)
+
+    # Optional shared OpenAI-compatible Parser/Scorer configuration.
+    base_url: str | None = None
+    api_key: SecretStr | None = None
+    model: str | None = None
+    screening_interval_seconds: PositiveInt = 15
+    screening_batch_size: PositiveInt = 5
+    llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
 
     # Forwarded client IP headers are ignored unless a deployment opts in.
     trust_forwarded_for: bool = False
@@ -135,6 +141,9 @@ class Settings(BaseSettings):
     job_expiry_interval_seconds: PositiveInt = 60
 
     @field_validator(
+        "base_url",
+        "api_key",
+        "model",
         "cv_storage_dir",
         "turnstile_expected_hostname",
         "turnstile_expected_action",
@@ -143,6 +152,8 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_means_unset(cls, value):
         # Biến để trống trong .env là "chưa cấu hình", không phải thư mục hiện tại ("").
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
         if isinstance(value, str) and not value.strip():
             return None
         return value

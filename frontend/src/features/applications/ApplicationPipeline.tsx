@@ -9,6 +9,7 @@ import { describeApplicationError, listApplications } from "./api";
 import { ApplicationReviewModal } from "./ApplicationReviewModal";
 import { ScoreCell, countOf, interviewingCount, isOverdue, useApplicationCounts } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
+import { RecommendationBadge } from "./RecommendationBadge";
 import type { ApplicationStatus } from "./types";
 
 const PAGE_SIZE = 20;
@@ -231,8 +232,13 @@ export function ApplicationPipeline() {
                       <div className="text-xs text-slate-400 mt-0.5">{application.email}</div>
                     </td>
                     <td className="py-4 px-4 font-semibold text-slate-800">{application.jobTitle}</td>
-                    <td className="py-4 px-4">
+                    <td className="py-4 px-4 space-y-1">
                       <ScoreCell application={application} />
+                      {application.recommendation && (
+                        <div>
+                          <RecommendationBadge recommendation={application.recommendation} />
+                        </div>
+                      )}
                     </td>
                     <td className="py-4 px-4 text-slate-500">{formatCompanyDate(application.submittedAt)}</td>
                     <td className="py-4 px-4 text-slate-500">

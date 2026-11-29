@@ -3,8 +3,15 @@
 Group 2 starts with a public visitor. A CV upload creates a temporary
 submission. Selecting a still-open job and verifying the candidate email
 creates an application. Recommendations can help the candidate choose a job.
-Scoring happens after application creation and determines the screening route.
+Scoring happens after application creation and supplies an HR recommendation.
 See the [business index](README.md) for sources and states.
+
+Current delivery implements intake, application OTP, structured parsing/scoring,
+and HR read-only review. Every terminal screening enters `PENDING_HR_REVIEW`;
+no score automatically invites or rejects a candidate. Cross-job recommendations,
+OCR, scheduling, result emails, HR reminders, retention-consent replies and
+probation provisioning remain deferred. Source-derived flows below are labeled
+where they differ from the current [screening decision](../superpowers/specs/2026-11-25-cv-screening-design.md).
 
 ## CV Intake and Recommendations
 
@@ -18,23 +25,37 @@ type and scan the file before using it. Correctable input errors return to
 the form. CAPTCHA failure refreshes the challenge. Rate limiting prompts the
 candidate to retry later. A storage failure preserves form data except the file.
 
-Save the CV and temporary submission, then run UC2.02 and continue to UC2.03.
-Partially extracted CVs are flagged for HR. If the AI service fails, the
-candidate can still choose among open jobs without recommendations.
+Save the encrypted CV envelope and temporary submission. Current intake requires
+a text layer and rejects scan-only documents; structured AI parsing runs after
+successful OTP and application creation, rather than during upload. The candidate
+browses real open jobs without fit recommendations. In the source, UC2.01 proceeds
+immediately to UC2.02/UC2.03 and permits partial extraction; that sequence is not
+the current delivery.
 Sources UC2.01, BR14–BR15, BR22, BR26, NFR17, NFR23, NFR25.
 
 ### UC2.02 Extract CV data
 
-Read the stored CV text and request structured education, employment and
-durations, skills, languages, and certifications. Validate the AI response
-against a schema. A scan can use OCR in the detailed UC, with partial output
-flagged for HR. If no text can be extracted, ask for another CV. If the provider
-fails, times out, or returns an invalid structure, the UC calls for a retry.
-After failure, keep the submission and mark it unparsed. See the
-[CV and AI contract](implementation-notes.md#ai-scoring-and-evidence) for the
-OCR and timeout differences. Sources UC2.02, NFR16, NFR19, NFR25.
+For an OTP-created application, verify the clean scan and stored CV hash, unpack
+the encrypted envelope, and extract PDF/DOCX text with page/paragraph boundaries.
+Send only CV text to the Parser and strictly validate education, skills,
+experience and certificates. Missing categories remain empty and missing item
+facts remain null; preserve CV wording for dates. Parsed facts never replace the
+OTP-verified name, email or phone. Cache a valid versioned profile for reuse by
+applications sharing the CV and by scoring retries.
+
+The worker routes text longer than 60,000 characters or flagged as truncated to
+HR with `cv_too_long`; it never scores a silently shortened document. Unreadable
+or unavailable CVs also finish in HR review with a safe failure reason. The
+original UC additionally lists languages, OCR, partial extraction and a different
+retry budget; those are source history. See the
+[CV and AI contract](implementation-notes.md#ai-scoring-and-evidence) and
+[worker limits](../guides/local-development.md#cv-screening-worker).
+Sources UC2.02, NFR16, NFR19, NFR25.
 
 ### UC2.03 Recommend jobs
+
+This is deferred source behavior. The current public job board lists open jobs
+without AI fit scores; application screening does not implement cross-job search.
 
 With a valid submission in the current candidate session, compare extracted
 CV data with Open jobs. Display scores and short reasons at or above the
@@ -106,25 +127,44 @@ failures using the UC2.06 send error path. Sources UC2.07, BR16.
 ### UC2.08 Score a CV
 
 Run in the background for an application already created after successful OTP.
-Use the criteria version applicable at submission under BR05 and report §3.1.2.
-Request per-criterion scores in 0–100 and explanations. UC2.08 also specifies
-evidence excerpts, schema validation, and verification against the CV. Compute
-the weighted total in application logic and save the total, component scores,
-explanations, and criterion version. The report snapshots criterion weights to
-make the result reproducible. See [AI evidence](implementation-notes.md#ai-scoring-and-evidence)
-and [criteria versioning](implementation-notes.md#criteria-versioning).
+Use `Application.criteria_set_id`, captured at submission, even if HR later edits
+or closes the job. Request exactly one score in 0–100, explanation and supporting
+quote per saved criterion. Reject malformed output, duplicate/missing criteria,
+fabricated quotes and unsupported positive scores. Verify quotes after Unicode
+NFKC normalization and whitespace collapsing. A zero score may have a null quote.
+Compute the total as `sum(score * weight) / 100` with Decimal arithmetic and round
+once to two places using `ROUND_HALF_UP`. Snapshot criteria, weights, aggregate
+job threshold and per-criterion thresholds with explanations and verified quotes.
 
-| Outcome | Next action |
+Let `T` be the saved aggregate job threshold. A mandatory criterion passes when its
+score is at least its own threshold. A null mandatory threshold is undetermined.
+Every terminal outcome below enters `PENDING_HR_REVIEW` atomically with its saved
+result; the recommendation is advice for HR, not a scheduling trigger.
+
+| Outcome, evaluated in order | Saved recommendation and AI status |
 | --- | --- |
-| Total reaches the job threshold and every mandatory criterion is met | Continue to UC2.09. |
-| Total is below the threshold or a mandatory criterion is missed | Move to *Chờ HR duyệt*, notify HR, and start its review deadline. |
-| Extraction failed, or scoring remains unavailable after the specified retries with increasing delays | Move to HR review with the reason that no AI score is available. |
-| Invalid schema or an unverifiable excerpt under the detailed UC | Discard the unreliable criterion result, flag it, and send to HR review even if the remaining score is high. |
+| Invalid AI schema/evidence or unavailable/invalid criteria | `REVIEW_REQUIRED`, `NEEDS_REVIEW`, null total and a safe reason. |
+| CV unavailable/unreadable/too long, missing AI configuration, permanent provider failure or exhausted retries | `REVIEW_REQUIRED`, `FAILED`, null total and a safe reason. |
+| Valid scores but any mandatory threshold is null | `REVIEW_REQUIRED`, `SCORED`; keep the valid total and `mandatory_threshold_missing` reason. |
+| Valid total `>= T` and all mandatory criteria pass | `INVITE_RECOMMENDED`, `SCORED`; HR still reviews it. |
+| Valid total `< max(0, T - 10)` | `LOW_SCORE`, `SCORED`, including when a mandatory criterion fails. |
+| Other valid scores, including exactly `T - 10` | `CONSIDER`, `SCORED`. |
 
-Only HR can reject an application. Sources UC2.08, BR05–BR08, BR19, BR25,
-NFR16, NFR21, report S2.
+Retryable faults leave the application in `SCORING` / `PENDING` until a later
+attempt or terminal failure. The worker uses at most three processing attempts
+with delays of 30 then 120 seconds. See [operations](../guides/local-development.md#cv-screening-worker)
+for the complete limits and recovery rules. HR notification, deadline enforcement,
+candidate result mail and decisions remain deferred. Only HR can authorize a
+rejection. See [AI evidence](implementation-notes.md#ai-scoring-and-evidence)
+and [criteria versioning](implementation-notes.md#criteria-versioning).
+Sources UC2.08, BR05–BR08, BR19, BR25, NFR16, NFR21, report S2; current behavior
+follows the screening decision rather than the source's UC2.09 branch.
 
 ### UC2.09 Automatically invite to an interview
+
+Source history only: the current screening feature does not execute this flow.
+Even `INVITE_RECOMMENDED` enters HR review. HR decision and scheduling work must
+define a separate authorized invitation flow before any Calendar/Meet or mail action.
 
 For an eligible score, check assigned interviewers' availability over seven
 working days and select the earliest valid slot and its interviewer. Create
@@ -138,6 +178,9 @@ local booking conflict. A failed email after booking follows the rule below.
 Sources UC2.09, BR06, BR09, BR11, BR20, BR23, NFR21, report §4.2.3.
 
 ## Interview Scheduling and Delivery
+
+This section preserves source requirements for deferred scheduling and delivery.
+It is not a side effect of the current screening worker.
 
 Both [manual](recruitment-management.md#uc109-invite-to-an-interview) and
 automatic invitations use BR09. The slot must be within configured working
@@ -240,6 +283,10 @@ designing jobs that remove data. Sources UC2.13, BR10, BR20–BR21, BR24, BR26,
 NFR23.
 
 ## Quality Targets
+
+These are source targets for the broader use cases, not a claim that deferred
+recommendations, automatic invitations or response-expiry jobs are implemented.
+Current screening budgets are documented in the worker operations guide.
 
 | Source | Expected property |
 | --- | --- |

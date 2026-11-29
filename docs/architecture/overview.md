@@ -2,11 +2,11 @@
 
 HR_Chan is a hiring and onboarding application, organized as a monorepo with a
 FastAPI backend and React frontend. Authentication, account administration, audit,
-job postings with versioned scoring criteria, CV applications with OTP, demo CV
-scoring, HR application review, interview invitations, read-only HR interview
-scheduling, and candidate response links are implemented; interview result
-management, probation tracking, reporting, and live AI/Google integrations remain
-future work. See
+job postings with versioned scoring criteria, CV applications with OTP,
+OpenAI-compatible CV text extraction and screening, HR application review,
+interview invitations, read-only HR interview scheduling, and candidate response
+links are implemented; interview result management, probation tracking, reporting,
+and live Google Workspace integrations remain future work. See
 [backend](../engineering/conventions/backend.md),
 [frontend](../engineering/conventions/frontend.md), and the
 [authentication guide](../guides/authentication.md) for implementation rules and
@@ -35,7 +35,8 @@ failures into `AppError` responses after the service commits defensive state.
 | Audit | `GET /api/v1/audit-events` — read-only, metadata-only, cursor paginated |
 | Job postings (HR only) | `/api/v1/jobs`: list, create, detail, update, publish, close, save criteria, criteria versions; `GET /api/v1/interviewers`, `GET /api/v1/departments` |
 | Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
-| Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail, `cv`, `reject`, `interview-slots`, `invite` |
+| Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
+| Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only) |
 | Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
 HR can permanently delete DRAFT postings with `DELETE /api/v1/jobs/{id}` and the
@@ -66,14 +67,17 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/audit/` | Append-only allowlisted writer and Admin listing |
 | `src/app/modules/recruitment/` | Job postings, criteria sets/criteria (immutable, versioned), job interviewers, expiry closing |
 | `src/app/modules/departments/`, `settings/` | Read-only department reference data; `system_settings` parameters |
-| `src/app/modules/candidates/`, `applications/` | Protected CV storage, public submission and OTP, application scoring against historical criteria |
+| `src/app/modules/candidates/`, `applications/` | Validated CV upload/text extraction, encrypted storage, OTP submission with automatic talent-pool consent (`SUBMISSION_FORM`), typed AI screening, durable claims, HR review/decisions, and review reminders |
+| `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, and active-consent CV download/preview |
 | `src/app/modules/interviews/`, `core/interview_scheduler.py`, `core/response_links.py` | Interview persistence, shared scheduling and single-use response links |
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
 | `src/app/modules/recommendations/` | Interfaces for future job recommendations |
-| `src/app/integrations/email/` | SMTP adapter and invitation/recovery templates |
-| `src/app/integrations/` | Email/outbox, encrypted local CV storage, ClamAV, Turnstile, `FakeAIAgent`, `SqliteFakeGoogleWorkspace`, and LLM/embedding/vector Protocols |
+| `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
+| `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
+| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted local CV storage, CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
+| `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
-| `alembic/` | Migration history (`0001`–`0008`): pgvector, auth/audit, jobs/criteria, applications/outbox, scoring floors, interviews/response links, and talent-pool consent |
+| `alembic/` | Migration history (`0001`–`0008`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), and durable screening claims/results |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and
@@ -87,18 +91,47 @@ responses carry private/no-store and no-referrer headers.
 
 ## AI and Storage Boundaries
 
+Candidate intake validates real PDF/DOCX bytes, requires readable text, scans for
+malware, and stores an encrypted envelope containing the CV and pending contact
+details outside public paths. Successful OTP creates `SCORING` / `PENDING`
+applications with a saved `criteria_set_id`. The application row is the durable
+queue; no external broker is required.
+
+The screening worker verifies the clean scan, unpacks the envelope, checks the CV
+hash, and extracts bounded text in a thread. Shared extraction preserves upload
+rejections and PDF page/DOCX paragraph boundaries, with an explicit truncation
+flag. Only CV text reaches the Parser and Scorer; envelope contact fields remain
+private and OTP-verified identity remains authoritative. Structured education,
+skills, experience and certificates are cached only after strict validation.
+
+The OpenAI-compatible adapter makes separate JSON-object Parser and Scorer calls.
+Backend rules verify quoted evidence against normalized CV text, validate every
+expected criterion, compute Decimal weights and recommendations, persist both
+the `applications.ai_result` snapshot and `application_scores` rows, and assign
+`review_due_at` using `working_deadline`. Mandatory criteria require `min_score`
+(0–100) per migration `0006`; edits create a new criteria version.
+
+Short database transactions claim due rows with `FOR UPDATE SKIP LOCKED`, a token,
+lease and bounded attempt count. Document/provider work holds no database lock.
+Terminal persistence rechecks token, lease and status, then atomically saves the
+result, `application_scores`, `hr_note` (when `INVITE_RECOMMENDED`), `review_due_at`,
+and `PENDING_HR_REVIEW` transition with one status-history event. Retryable
+provider faults are rescheduled; stale workers discard results. Every terminal
+outcome, including a high score or failure, enters HR review. No screening path
+sends an interview invitation automatically. See
+[worker operations](../guides/local-development.md#cv-screening-worker) for
+settings, limits, retry delays and shutdown behavior.
+
 [RecommendationService](../../backend/src/app/modules/recommendations/service.py)
-holds injected Protocol clients but does not implement a recommendation pipeline.
-Providers, models, dimensions, distance metrics, filters, indexes, and ranking
-rules for job recommendations remain undecided.
-`job_postings.embedding` (`vector(1536)`, HNSW cosine) exists per the schema but is
-not written yet. The scoring worker uses a fake AI agent behind an interface.
-CVs use encrypted storage, and the email worker delivers messages through the outbox.
-HR review APIs provide protected application reads, original CV downloads, interview
-invitations and rejection. The calendar interface uses a fake workspace. Interview
-reservation constraints enforce one active interview per application and prevent
-overlapping active meetings for the same interviewer. Review reminders deduplicate
-daily outbox messages under transaction-scoped locks.
+holds injected Protocol clients for deferred cross-job recommendations, while
+`job_postings.embedding` (`vector(1536)`, HNSW cosine) exists per the schema and
+is not written yet. CVs use encrypted storage, and the email worker delivers
+messages through the outbox. HR review APIs provide protected application reads
+(with AI recommendations and verified evidence quotes), original CV downloads,
+interview invitations and rejection. The calendar interface uses a fake workspace.
+Interview reservation constraints enforce one active interview per application and
+prevent overlapping active meetings for the same interviewer. Review reminders
+deduplicate daily outbox messages under transaction-scoped locks.
 
 Candidate responses lock the application, relevant interview/candidate and response
 link before validating a fresh database decision time. Consent-state snapshots
@@ -123,8 +156,8 @@ portal from the guarded internal workspace.
 | `features/auth/` | In-memory session store, refresh coordination, activity reporting, guards, login/recovery/set-password/account pages |
 | `features/admin/` | Real account administration and audit screens backed by the API |
 | `features/jobs/` | HR job management (`/app/hr/jobs`) and the public job board/detail (`/api/v1/public/jobs`), both backed by the API |
-| `candidates/` (apply form, OTP) | Real flow: CV upload → email OTP → application, via `candidates` and `applications` APIs; capability and OTP state stay in memory |
-| `features/applications/` | HR application pipeline (`/app/hr/applications`), review modal, CV download, reject, and interview invitation backed by real APIs |
+| `features/candidates/` (apply form, OTP) | Real flow: CV upload → email OTP → application, via `candidates` and `applications` APIs; capability and OTP state stay in memory |
+| `features/applications/` | HR application pipeline (`/app/hr/applications`), review modal (scores, AI recommendations, evidence quotes), CV download, reject, and interview invitation backed by real APIs |
 | `features/hr/` | HR overview (`/app/hr`) backed by `/api/v1/applications/counts`, applications, jobs, and `/api/v1/interviews` |
 | `features/interviews/` | Read-only HR schedule (`/app/hr/interviews`) backed by `GET /api/v1/interviews`; `InterviewerDashboard` still uses `MockApplicationReviewModal` and bundled mock data |
 | `features/responses/` | Public `/r/:token` candidate response flow (interview confirm/decline/reschedule and talent-pool consent), clearing the token from the URL |
@@ -139,6 +172,13 @@ inside an origin-wide Web Locks lock, and logout propagates to other tabs. Route
 guards improve navigation only — the backend remains the authority. Mock business
 datasets are demonstration data, not confidential data protected by backend
 policies, and must not be described as such.
+
+The real application pipeline polls every 15 seconds while visible and refetches
+on focus. It distinguishes processing, unavailable results, failures and a valid
+zero score. Detail shows weights, contributions, thresholds and mandatory status.
+Real decision controls explain `Chức năng quyết định hồ sơ sẽ được triển khai ở
+giai đoạn tiếp theo.` HR approval/rejection, Calendar/Meet, candidate result emails
+and HR deadline/notification automation belong to later work.
 
 The [HTTP client](../../frontend/src/shared/services/client.ts) uses typed `fetch`
 with a configured base URL and credentialed requests. TypeScript types are not

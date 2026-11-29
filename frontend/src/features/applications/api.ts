@@ -12,6 +12,8 @@ import type {
   CriterionScore,
   CriterionScoreJson,
   CvDownload,
+  CvPreview,
+  CvPreviewJson,
   InterviewSlot,
   InterviewSlotJson,
   InviteInput,
@@ -62,6 +64,8 @@ function mapSummary(data: ApplicationSummaryJson): ApplicationSummary {
     status: data.status,
     aiStatus: data.ai_status,
     aiTotalScore: toNumber(data.ai_total_score),
+    ...(data.job_threshold !== undefined ? { jobThreshold: toNumber(data.job_threshold) } : {}),
+    ...(data.recommendation !== undefined ? { recommendation: data.recommendation } : {}),
     reviewDueAt: data.review_due_at,
     emailIssue: data.email_issue,
     version: data.version,
@@ -76,6 +80,7 @@ function mapScore(data: CriterionScoreJson): CriterionScore {
     score: Number(data.score),
     weight: Number(data.weight_snapshot),
     aiComment: data.ai_comment,
+    ...(data.evidence_quote !== undefined ? { evidenceQuote: data.evidence_quote } : {}),
   };
   // Backend chỉ gửi điểm sàn/kết quả cho tiêu chí bắt buộc; tiêu chí tùy chọn không có đạt/trượt.
   if (data.is_mandatory) {
@@ -94,8 +99,13 @@ function mapDetail(data: ApplicationDetailJson): ApplicationDetail {
       email: data.candidate.email,
       phone: data.candidate.phone,
     },
+    ...(data.criteria_version_no !== undefined ? { criteriaVersionNo: data.criteria_version_no } : {}),
     aiFailureReason: data.ai_failure_reason,
+    ...(data.ai_model !== undefined ? { aiModel: data.ai_model } : {}),
+    ...(data.ai_scored_at !== undefined ? { aiScoredAt: data.ai_scored_at } : {}),
+    ...(data.ai_reason_codes !== undefined ? { aiReasonCodes: data.ai_reason_codes } : {}),
     hrNote: data.hr_note,
+    ...(data.cv_mime_type !== undefined ? { cvMimeType: data.cv_mime_type } : {}),
     scores: data.scores.map(mapScore),
     statusHistory: data.status_history.map((event) => ({
       at: event.at,
@@ -201,4 +211,14 @@ export async function downloadApplicationCv(accessToken: string, applicationId: 
   // Khác origin thì không đọc được tên gốc; đặt tên dự phòng theo loại tệp.
   const mime = blob.type.split(";")[0].trim().toLowerCase();
   return { blob, filename: `CV-hoso-${applicationId}${CV_EXTENSIONS[mime] ?? ""}` };
+}
+
+export async function getApplicationCvPreview(accessToken: string, applicationId: number): Promise<CvPreview> {
+  const data = await apiRequest<CvPreviewJson>(`/api/v1/applications/${applicationId}/cv/preview`, { accessToken });
+  return {
+    filename: data.filename,
+    mimeType: data.mime_type,
+    text: data.text,
+    isTruncated: data.is_truncated,
+  };
 }

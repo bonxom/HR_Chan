@@ -338,8 +338,8 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                     className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
                   />
                   <span className="leading-relaxed">
-                    Tôi đồng ý cho công ty thu thập và xử lý dữ liệu cá nhân trong hồ sơ để phục vụ tuyển dụng theo Nghị định
-                    13/2023/NĐ-CP.
+                    Tôi đồng ý cho công ty thu thập, xử lý dữ liệu cá nhân trong hồ sơ để phục vụ tuyển dụng và lưu hồ sơ trong
+                    12 tháng vào kho ứng viên tiềm năng theo Nghị định 13/2023/NĐ-CP.
                   </span>
                 </label>
                 {errors.consent && (

@@ -32,7 +32,6 @@ class TemplateCode(StrEnum):
 TEMPLATE_SECRET_VARS: dict[str, frozenset[str]] = {
     TemplateCode.OTP_APPLY.value: frozenset({"otp_code"}),
     TemplateCode.INTERVIEW_INVITE.value: frozenset({"confirm_url"}),
-    TemplateCode.REJECT_THANK_YOU.value: frozenset({"consent_url"}),
 }
 
 

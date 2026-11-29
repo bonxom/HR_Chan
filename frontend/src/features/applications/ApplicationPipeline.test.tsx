@@ -226,4 +226,17 @@ describe("ApplicationPipeline — thẻ đếm", () => {
     await waitFor(() => expect(countCalls(calls)).toHaveLength(2));
     await waitFor(() => expect(listCalls(calls).length).toBeGreaterThan(listBefore));
   });
+
+  it("hiển thị badge gợi ý AI khi backend trả recommendation", async () => {
+    stubFetch(
+      routes({
+        "GET /api/v1/applications": applicationsRoute(() =>
+          page([applicationSummaryJson({ recommendation: "INVITE_RECOMMENDED" })]),
+        ),
+      }),
+    );
+    renderPipeline();
+
+    expect(await screen.findByText("✨ Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
+  });
 });

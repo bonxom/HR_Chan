@@ -21,9 +21,9 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.otp.cleanup import purge_stale_codes
 from app.integrations.email.service import IEmailService, build_email_service
-from app.integrations.factories import build_cv_storage, build_google_workspace, build_scoring_agent
+from app.integrations.factories import build_cv_storage, build_google_workspace, build_screening_llm
 from app.modules.applications.reminders import remind_overdue_reviews
-from app.modules.applications.scoring import CvScoringService, score_pending_batch
+from app.modules.applications.worker import screen_due_batch
 from app.modules.candidates.cleanup import cleanup_expired_submissions
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
 from app.modules.recruitment.retention import COMPANY_TZ
@@ -39,7 +39,7 @@ OUTBOX_JOB_ID = "deliver-email-outbox"
 ABANDONED_JOB_ID = "fail-abandoned-immediate-email"
 CV_CLEANUP_JOB_ID = "cleanup-expired-cv-submissions"
 OTP_CLEANUP_JOB_ID = "purge-stale-otp-codes"
-SCORING_JOB_ID = "score-pending-applications"
+SCREENING_JOB_ID = "screen-cv-applications"
 REVIEW_REMINDER_JOB_ID = "remind-overdue-reviews"
 RESPONSE_EXPIRY_JOB_ID = "expire-response-links"
 CALENDAR_SYNC_JOB_ID = "retry-calendar-cancellations"
@@ -98,6 +98,30 @@ class _Sweeper:
             await asyncio.gather(*self._active, return_exceptions=True)
 
 
+class _ScreeningSweeper(_Sweeper):
+    def __init__(self, session_factory, storage, llm, settings, stop_event):
+        super().__init__(session_factory)
+        self._storage = storage
+        self._llm = llm
+        self._settings = settings
+        self._stop_event = stop_event
+
+    async def _sweep(self) -> None:
+        try:
+            completed = await screen_due_batch(
+                self._session_factory,
+                self._storage,
+                self._llm,
+                self._settings,
+                stopping=lambda: self._closing or self._stop_event.is_set(),
+            )
+        except Exception as exc:
+            logger.error("Application screening sweep failed (%s)", type(exc).__name__)
+            return
+        if completed:
+            logger.info("Screened %d application(s)", completed)
+
+
 class _Purger(_Sweeper):
     # Dùng lại cơ chế shutdown an toàn nhưng chạy retention trong session riêng,
     # độc lập với tác vụ đóng tin hết hạn.
@@ -154,21 +178,6 @@ class _CvCleaner(_Sweeper):
             return
         if removed:
             logger.info("Removed %d expired CV submission(s)", removed)
-
-
-class _Scorer(_Sweeper):
-    def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession], service: CvScoringService
-    ):
-        super().__init__(session_factory)
-        self._service = service
-        self._retry_after: dict[int, float] = {}
-
-    async def _sweep(self) -> None:
-        try:
-            await score_pending_batch(self._session_factory, self._service, self._retry_after)
-        except Exception as exc:
-            logger.error("Scoring worker failed (%s)", type(exc).__name__)
 
 
 class _ReviewReminder(_Sweeper):
@@ -241,19 +250,19 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     purger = _Purger(session_factory)
     outbox = _OutboxDeliverer(session_factory, email_service, settings)
     abandoned = _AbandonedImmediateCloser(session_factory)
-    cv_storage = build_cv_storage(settings)
-    cv_cleaner = _CvCleaner(session_factory, cv_storage)
-    scorer = _Scorer(
-        session_factory,
-        CvScoringService(build_scoring_agent(), cv_storage, settings.cv_scoring_timeout_seconds),
-    )
+    storage = build_cv_storage(settings)
+    cv_cleaner = _CvCleaner(session_factory, storage)
     otp_purger = _OtpPurger(session_factory)
     review_reminder = _ReviewReminder(session_factory, settings)
     response_expiry = _ResponseExpiry(session_factory, settings)
     calendar_sync = _CalendarSync(session_factory, build_google_workspace(settings))
     scheduler = AsyncIOScheduler()
     started = False
+    llm = None
+    screening = None
     try:
+        llm = build_screening_llm(settings)
+        screening = _ScreeningSweeper(session_factory, storage, llm, settings, stop_event)
         await sweeper.run()
         scheduler.add_job(
             sweeper.run,
@@ -301,6 +310,14 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
                 max_instances=1,
                 coalesce=True,
             )
+        scheduler.add_job(
+            screening.run,
+            "interval",
+            seconds=settings.screening_interval_seconds,
+            id=SCREENING_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+        )
         scheduler.start()
         started = True
         logger.info(
@@ -309,15 +326,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         )
         # Quét bù tin đủ hạn khi worker từng bị tắt. Scheduler đã chạy nên việc
         # dọn nhiều tin cũ không chặn lịch đóng tin hết hạn.
-        scheduler.add_job(
-            scorer.run,
-            "interval",
-            seconds=settings.cv_scoring_interval_seconds,
-            id=SCORING_JOB_ID,
-            max_instances=1,
-            coalesce=True,
-        )
         await purger.run()
+        await screening.run()
         scheduler.add_job(
             review_reminder.run,
             "interval",
@@ -349,8 +359,9 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         await outbox.drain()
         await abandoned.drain()
         await cv_cleaner.drain()
-        await scorer.drain()
         await otp_purger.drain()
+        if screening is not None:
+            await screening.drain()
         await review_reminder.drain()
         await response_expiry.drain()
         await calendar_sync.drain()
@@ -358,7 +369,11 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             scheduler.shutdown(wait=False)
             # AsyncIOScheduler.shutdown is dispatched onto the loop; let it run.
             await asyncio.sleep(0)
-        await engine.dispose()
+        try:
+            if llm is not None:
+                await llm.aclose()
+        finally:
+            await engine.dispose()
         logger.info("Job expiry worker stopped")
 
 

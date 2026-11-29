@@ -1,0 +1,32 @@
+"""Structured screening boundary, independent of the query-rewriting LLM client."""
+
+from typing import Protocol
+
+from app.modules.applications.screening_contracts import (
+    CriterionAssessment,
+    ParsedCv,
+    ReasonCode,
+    ScoringContext,
+)
+
+PARSER_PROMPT_VERSION = "cv-parser-v1"
+SCORER_PROMPT_VERSION = "cv-scorer-v1"
+
+
+class ScreeningProviderError(Exception):
+    """Allowlisted failure safe to persist or log; retries belong to the worker."""
+
+    def __init__(self, reason: ReasonCode, retryable: bool = False) -> None:
+        self.reason = reason
+        self.retryable = retryable
+        super().__init__(reason.value)
+
+
+class ScreeningLLM(Protocol):
+    async def parse_cv(self, text: str) -> ParsedCv: ...
+
+    async def score_cv(
+        self, text: str, profile: ParsedCv, context: ScoringContext
+    ) -> list[CriterionAssessment]: ...
+
+    async def aclose(self) -> None: ...

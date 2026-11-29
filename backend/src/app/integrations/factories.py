@@ -12,8 +12,23 @@ from app.integrations.antivirus.client import ClamAVScanner
 from app.integrations.captcha.client import TurnstileVerifier
 from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
-from app.integrations.llm.scoring import FakeAIAgent, IAIAgent
+from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
 from app.integrations.storage.encrypted_local import EncryptedLocalStorage
+
+
+def build_screening_llm(settings: Settings) -> OpenAICompatibleScreeningLLM | None:
+    if settings.base_url is None or settings.api_key is None or settings.model is None:
+        return None
+    try:
+        return OpenAICompatibleScreeningLLM(
+            settings.base_url,
+            settings.api_key.get_secret_value(),
+            settings.model,
+            timeout=settings.llm_timeout_seconds,
+        )
+    except ValueError:
+        # Invalid optional configuration must not prevent API/worker startup.
+        return None
 
 
 def build_cv_storage(settings: Settings) -> EncryptedLocalStorage | None:
@@ -47,10 +62,6 @@ def build_scanner(settings: Settings) -> ClamAVScanner:
     return ClamAVScanner(
         settings.clamav_host, settings.clamav_port, timeout=settings.clamav_timeout_seconds
     )
-
-
-def build_scoring_agent() -> IAIAgent:
-    return FakeAIAgent()
 
 
 def build_google_workspace(settings: Settings | None = None) -> IGoogleWorkspace:

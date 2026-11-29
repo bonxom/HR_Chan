@@ -3,7 +3,7 @@ from sqlalchemy import func, or_, select
 from app.modules.applications.models import Application, ApplicationScore, ApplicationStatus
 from app.modules.audit.models import AuditEvent
 from app.modules.candidates.models import Candidate, CvSubmission
-from app.modules.recruitment.models import Criterion, JobPosting
+from app.modules.recruitment.models import CriteriaSet, Criterion, JobPosting
 
 
 async def joined_application(session, application_id, *, lock=False):
@@ -41,9 +41,10 @@ async def count_by_status(session, now):
 
 async def list_applications(session, filters, now):
     query = (
-        select(Application, Candidate, JobPosting)
+        select(Application, Candidate, JobPosting, CriteriaSet)
         .join(Candidate, Candidate.id == Application.candidate_id)
         .join(JobPosting, JobPosting.id == Application.job_id)
+        .outerjoin(CriteriaSet, CriteriaSet.id == Application.criteria_set_id)
     )
     conditions = []
     for value, condition in (

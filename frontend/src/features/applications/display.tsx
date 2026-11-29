@@ -51,3 +51,26 @@ export function ScoreCell({ application }: { application: Pick<ApplicationSummar
 export function contribution(score: number, weight: number): string {
   return (Math.round((score * weight) / 10 + 1e-9) / 10).toFixed(1);
 }
+
+const AI_REASON_LABELS: Record<string, string> = {
+  llm_not_configured: "Chưa cấu hình dịch vụ AI.",
+  cv_unavailable: "Không thể truy cập hoặc xác minh tệp CV.",
+  cv_unreadable: "Không thể đọc nội dung CV.",
+  cv_too_long: "CV vượt giới hạn xử lý AI.",
+  criteria_unavailable: "Không tìm thấy bộ tiêu chí đã lưu.",
+  criteria_invalid: "Cấu hình bộ tiêu chí không hợp lệ.",
+  mandatory_threshold_missing: "Chưa cấu hình điểm sàn cho tiêu chí bắt buộc.",
+  invalid_ai_output: "Kết quả AI không hợp lệ.",
+  unverified_evidence: "Không thể xác minh bằng chứng trong CV.",
+  provider_rejected: "Dịch vụ AI từ chối xử lý.",
+  provider_unavailable: "Dịch vụ AI tạm thời không khả dụng.",
+  attempts_exhausted: "Đã hết số lần thử xử lý AI.",
+  threshold_met: "Đạt ngưỡng điểm và các tiêu chí bắt buộc.",
+  mandatory_not_met: "Chưa đạt tiêu chí bắt buộc.",
+  below_threshold: "Điểm chưa đạt ngưỡng của vị trí.",
+  low_score: "Điểm thấp hơn ngưỡng của vị trí trên 10 điểm.",
+};
+
+export function aiReasonLabel(code: string): string | null {
+  return AI_REASON_LABELS[code] ?? null;
+}

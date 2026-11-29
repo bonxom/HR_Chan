@@ -124,7 +124,7 @@ export const JobBoard: React.FC = () => {
             <PhotoSlot
               label="Đội ngũ"
               src={teamPhoto}
-              alt="Các thành viên trong nhóm đặt tay chồng lên nhau quanh bàn họp"
+              alt="Thành viên đội ngũ HR_Chan"
               className="aspect-square"
             />
             <PhotoSlot

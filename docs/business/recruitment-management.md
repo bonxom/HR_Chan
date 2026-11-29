@@ -6,6 +6,12 @@ the HR role for these flows (NFR05). Interviewers use assignment-scoped access
 in Group 3. See the [business index](README.md) for source filenames and
 [implementation notes](implementation-notes.md) for repository coverage.
 
+Current delivery includes job/criteria management and real HR application
+list/detail reads. Screening always ends in HR review. Approval/rejection,
+invitations, Calendar/Meet, candidate result emails, HR deadline/reminder automation
+and reports remain deferred source workflows. The real review modal disables
+decision controls; the interviewer's separate demonstration review remains available.
+
 ## Job Postings and Criteria
 
 | State | Availability and next action |
@@ -57,11 +63,23 @@ already closed, notify HR and refresh the details. Sources UC1.04, BR01, BR03.
 ### UC1.05 Configure scoring criteria
 
 HR opens criteria on a Draft or Open job or during creation. The first set starts
-with the system default invitation threshold. Each criterion has a name,
-description, mandatory or preferred type, and weight. Validate at least one
-criterion, positive weights adding to exactly 100%, an invitation threshold
+with the system default aggregate threshold, stored under the historical name
+`auto_invite_threshold` and exposed to screening review as `job_threshold`.
+This is a recommendation threshold, not an automatic invitation trigger.
+Each criterion has a name, description, mandatory or preferred type, weight,
+and nullable `threshold`. Validate at least one criterion, positive weights adding
+to exactly 100%, an aggregate threshold
 within 0–100, and at least one assigned interviewer. Report sequence S1 checks
 that chosen interviewers are active and have the interviewer role.
+
+The editable per-criterion `Ngưỡng đạt` accepts 0–100 with at most two fractional
+digits (step 0.01). Blank or omitted maps to null; zero remains a configured value.
+Persistence uses nullable `NUMERIC(5,2)`, and nonnull API responses use two-decimal
+strings. A mandatory row without a threshold may be saved and shows
+`Chưa có ngưỡng đạt, hồ sơ sẽ cần HR đánh giá.` Its score cannot establish mandatory
+pass/fail, so screening returns `REVIEW_REQUIRED` while retaining a valid total.
+Existing criteria keep null thresholds after migration; no historical values are
+inferred. Create/save/detail/version APIs retain the threshold for each version.
 
 During job creation, keep the validated set with the form until publication.
 For an existing job, save a new version and make it current for later
@@ -75,47 +93,64 @@ Sources UC1.05, BR04–BR05, report §4.2.1.
 
 ### UC1.06 View submitted applications
 
-HR can find all submitted applications, including automatically invited ones.
-Show candidate name, position, submission date, AI score if available, and state.
-Default to newest submission first, 20 records per page. Filter by position,
-state, score, or submission date and search by name, email, or phone. HR can sort
-by score or state. A review notification opens the pending-review filter.
-Selecting a record shows contact details, position, score, and state history and
-logs access. Distinguish empty results from a record whose CV file cannot be
-opened. In the latter case, extracted data remains visible if available.
-Sources UC1.06, BR07, NFR06.
+HR opens `/app/hr/applications`, backed by `GET /api/v1/applications`.
+Show candidate identity, position, submission time, state, score and saved
+recommendation when available. Search literal substrings of name, email, phone
+or job title. The status groups are `ALL`, `PENDING_HR_REVIEW`, `INTERVIEWS` and
+`PROBATION`. Default order is submission time descending, then ID descending;
+pages default to 20 rows with an API maximum of 100. Search/filter changes reset
+the page. Counts apply the search across all groups and share the page's database
+snapshot. The visible UI polls every 15 seconds and refetches on focus.
+
+Only authenticated employee-HR accounts may read these endpoints; Admin and other
+roles receive 403, and missing/invalid sessions receive 401. Processing, failed
+screening, old results unavailable, empty results and valid zero scores have
+distinct displays. Source UC1.06 additionally proposes position/date/score filters,
+alternative sorting, state history and access logging; those are not added by
+the current screening read contract. Sources UC1.06, BR07, NFR06.
 
 ### UC1.07 Review an application
 
-The queue contains applications in *Chờ HR duyệt*. Show oldest first, with AI
-score, age, and notice of approaching or missed deadlines. The default review
-deadline is five working days from entry into the queue, and overdue items trigger
-a reminder (BR25). See UC1.08 before recording a decision. HR may defer, invite
-via UC1.09, or reject via UC1.10. The review records the actor, decision, and
-time. A completed decision leaves the queue.
+Filter the real pipeline to *Chờ HR duyệt*. Every terminal screening appears here,
+including high scores, low scores, missing mandatory thresholds and failures.
+Show `INVITE_RECOMMENDED`, `CONSIDER`, `LOW_SCORE` or `REVIEW_REQUIRED` with the
+saved score or safe failure reason. Opening UC1.08 does not run AI again.
 
-A closed posting adds a warning and remains reviewable. An application that
-qualified for automatic invitation but could not be scheduled displays its
-fallback note and failure reason. If another HR user already decided, refresh
-the queue instead of overwriting the result. Branch 5d keeps an incomplete
-invitation in review. Confirm the [delivery boundary](implementation-notes.md#invitation-delivery)
-before defining this behavior for successful bookings with failed email.
+HR owns the next decision, but the current feature exposes read-only review.
+Decision controls display `Chức năng quyết định hồ sơ sẽ được triển khai ở giai
+đoạn tiếp theo.` and cannot send an invitation or record a rejection. A later
+criteria edit or job closure does not change the application's saved scoring
+version or cancel its screening.
+
+Source history: UC1.07 proposes oldest-first ordering, a five-working-day review
+deadline, reminders and decision records. Current list ordering follows UC1.06
+as specified above; deadline/notification and decision automation are deferred.
+The source's failed automatic-booking fallback is superseded for screening by
+human review of every outcome. Future scheduling must resolve the
+[delivery boundary](implementation-notes.md#invitation-delivery).
 Sources UC1.07, BR06–BR08, BR25, NFR10.
 
 ### UC1.08 View application and score details
 
-Show contact and job information, submission date, original CV if available,
-and extracted experience, skills, and education. Read the stored total, threshold,
-criteria version, and per-criterion score, weight, and explanation. The group
-spec also displays CV excerpts as evidence. Highlight missed mandatory
-criteria. If AI could not score the CV, show the reason for manual assessment.
-If the original file fails, continue to show extracted data where available.
-Viewing or downloading a CV requires authorization and audit trail. This read
-uses saved data and makes no new AI request. See
+`GET /api/v1/applications/{application_id}` returns contact/job information,
+submission time, saved total, aggregate threshold, criteria version and the
+saved AI result from one snapshot. The modal shows each criterion's score,
+weight, contribution, threshold, explanation and verified quote. Mandatory rows
+show pass, fail or threshold-undetermined status. A zero score with no quote shows
+`Không tìm thấy bằng chứng trong CV`. Invalid evidence/schema makes the result
+unusable and prevents a usable total; failures show a reason for HR assessment.
+
+Old terminal rows with no saved result show AI detail unavailable. Raw CV text,
+parsed profiles, storage keys, claim state, envelope contacts and credentials
+are not returned. Original CV downloading and the source's extracted-profile
+display/access-audit flow are deferred. This read uses saved data and makes no
+new AI request. An unknown application returns 404 `application_not_found`. See
 [AI evidence](implementation-notes.md#ai-scoring-and-evidence).
 Sources UC1.08, NFR06–NFR09, NFR16.
 
 ### UC1.09 Invite to an interview
+
+Deferred source workflow: real screening review currently disables this action.
 
 Starts when HR chooses to advance a pending application. Query assigned
 interviewers for availability over the next seven working days and show up to
@@ -136,6 +171,8 @@ Sources UC1.09, BR09, BR11, BR20, BR23, NFR03.
 
 ### UC1.10 Reject an application
 
+Deferred source workflow: real screening review currently disables this action.
+
 HR chooses an internal reason and confirms rejection. The Other reason
 requires a description. Record *Đã từ chối*, the reason, decision maker, and
 time. Send a thank-you email that omits internal reasons and AI scores. Include
@@ -146,6 +183,9 @@ email follows BR11 and flags the record while the rejection stands. An invalid
 email is flagged for HR. Sources UC1.10, BR08, BR10–BR11, BR21, NFR03.
 
 ## Reporting
+
+The following are source-derived requirements. Report screens remain demonstrations;
+automatic-invitation cohorts below do not describe the current screening route.
 
 ### UC1.11 View reports
 
@@ -201,6 +241,6 @@ NFR01 and NFR02 blank in its summary. See
 | NFR01–NFR02 | Job and application lists within 2 seconds with 10,000 applications. A 12-month report within 5 seconds and export within 10 seconds. |
 | NFR03–NFR04 | Preserve HR decisions if Google or email fails. Queue business emails and retry under BR11. Group 1 specifies a 10-second external call timeout. |
 | NFR05–NFR08 | Enforce HR access on the server, log views and review decisions, encrypt CVs at rest, use HTTPS, and apply the documented privacy and consent constraints. |
-| NFR09–NFR10 | Show explainable scores and detect concurrent edits or review decisions. The evidence requirement is open. |
+| NFR09–NFR10 | Current screening shows explanations and verified quotes from saved criteria/results. Concurrent job edits are guarded; review-decision concurrency belongs to deferred decision work. The source evidence conflict is resolved for screening in the implementation notes. |
 | NFR11–NFR12 | Vietnamese UI, field-level validation, at most three review actions after opening details, and support for the specified Chrome, Edge, and Firefox browsers at widths from 1280 px. |
 | NFR13–NFR18 | Apply the [shared safeguards](implementation-notes.md#shared-safeguards). |

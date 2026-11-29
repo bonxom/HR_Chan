@@ -73,10 +73,10 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
     TemplateSeed(
         TemplateCode.REJECT_THANK_YOU,
         "Cảm ơn bạn đã ứng tuyển – {job_title}",
-        "Xin chào {full_name},\nCảm ơn bạn đã quan tâm đến vị trí {job_title}.\n"
-        "Chúng tôi mong được gặp bạn trong đợt tuyển dụng phù hợp tiếp theo.\n"
-        "Đồng ý lưu hồ sơ tại {consent_url} trước {response_deadline} (giờ Việt Nam).",
-        ("full_name", "job_title", "consent_url", "response_deadline"),
+        "Xin chào {full_name},\nCảm ơn bạn đã quan tâm và ứng tuyển vào vị trí {job_title}.\n"
+        "Rất tiếc hồ sơ của bạn chưa phù hợp ở đợt tuyển dụng lần này. "
+        "Chúng tôi mong được đồng hành cùng bạn ở những cơ hội phù hợp trong tương lai.",
+        ("full_name", "job_title"),
     ),
     TemplateSeed(
         TemplateCode.REVIEW_OVERDUE_DIGEST,

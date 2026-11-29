@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,15 +12,20 @@ from apply_support import (
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
+from app.integrations.storage.client import StorageError
 from app.main import create_app
 from app.modules.candidates.envelope import PendingContact, pack
 
 
 class Store:
+    def __init__(self, payloads: dict[str, bytes] | None = None):
+        self.payloads = payloads if payloads is not None else {}
+
     async def get(self, key):
-        return pack(
-            b"%PDF-test-original", PendingContact("Test", "test@example.test", "0912345678")
-        )
+        data = self.payloads.get(key, b"%PDF-test-original")
+        if isinstance(data, Exception):
+            raise data
+        return pack(data, PendingContact("Test", "test@example.test", "0912345678"))
 
 
 @pytest.fixture
@@ -29,6 +35,7 @@ async def api(settings, clean_database):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://testserver"
         ) as client:
+            client._app = app
             yield client
 
 
@@ -91,6 +98,7 @@ async def test_hr_http_reads_filters_and_cv(api, employee_account, apply_cleanup
     response = await api.get(f"/api/v1/applications/{aid}", headers=headers)
     assert response.status_code == 200, response.text
     assert response.json()["candidate"]["email"] == world.candidate_email
+    assert response.json()["cv_mime_type"] == "application/pdf"
     assert "storage" not in response.text
     response = await api.get(f"/api/v1/applications/{aid}/cv", headers=headers)
     assert response.content == b"%PDF-test-original"
@@ -186,6 +194,7 @@ async def test_all_review_routes_require_hr(
         ("GET", "/counts", None),
         ("GET", "/1", None),
         ("GET", "/1/cv", None),
+        ("GET", "/1/cv/preview", None),
         ("GET", "/1/interview-slots?date_from=2026-12-01&date_to=2026-12-10", None),
         ("POST", "/1/invite", {"start_at": "2026-12-10T10:00:00+07:00", "version": 1}),
         ("POST", "/1/reject", {"reason_code": "NOT_QUALIFIED", "version": 1}),
@@ -224,10 +233,10 @@ async def test_rejection_atomic_and_secret_email(
     async with session_factory() as session:
         assert (
             await session.scalar(
-                text("SELECT length(token_hash) FROM response_links WHERE application_id=:id"),
+                text("SELECT count(*) FROM response_links WHERE application_id=:id"),
                 {"id": aid},
             )
-            == 64
+            == 0
         )
         assert "internal-only" not in await session.scalar(
             text("SELECT body FROM email_outbox WHERE application_id=:id"), {"id": aid}
@@ -236,7 +245,8 @@ async def test_rejection_atomic_and_secret_email(
         session_factory, email_outbox, settings, datetime.now(UTC) + timedelta(seconds=1)
     )
     mail = email_outbox.messages[-1].text_body
-    assert "/r/" in mail and "internal-only" not in mail
+    assert "/r/" not in mail and "internal-only" not in mail
+    assert "Cảm ơn" in mail
     again = await api.post(
         f"/api/v1/applications/{aid}/reject",
         headers=headers,
@@ -375,3 +385,127 @@ async def test_counts_by_status_and_overdue(
 async def test_counts_requires_authentication(api, apply_cleanup):
     for prefix in ("/api/v1/applications", "/api/applications"):
         assert (await api.get(prefix + "/counts")).status_code == 401
+
+
+async def test_review_exposes_ai_recommendation_and_evidence_quotes(
+    api, employee_account, apply_cleanup, session_factory
+):
+    headers = await login(api, employee_account)
+    world, aid = await application(session_factory)
+    async with session_factory.begin() as session:
+        cid = await session.scalar(
+            text(
+                "INSERT INTO criteria"
+                "(criteria_set_id,name,description,weight,is_mandatory,min_score)"
+                " VALUES (:set,'Python','Python API',100,true,60) RETURNING id"
+            ),
+            {"set": world.criteria_set_id},
+        )
+        ai_result = {
+            "schema_version": 1,
+            "prompt_version": "cv-scorer-v1",
+            "model": "gpt-test",
+            "scored_at": "2026-11-29T08:00:00Z",
+            "criteria_set_id": world.criteria_set_id,
+            "criteria_version_no": 1,
+            "job_threshold": "80.00",
+            "recommendation": "INVITE_RECOMMENDED",
+            "reason_codes": ["threshold_met"],
+            "criteria": [
+                {
+                    "criterion_id": cid,
+                    "name": "Python",
+                    "description": "Python API",
+                    "weight": "100.00",
+                    "is_mandatory": True,
+                    "min_score": "60.00",
+                    "score": "88.00",
+                    "contribution": "88.00",
+                    "explanation": "Strong FastAPI work",
+                    "evidence_quote": "Built FastAPI services for 3 years",
+                    "meets_mandatory": True,
+                }
+            ],
+        }
+        await session.execute(
+            text(
+                "UPDATE applications SET criteria_set_id=:set,ai_status='SCORED',"
+                "ai_total_score=88,ai_result=CAST(:ai_result AS jsonb) WHERE id=:id"
+            ),
+            {"set": world.criteria_set_id, "ai_result": json.dumps(ai_result), "id": aid},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO application_scores"
+                " VALUES (:app,:criterion,88,100,'Strong FastAPI work',true)"
+            ),
+            {"app": aid, "criterion": cid},
+        )
+
+    listed = await api.get("/api/v1/applications", headers=headers)
+    assert listed.status_code == 200, listed.text
+    item = listed.json()["items"][0]
+    assert item["recommendation"] == "INVITE_RECOMMENDED"
+    assert item["job_threshold"] == 80
+
+    detail = await api.get(f"/api/v1/applications/{aid}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["recommendation"] == "INVITE_RECOMMENDED"
+    assert body["ai_model"] == "gpt-test"
+    assert body["ai_reason_codes"] == ["threshold_met"]
+    assert body["criteria_version_no"] == 1
+    assert body["scores"][0]["evidence_quote"] == "Built FastAPI services for 3 years"
+
+
+async def test_hr_cv_preview_extracts_docx_and_handles_failures(
+    api, employee_account, apply_cleanup, session_factory
+):
+    from cv_samples import make_docx
+
+    from app.modules.candidates.documents import DOCX_MIME, WORD_NS
+
+    headers = await login(api, employee_account)
+    world, aid = await application(session_factory)
+    storage_key = f"cv/{world.submission_id}-preview.docx"
+    async with session_factory.begin() as session:
+        await session.execute(
+            text(
+                "UPDATE cv_submissions"
+                " SET cv_storage_key=:k, cv_original_name='dir/cv_ung_vien.docx', cv_mime_type=:m"
+                " WHERE id=:sid"
+            ),
+            {"k": storage_key, "m": DOCX_MIME, "sid": world.submission_id},
+        )
+    doc_xml = (
+        f'<w:document xmlns:w="{WORD_NS}"><w:body>'
+        "<w:p><w:r><w:t>Nguyen Van A</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>FastAPI backend 5 years</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    ).encode()
+    api._app.state.cv_storage.payloads[storage_key] = make_docx(document=doc_xml)
+
+    before_audit = await audit_count(session_factory, "application.cv_previewed")
+    ok = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert ok.status_code == 200, ok.text
+    assert ok.headers["cache-control"] == "private, no-store"
+    assert ok.json() == {
+        "filename": "cv_ung_vien.docx",
+        "mime_type": DOCX_MIME,
+        "text": "Nguyen Van A\n\nFastAPI backend 5 years",
+        "is_truncated": False,
+    }
+    assert await audit_count(session_factory, "application.cv_previewed") == before_audit + 1
+
+    not_found = await api.get("/api/v1/applications/999999/cv/preview", headers=headers)
+    assert not_found.status_code == 404
+
+    api._app.state.cv_storage.payloads[storage_key] = b"not-a-valid-cv"
+    unreadable = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert unreadable.status_code == 422
+    assert unreadable.json()["error"]["code"] == "cv_unreadable"
+
+    api._app.state.cv_storage.payloads[storage_key] = StorageError("missing")
+    unavailable = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert unavailable.status_code == 503
+    assert unavailable.json()["error"]["code"] == "cv_unavailable"

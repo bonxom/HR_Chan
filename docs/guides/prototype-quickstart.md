@@ -2,9 +2,9 @@
 
 Cách chạy và trải nghiệm HR_Chan ở trạng thái hiện tại: backend FastAPI và frontend
 React đã nối API thật cho xác thực, quản trị tài khoản, nhật ký kiểm toán, tin
-tuyển dụng & tiêu chí, nộp CV/OTP, chấm điểm mô phỏng qua worker, xét duyệt & mời
-phỏng vấn HR, trang phản hồi `/r/{token}` và xem lịch phỏng vấn HR; các màn hình
-người phỏng vấn, thử việc và báo cáo vẫn dùng dữ liệu minh họa.
+tuyển dụng & tiêu chí, nộp CV/OTP, trích xuất & chấm điểm CV qua LLM trong worker,
+xét duyệt & mời phỏng vấn HR, trang phản hồi `/r/{token}` và xem lịch phỏng vấn HR;
+các màn hình người phỏng vấn, thử việc và báo cáo vẫn dùng dữ liệu minh họa.
 
 Tài liệu chi tiết: [xác thực](authentication.md),
 [phát triển cục bộ](local-development.md), [kiến trúc](../architecture/overview.md),
@@ -138,6 +138,44 @@ rồi hoàn tất lời mời trong Mailpit.
 
 ## 7. Kiểm chứng prototype
 
+### CV Screening and HR Review
+
+Prepare the private CV store, its encryption/signing keys, email templates,
+ClamAV and Turnstile using the
+[candidate application setup](local-development.md#candidate-applications-and-email-outbox).
+Review the target database and apply the additive `application_screening`
+migration before starting the API and worker.
+
+Configure the screening provider in `backend/.env` and restart the worker.
+
+```dotenv
+BASE_URL=
+API_KEY=
+MODEL=
+SCREENING_INTERVAL_SECONDS=15
+SCREENING_BATCH_SIZE=5
+LLM_TIMEOUT_SECONDS=10
+```
+
+Use a Chat Completions-compatible API root, including its `/v1` path when required.
+The worker appends `/chat/completions`. Parser and Scorer share the configured
+model. Start the worker from `backend/` with `uv run python -m app.worker`.
+See [screening operations](local-development.md#cv-screening-worker) for retry,
+lease recovery and missing-configuration behavior.
+
+As HR, create a job at `/app/hr/jobs`, configure criterion weights and per-criterion
+`Ngưỡng đạt`, and publish it. A blank mandatory threshold requires manual HR
+assessment. Submit a PDF/DOCX through the candidate portal and verify its email
+OTP. The new application starts in `SCORING` and enters `PENDING_HR_REVIEW` after
+screening, including provider failures.
+
+Open `/app/hr/applications` as HR. Search for the synthetic applicant and open
+the review detail. Check the saved criteria version, total against the aggregate
+threshold, recommendation, individual scores, weights, mandatory outcomes and
+verified CV quotes. Real decision controls show the deferred-workflow message.
+
+### Quality Checks
+
 ```sh
 cd backend
 uv run ruff check .
@@ -159,11 +197,12 @@ Test trình duyệt là tùy chọn, cần backend đang chạy, Mailpit và dat
   Báo cáo) vẫn dùng dữ liệu minh họa đóng gói trong ứng dụng, không phải bản ghi
   được API bảo vệ; các luồng Admin, HR tuyển dụng/hồ sơ/lịch phỏng vấn (chỉ đọc),
   cổng ứng viên và `/r/{token}` đã gọi API thật.
-- Chấm điểm CV trong worker dùng `FakeAIAgent` (mô phỏng xác định) và lịch Google
-  dùng `SqliteFakeGoogleWorkspace` lưu cục bộ; đổi/hủy lịch, chấm kết quả phỏng
-  vấn và thử việc chưa triển khai.
+- Chấm điểm CV trong worker dùng adapter OpenAI-compatible khi cấu hình
+  `BASE_URL`/`API_KEY`/`MODEL` (nếu bỏ trống sẽ đánh dấu `llm_not_configured`
+  để HR xét duyệt thủ công), còn lịch Google dùng `SqliteFakeGoogleWorkspace` lưu
+  cục bộ; đổi/hủy lịch, chấm kết quả phỏng vấn và thử việc chưa triển khai.
 - Các màn hình bàn giao công việc và cấu hình hệ thống cố ý không được định tuyến.
 - Đăng nhập nhanh chỉ dành cho dev: khối nút không có trong bản build production và
   route backend trả `404` nếu `DEV_LOGIN_ENABLED` không bật.
 - Không có đăng ký công khai, đổi email/loại tài khoản, phục hồi tài khoản đã vô hiệu
-  hóa, MFA/SSO, hay kết nối Google Workspace/LLM thật.
+  hóa, MFA/SSO, hay kết nối Google Workspace thật.

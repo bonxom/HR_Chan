@@ -6,6 +6,7 @@ import type { ApplicationStatus } from "@/shared/types/models";
 
 export type { ApplicationStatus };
 export type AiScoreStatus = "PENDING" | "SCORED" | "NEEDS_REVIEW" | "FAILED";
+export type Recommendation = "INVITE_RECOMMENDED" | "CONSIDER" | "LOW_SCORE" | "REVIEW_REQUIRED";
 export type RejectReason =
   | "NOT_QUALIFIED"
   | "SKILL_MISMATCH"
@@ -25,6 +26,8 @@ export interface ApplicationSummaryJson {
   status: ApplicationStatus;
   ai_status: AiScoreStatus;
   ai_total_score: Decimal | null;
+  job_threshold?: Decimal | null;
+  recommendation?: Recommendation | null;
   review_due_at: string | null;
   email_issue: string | null;
   version: number;
@@ -44,6 +47,7 @@ export interface CriterionScoreJson {
   score: Decimal;
   weight_snapshot: Decimal;
   ai_comment: string | null;
+  evidence_quote?: string | null;
   // Present only on mandatory criteria.
   min_score?: Decimal | null;
   meets_mandatory?: boolean | null;
@@ -59,8 +63,13 @@ export interface StatusChangeJson {
 export interface ApplicationDetailJson extends ApplicationSummaryJson {
   candidate: { id: number; full_name: string; email: string; phone: string | null };
   criteria_set_id: number | null;
+  criteria_version_no?: number | null;
   ai_failure_reason: string | null;
+  ai_model?: string | null;
+  ai_scored_at?: string | null;
+  ai_reason_codes?: string[];
   hr_note: string | null;
+  cv_mime_type?: string | null;
   scores: CriterionScoreJson[];
   status_history: StatusChangeJson[];
   interview: { id: number; status: string; needs_manual_calendar_fix: boolean } | null;
@@ -81,6 +90,8 @@ export interface ApplicationSummary {
   status: ApplicationStatus;
   aiStatus: AiScoreStatus;
   aiTotalScore: number | null;
+  jobThreshold?: number | null;
+  recommendation?: Recommendation | null;
   reviewDueAt: string | null;
   emailIssue: string | null;
   version: number;
@@ -100,6 +111,7 @@ export interface CriterionScore {
   score: number;
   weight: number;
   aiComment: string | null;
+  evidenceQuote?: string | null;
   /** Mandatory criteria only; undefined for optional ones. */
   minScore?: number | null;
   meetsMandatory?: boolean | null;
@@ -114,8 +126,13 @@ export interface StatusChange {
 
 export interface ApplicationDetail extends ApplicationSummary {
   candidate: { id: number; fullName: string; email: string; phone: string | null };
+  criteriaVersionNo?: number | null;
   aiFailureReason: string | null;
+  aiModel?: string | null;
+  aiScoredAt?: string | null;
+  aiReasonCodes?: string[];
   hrNote: string | null;
+  cvMimeType?: string | null;
   scores: CriterionScore[];
   statusHistory: StatusChange[];
   interview: { id: number; status: string; needsManualCalendarFix: boolean } | null;
@@ -169,4 +186,18 @@ export interface InviteInput {
 export interface CvDownload {
   blob: Blob;
   filename: string;
+}
+
+export interface CvPreviewJson {
+  filename: string;
+  mime_type: string;
+  text: string;
+  is_truncated: boolean;
+}
+
+export interface CvPreview {
+  filename: string;
+  mimeType: string;
+  text: string;
+  isTruncated: boolean;
 }

@@ -117,7 +117,23 @@ async def test_valid_otp_creates_exactly_one_scoring_application(
         "SELECT action FROM audit_events WHERE target_type = 'application' AND target_id = :i",
         i=str(application.id),
     )
-    assert [row.action for row in history] == ["application.created"]
+    assert sorted(row.action for row in history) == [
+        "application.created",
+        "talent_pool.consent_granted",
+    ]
+
+    [consent] = await rows(
+        session_factory,
+        "SELECT candidate_id, application_id, source::text AS source, policy_ver,"
+        " consented_at, expires_at, revoked_at FROM talent_pool_consents",
+    )
+    assert consent.candidate_id == application.candidate_id
+    assert consent.application_id == application.id
+    assert consent.source == "SUBMISSION_FORM"
+    assert consent.policy_ver == "talent-pool-v1"
+    assert consent.consented_at == frozen_clock.now
+    assert consent.expires_at > consent.consented_at + timedelta(days=360)
+    assert consent.revoked_at is None
 
     # Only the OTP email exists: no submission confirmation email (context 00 §4.1).
     assert len(flow.email.attempted) == 1
@@ -302,6 +318,70 @@ async def test_failed_application_insert_keeps_the_otp_usable(flow, session_fact
 
     retried = await submit(flow.client, submission, job.id, code)
     assert retried.status_code == 201, retried.text
+
+
+async def test_second_application_refreshes_talent_pool_consent(
+    flow, session_factory, frozen_clock
+) -> None:
+    job1, sub1, code1 = await otp_for(flow, session_factory)
+    first = await submit(flow.client, sub1, job1.id, code1)
+    assert first.status_code == 201, first.text
+    first_app_id = first.json()["application_id"]
+    [initial] = await rows(
+        session_factory,
+        "SELECT id, application_id, expires_at FROM talent_pool_consents",
+    )
+    assert initial.application_id == first_app_id
+
+    frozen_clock.advance(days=30)
+    job2, sub2, code2 = await otp_for(flow, session_factory)
+    second = await submit(flow.client, sub2, job2.id, code2)
+    assert second.status_code == 201, second.text
+    second_app_id = second.json()["application_id"]
+
+    consents = await rows(
+        session_factory,
+        "SELECT id, application_id, source::text AS source, expires_at FROM talent_pool_consents",
+    )
+    assert len(consents) == 1
+    assert consents[0].id == initial.id
+    assert consents[0].application_id == second_app_id
+    assert consents[0].source == "SUBMISSION_FORM"
+    assert consents[0].expires_at > initial.expires_at
+
+
+async def test_missing_talent_pool_months_fails_closed_and_rolls_back(
+    flow, session_factory
+) -> None:
+    job, submission, code = await otp_for(flow, session_factory)
+    async with session_factory.begin() as session:
+        await session.execute(text("DELETE FROM system_settings WHERE key = 'talent_pool_months'"))
+
+    response = await submit(flow.client, submission, job.id, code)
+    assert response.status_code == 503
+    assert error_code(response) == "configuration_error"
+    assert await applications(session_factory) == []
+    assert await scalar(session_factory, "SELECT count(*) FROM talent_pool_consents") == 0
+    assert (
+        await scalar(session_factory, "SELECT count(*) FROM otp_codes WHERE consumed_at IS NULL")
+        == 1
+    )
+
+
+async def test_failed_consent_insert_rolls_back_application_and_keeps_otp(
+    flow, session_factory
+) -> None:
+    job, submission, code = await otp_for(flow, session_factory)
+
+    async with FailingTrigger(session_factory, "talent_pool_consents"):
+        failed = await submit(flow.client, submission, job.id, code)
+    assert failed.status_code >= 500
+    assert await applications(session_factory) == []
+    assert await scalar(session_factory, "SELECT count(*) FROM talent_pool_consents") == 0
+    assert (
+        await scalar(session_factory, "SELECT count(*) FROM otp_codes WHERE consumed_at IS NULL")
+        == 1
+    )
 
 
 # ---- stale OTP cleanup ------------------------------------------------------------------

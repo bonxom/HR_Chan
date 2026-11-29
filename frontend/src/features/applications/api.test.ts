@@ -6,6 +6,7 @@ import { applicationDetailJson, applicationSummaryJson } from "@/test/fixtures";
 import {
   describeApplicationError,
   getApplicationCounts,
+  getApplicationCvPreview,
   downloadApplicationCv,
   getApplication,
   getInterviewSlots,
@@ -132,6 +133,37 @@ describe("getApplication", () => {
     });
     expect(detail.interview).toBeNull();
   });
+
+  it("đọc recommendation, ngưỡng vị trí, model AI và trích dẫn bằng chứng nếu có", async () => {
+    const base = applicationDetailJson({
+      job_threshold: "80.00",
+      recommendation: "INVITE_RECOMMENDED",
+      criteria_version_no: 2,
+      ai_model: "gpt-4.1-mini",
+      ai_reason_codes: ["threshold_met"],
+    });
+    base.scores[0].evidence_quote = "3 năm phát triển FastAPI";
+    stubFetch({ "GET /api/v1/applications/1": () => jsonResponse(base) });
+
+    const detail = await getApplication(TOKEN, 1);
+
+    expect(detail.jobThreshold).toBe(80);
+    expect(detail.recommendation).toBe("INVITE_RECOMMENDED");
+    expect(detail.criteriaVersionNo).toBe(2);
+    expect(detail.aiModel).toBe("gpt-4.1-mini");
+    expect(detail.aiReasonCodes).toEqual(["threshold_met"]);
+    expect(detail.scores[0].evidenceQuote).toBe("3 năm phát triển FastAPI");
+  });
+
+  it("đọc cv_mime_type khi backend trả về", async () => {
+    stubFetch({
+      "GET /api/v1/applications/1": () => jsonResponse(applicationDetailJson({ cv_mime_type: "application/pdf" })),
+    });
+
+    const detail = await getApplication(TOKEN, 1);
+
+    expect(detail.cvMimeType).toBe("application/pdf");
+  });
 });
 
 describe("quyết định và khung giờ", () => {
@@ -201,6 +233,30 @@ describe("downloadApplicationCv", () => {
     stubFetch({ "GET /api/v1/applications/9/cv": () => cvResponse(type) });
 
     expect((await downloadApplicationCv(TOKEN, 9)).filename).toBe(expected);
+  });
+});
+
+describe("getApplicationCvPreview", () => {
+  it("gọi /cv/preview với Bearer token và đổi sang camelCase", async () => {
+    const { calls } = stubFetch({
+      "GET /api/v1/applications/9/cv/preview": () =>
+        jsonResponse({
+          filename: "cv.docx",
+          mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          text: "Doan 1\n\nDoan 2",
+          is_truncated: true,
+        }),
+    });
+
+    const preview = await getApplicationCvPreview(TOKEN, 9);
+
+    expect(calls[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(preview).toEqual({
+      filename: "cv.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      text: "Doan 1\n\nDoan 2",
+      isTruncated: true,
+    });
   });
 });
 

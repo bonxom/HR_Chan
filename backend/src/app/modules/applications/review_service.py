@@ -1,19 +1,24 @@
+import asyncio
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from sqlalchemy import select, text
 
 from app.core import clock
 from app.core.exceptions import AppError
 from app.integrations.storage.client import StorageError
 from app.modules.applications import review_repository as repository
-from app.modules.applications.models import ApplicationStatus
+from app.modules.applications.models import AiScoreStatus, ApplicationStatus
+from app.modules.applications.review_schemas import CvPreviewOut
+from app.modules.applications.screening_contracts import AiResult
 from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
+from app.modules.candidates.documents import CvRejected, extract_cv_text
 from app.modules.candidates.envelope import EnvelopeFormatError, unpack
 from app.modules.interviews.models import Interview
 from app.modules.notifications.service import NotificationService
+from app.modules.recruitment.models import CriteriaSet
 
 
 async def audit_access(session, actor_id, action, application_id=None):
@@ -29,7 +34,22 @@ async def audit_access(session, actor_id, action, application_id=None):
     )
 
 
-def summary(application, candidate, job):
+def _saved_ai_result(application) -> AiResult | None:
+    if application.ai_status == AiScoreStatus.PENDING or application.ai_result is None:
+        return None
+    try:
+        return AiResult.model_validate(application.ai_result)
+    except ValidationError:
+        return None
+
+
+def summary(application, candidate, job, criteria_set=None, ai_result: AiResult | None = None):
+    result = ai_result if ai_result is not None else _saved_ai_result(application)
+    job_threshold = (
+        result.job_threshold
+        if result is not None
+        else (criteria_set.auto_invite_threshold if criteria_set is not None else None)
+    )
     return dict(
         id=application.id,
         job_id=job.id,
@@ -40,6 +60,8 @@ def summary(application, candidate, job):
         status=application.status,
         ai_status=application.ai_status,
         ai_total_score=application.ai_total_score,
+        job_threshold=job_threshold,
+        recommendation=result.recommendation.value if result is not None else None,
         review_due_at=application.review_due_at,
         email_issue=application.email_issue,
         version=application.version,
@@ -80,7 +102,18 @@ class ApplicationReviewService:
 
     async def detail(self, actor_id, application_id):
         application, candidate, cv, job = await self._load(application_id)
-        result = summary(application, candidate, job)
+        criteria_set = (
+            await self.session.get(CriteriaSet, application.criteria_set_id)
+            if application.criteria_set_id is not None
+            else None
+        )
+        ai_result = _saved_ai_result(application)
+        quotes = (
+            {item.criterion_id: item.evidence_quote for item in ai_result.criteria}
+            if ai_result is not None
+            else {}
+        )
+        result = summary(application, candidate, job, criteria_set, ai_result)
         explanations = []
         for score, criterion in await repository.score_explanations(self.session, application_id):
             item = dict(
@@ -90,6 +123,7 @@ class ApplicationReviewService:
                 score=score.score,
                 weight_snapshot=score.weight_snapshot,
                 ai_comment=score.ai_comment,
+                evidence_quote=quotes.get(criterion.id),
             )
             if criterion.is_mandatory:
                 item.update(min_score=criterion.min_score, meets_mandatory=score.meets_mandatory)
@@ -107,8 +141,19 @@ class ApplicationReviewService:
             ),
             parsed_data=cv.parsed_data,
             criteria_set_id=application.criteria_set_id,
+            criteria_version_no=(
+                ai_result.criteria_version_no
+                if ai_result is not None
+                else (criteria_set.version_no if criteria_set is not None else None)
+            ),
             ai_failure_reason=application.ai_failure_reason,
+            ai_model=ai_result.model if ai_result is not None else None,
+            ai_scored_at=ai_result.scored_at if ai_result is not None else None,
+            ai_reason_codes=(
+                [code.value for code in ai_result.reason_codes] if ai_result is not None else []
+            ),
             hr_note=application.hr_note,
+            cv_mime_type=cv.cv_mime_type,
             scores=explanations,
             status_history=history,
         )
@@ -131,7 +176,7 @@ class ApplicationReviewService:
         await self.session.commit()
         return result
 
-    async def download_cv(self, actor_id, application_id, storage):
+    async def _load_cv_bytes(self, application_id, storage):
         _, _, cv, _ = await self._load(application_id)
         if storage is None:
             raise AppError("Kho CV chưa sẵn sàng", 503, "cv_unavailable")
@@ -141,6 +186,10 @@ class ApplicationReviewService:
         except (StorageError, OSError, EnvelopeFormatError):
             raise AppError("Không đọc được CV", 503, "cv_unavailable") from None
         filename = cv.cv_original_name.replace("\\", "/").split("/")[-1]
+        return content, cv, filename
+
+    async def download_cv(self, actor_id, application_id, storage):
+        content, cv, filename = await self._load_cv_bytes(application_id, storage)
         headers = {
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename),
             "Cache-Control": "private, no-store",
@@ -151,9 +200,24 @@ class ApplicationReviewService:
         await self.session.commit()
         return content, cv.cv_mime_type, headers
 
-    async def reject(self, actor_id, application_id, payload, settings):
-        from app.core.response_links import ResponseLinkService
+    async def preview_cv(self, actor_id, application_id, storage) -> CvPreviewOut:
+        content, _, filename = await self._load_cv_bytes(application_id, storage)
+        try:
+            extracted = await asyncio.to_thread(extract_cv_text, content, filename)
+        except CvRejected as exc:
+            raise AppError(exc.message, 422, "cv_unreadable") from None
+        await audit_access(
+            self.session, actor_id, AuditAction.APPLICATION_CV_PREVIEWED, application_id
+        )
+        await self.session.commit()
+        return CvPreviewOut(
+            filename=filename,
+            mime_type=extracted.mime_type,
+            text=extracted.text,
+            is_truncated=extracted.is_truncated,
+        )
 
+    async def reject(self, actor_id, application_id, payload, settings):
         try:
             application, candidate, _, job = await self._load(application_id, lock=True)
             if application.version != payload.version:
@@ -161,21 +225,6 @@ class ApplicationReviewService:
             if application.status != ApplicationStatus.PENDING_HR_REVIEW:
                 raise AppError("Hồ sơ không còn chờ xét duyệt", 409, "invalid_application_state")
             now = clock.utcnow()
-            deadline = await self.session.scalar(
-                text(
-                    "SELECT working_deadline(:at,value::integer) FROM system_settings"
-                    " WHERE key='response_deadline_days'"
-                ),
-                {"at": now},
-            )
-            if deadline is None:
-                raise AppError("Thiếu cấu hình hạn phản hồi", 503, "configuration_error")
-            link = await ResponseLinkService(self.session, settings.public_base_url).issue(
-                purpose="TALENT_POOL_CONSENT",
-                application_id=application_id,
-                expires_at=deadline,
-                now=now,
-            )
             await NotificationService(settings).enqueue(
                 self.session,
                 template_code="REJECT_THANK_YOU",
@@ -183,12 +232,7 @@ class ApplicationReviewService:
                 vars=dict(
                     full_name=candidate.full_name,
                     job_title=job.title,
-                    consent_url=link.url,
-                    response_deadline=deadline.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime(
-                        "%d/%m/%Y %H:%M"
-                    ),
                 ),
-                secret_vars={"consent_url"},
                 application_id=application_id,
             )
             await self.session.execute(

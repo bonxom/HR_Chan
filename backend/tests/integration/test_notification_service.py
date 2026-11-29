@@ -88,7 +88,7 @@ EXPECTED_REQUIRED_VARS = {
         "confirm_url",
         "response_deadline",
     },
-    "REJECT_THANK_YOU": {"full_name", "job_title", "consent_url", "response_deadline"},
+    "REJECT_THANK_YOU": {"full_name", "job_title"},
     "REVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
 }
 

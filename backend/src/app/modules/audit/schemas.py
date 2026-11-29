@@ -77,6 +77,7 @@ class AuditAction(StrEnum):
     APPLICATION_LISTED = "application.listed"
     APPLICATION_VIEWED = "application.viewed"
     APPLICATION_CV_DOWNLOADED = "application.cv_downloaded"
+    APPLICATION_CV_PREVIEWED = "application.cv_previewed"
     APPLICATION_REJECTED = "application.rejected"
     INTERVIEW_LISTED = "interview.listed"
     INTERVIEW_CONFIRMED = "interview.confirmed"
@@ -87,6 +88,9 @@ class AuditAction(StrEnum):
     TALENT_POOL_CONSENT_GRANTED = "talent_pool.consent_granted"
     TALENT_POOL_CONSENT_ACKNOWLEDGED = "talent_pool.consent_acknowledged"
     TALENT_POOL_CONSENT_DECLINED = "talent_pool.consent_declined"
+    TALENT_POOL_LISTED = "talent_pool.listed"
+    TALENT_POOL_CV_DOWNLOADED = "talent_pool.cv_downloaded"
+    TALENT_POOL_CV_PREVIEWED = "talent_pool.cv_previewed"
 
 
 class AuditEventInput(BaseModel):

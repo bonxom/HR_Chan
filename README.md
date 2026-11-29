@@ -2,8 +2,9 @@
 
 An AI-assisted hiring and employee onboarding platform. The monorepo contains a
 FastAPI backend and React frontend. Implemented workflows include authentication,
-account administration, recruitment, CV applications and scoring, HR review,
-interview invitations and candidate responses.
+account administration, recruitment, CV applications, real OpenAI-compatible CV
+screening, HR review (recommendations, evidence, CV download, reject, interview
+invitations), read-only HR interview scheduling, and candidate responses.
 
 ## Technology
 
@@ -132,10 +133,10 @@ Do not stop another service to free port 5432.
 | Area | Status |
 | --- | --- |
 | Login, sessions, password flows, Admin accounts and audit log | Real API |
-| HR job postings and scoring criteria (`/app/hr/jobs`) | Real API |
+| HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
-| CV scoring | Runs in the worker with a **deterministic demo scorer**, not a real AI model |
-| HR review, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
+| CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
+| HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |
 | HR interview schedule (`/app/hr/interviews`): upcoming, reschedule requests with notes, cancelled | Real API (`GET /api/v1/interviews`, read-only) |
 | Candidate responses at `/r/{token}` (interview confirm/decline/reschedule, talent-pool consent) | Real API |
