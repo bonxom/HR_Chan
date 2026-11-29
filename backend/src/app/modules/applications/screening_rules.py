@@ -54,8 +54,8 @@ def build_ai_result(
         contribution = assessment.score * criterion.weight / Decimal(100)
         total += contribution
         meets = None
-        if criterion.is_mandatory and criterion.threshold is not None:
-            meets = assessment.score >= criterion.threshold
+        if criterion.is_mandatory and criterion.min_score is not None:
+            meets = assessment.score >= criterion.min_score
         rows.append(
             CriterionResult(
                 **criterion.model_dump(),
@@ -67,7 +67,7 @@ def build_ai_result(
             )
         )
     total = total.quantize(CENT, rounding=ROUND_HALF_UP)
-    missing = any(row.is_mandatory and row.threshold is None for row in rows)
+    missing = any(row.is_mandatory and row.min_score is None for row in rows)
     failed = any(row.meets_mandatory is False for row in rows)
     reasons = []
     if missing:

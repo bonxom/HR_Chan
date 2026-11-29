@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
@@ -13,7 +14,7 @@ from app.core.config import Settings
 from app.integrations.llm.screening import ScreeningLLM, ScreeningProviderError
 from app.integrations.storage.client import ObjectStorage, StorageError
 from app.modules.applications import screening_repository as repository
-from app.modules.applications.models import AiScoreStatus, ApplicationStatus
+from app.modules.applications.models import AiScoreStatus, ApplicationScore, ApplicationStatus
 from app.modules.applications.screening_contracts import (
     AiResult,
     CriterionAssessment,
@@ -34,6 +35,7 @@ ATTEMPT_TIMEOUT_SECONDS = 60
 PERSISTENCE_RESERVE_SECONDS = 10
 MAX_AI_TEXT_CHARS = 60_000
 RETRY_DELAYS_SECONDS = (30, 120)
+QUALIFIED_NOTE = "Đạt ngưỡng – cần mời thủ công"
 REVIEW_REASONS = frozenset(
     {
         ReasonCode.CRITERIA_INVALID,
@@ -169,6 +171,15 @@ class ScreeningService:
             if row is None:
                 return False
             now = clock.utcnow()
+            due = await session.scalar(
+                text(
+                    "SELECT working_deadline(:at, value::integer) FROM system_settings"
+                    " WHERE key = 'hr_review_days'"
+                ),
+                {"at": now},
+            )
+            if due is None:
+                raise RuntimeError("Missing review deadline setting")
             if result is None:
                 result = AiResult(
                     model=self.settings.model or "",
@@ -180,6 +191,21 @@ class ScreeningService:
                     reason_codes=[reason],
                     criteria=[],
                 )
+            elif total is not None and reason is None:
+                session.add_all(
+                    [
+                        ApplicationScore(
+                            application_id=row.id,
+                            criterion_id=item.criterion_id,
+                            score=item.score,
+                            ai_comment=item.explanation,
+                            weight_snapshot=item.weight,
+                            meets_mandatory=item.meets_mandatory,
+                        )
+                        for item in result.criteria
+                    ]
+                )
+                await session.flush()
             row.ai_result = result.model_dump(mode="json")
             row.ai_total_score = total
             row.ai_failure_reason = reason.value if reason is not None else None
@@ -188,6 +214,12 @@ class ScreeningService:
                 row.ai_status = (
                     AiScoreStatus.NEEDS_REVIEW if reason in REVIEW_REASONS else AiScoreStatus.FAILED
                 )
+            row.hr_note = (
+                QUALIFIED_NOTE
+                if reason is None and result.recommendation == Recommendation.INVITE_RECOMMENDED
+                else None
+            )
+            row.review_due_at = due
             row.status = ApplicationStatus.PENDING_HR_REVIEW
             row.version += 1
             row.updated_at = now

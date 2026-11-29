@@ -59,7 +59,7 @@ async def queued_application(
     session_factory,
     *,
     email="screening@example.test",
-    mandatory_threshold=Decimal("70"),
+    mandatory_min_score=Decimal("70"),
     job=None,
 ):
     if job is None:
@@ -71,11 +71,11 @@ async def queued_application(
             await session.execute(
                 text(
                     "INSERT INTO criteria "
-                    "(criteria_set_id,name,description,is_mandatory,weight,threshold) "
+                    "(criteria_set_id,name,description,is_mandatory,weight,min_score) "
                     "VALUES (:s,'Python','Python experience',true,60,:t),"
                     "(:s,'SQL','Database experience',false,40,NULL)"
                 ),
-                {"s": set_id, "t": mandatory_threshold},
+                {"s": set_id, "t": mandatory_min_score},
             )
             await session.execute(
                 text("UPDATE job_postings SET current_criteria_set_id=:s WHERE id=:j"),

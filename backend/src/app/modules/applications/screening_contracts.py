@@ -73,7 +73,7 @@ class CriterionSnapshot(Contract):
     description: str
     weight: Amount
     is_mandatory: bool
-    threshold: Amount | None
+    min_score: Amount | None
 
 
 class ScoringContext(Contract):

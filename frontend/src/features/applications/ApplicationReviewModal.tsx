@@ -1,200 +1,357 @@
-import { useId } from 'react';
-import { CheckCircle2, XCircle, Quote, Sparkles } from 'lucide-react';
-import { Modal } from '@/shared/components/ui/Modal';
-import { Button } from '@/shared/components/ui/Button';
-import { StatusBadge } from '@/shared/components/ui/Badge';
-import { DemoApplicationReviewModal } from './DemoApplicationReviewModal';
-import { QueryFeedback } from './QueryFeedback';
-import { formatScore, ScreeningSummary } from './ScreeningSummary';
-import { isApplicationAccessError } from './api';
-import { useApplication } from './queries';
-import type { ComponentProps } from 'react';
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, CheckCircle2, Download, Mail, Phone, Quote, Sparkles, User, XCircle } from "lucide-react";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { ApiError } from "@/shared/services/client";
+import { StatusBadge } from "@/shared/components/ui/Badge";
+import { Button } from "@/shared/components/ui/Button";
+import { Modal } from "@/shared/components/ui/Modal";
+import { showToast } from "@/shared/components/ui/Toast";
+import { describeApplicationError, downloadApplicationCv, getApplication } from "./api";
+import { ScoreCell, aiReasonLabel, contribution } from "./display";
+import { formatCompanyDate, formatCompanyDateTime } from "./format";
+import { InvitePanel } from "./InvitePanel";
+import { RecommendationBadge } from "./RecommendationBadge";
+import { RejectPanel } from "./RejectPanel";
+import type { ApplicationDetail, CriterionScore } from "./types";
 
-type ApplicationReviewModalProps = { isOpen: boolean; onClose: () => void } & (
-  | { mode: 'real'; applicationId: number | null }
-  | { mode: 'demo'; application: ComponentProps<typeof DemoApplicationReviewModal>['application'] }
-);
-export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
-  if (!props.isOpen) return null;
-  if (props.mode === 'demo') return <DemoApplicationReviewModal {...props} />;
-  if (props.applicationId === null) return null;
-  // A new ID mounts a fresh body; closed details have no observer or polling timer.
-  return (
-    <RealApplicationReview
-      key={props.applicationId}
-      applicationId={props.applicationId}
-      onClose={props.onClose}
-    />
-  );
-}
-function RealApplicationReview({
-  applicationId,
-  onClose,
-}: {
+interface ApplicationReviewModalProps {
   applicationId: number;
   onClose: () => void;
-}) {
-  const query = useApplication(applicationId);
-  const application = isApplicationAccessError(query.error) ? undefined : query.data;
-  const result = application?.aiResult;
-  const decisionDescription = useId();
+}
+
+// 409 do trạng thái/version: dữ liệu đã cũ, cần tải lại chi tiết, danh sách và thẻ đếm.
+const STALE_CODES = new Set(["version_conflict", "invalid_application_state", "invalid_state"]);
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Thu hồi sau khi trình duyệt đã nhận lệnh tải.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function CriterionRow({ score }: { score: CriterionScore }) {
+  return (
+    <div data-testid={`criterion-${score.criterionId}`} className="p-4 bg-white border border-slate-200 rounded-xl space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-xs text-slate-900">{score.name}</span>
+          <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">Trọng số {score.weight}%</span>
+          {score.isMandatory && (
+            <>
+              <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">
+                Điểm sàn {score.minScore ?? "—"}
+              </span>
+              {score.meetsMandatory === true && (
+                <span className="text-xs bg-teal-50 text-teal-700 px-2 py-0.5 rounded font-semibold border border-teal-200">
+                  Đạt tiêu chí bắt buộc
+                </span>
+              )}
+              {score.meetsMandatory === false && (
+                <span className="text-xs bg-rose-50 text-rose-700 px-2 py-0.5 rounded font-semibold border border-rose-200">
+                  Chưa đạt tiêu chí bắt buộc
+                </span>
+              )}
+            </>
+          )}
+        </div>
+        <div className="text-right">
+          <span className="text-sm font-extrabold text-emerald-700">{score.score}/100</span>
+          <span className="text-xs text-slate-400 block">Đóng góp {contribution(score.score, score.weight)} điểm</span>
+        </div>
+      </div>
+      {score.aiComment && <p className="text-xs text-slate-600 leading-relaxed">{score.aiComment}</p>}
+      {score.evidenceQuote && (
+        <blockquote className="flex items-start gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <Quote className="w-3.5 h-3.5 shrink-0 text-slate-400 mt-0.5" />
+          <span>&ldquo;{score.evidenceQuote}&rdquo;</span>
+        </blockquote>
+      )}
+    </div>
+  );
+}
+
+function DetailBody({ detail }: { detail: ApplicationDetail }) {
+  return (
+    <>
+      <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-6">
+          <div>
+            <span className="text-slate-400 block mb-0.5">Ứng viên</span>
+            <span className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-slate-500" /> {detail.candidate.fullName}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-400 block mb-0.5">Liên hệ</span>
+            <span className="font-medium text-slate-700 flex flex-wrap items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-slate-400" /> <span>{detail.candidate.email}</span>
+              {detail.candidate.phone && (
+                <>
+                  <Phone className="w-3.5 h-3.5 text-slate-400" /> <span>{detail.candidate.phone}</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-400 block mb-0.5">Ngày nộp</span>
+            <span className="font-medium text-slate-700">{formatCompanyDate(detail.submittedAt)}</span>
+          </div>
+          <div>
+            <span className="text-slate-400 block mb-0.5">Hạn xét duyệt</span>
+            <span className="font-medium text-slate-700">{formatCompanyDateTime(detail.reviewDueAt)}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {detail.recommendation && <RecommendationBadge recommendation={detail.recommendation} />}
+          <div className="text-right">
+            <span className="text-xs text-slate-400 block">Tổng điểm AI</span>
+            <ScoreCell application={detail} />
+            {detail.jobThreshold != null && (
+              <span className="text-xs text-slate-400 block mt-0.5">Ngưỡng {detail.jobThreshold}</span>
+            )}
+          </div>
+          <StatusBadge status={detail.status} />
+        </div>
+      </div>
+
+      {detail.hrNote && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold">Ghi chú hệ thống / HR:</span>
+            <p className="mt-0.5">{detail.hrNote}</p>
+          </div>
+        </div>
+      )}
+      {detail.aiFailureReason && (
+        <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 space-y-1">
+          <p>
+            <span className="font-bold">AI không chấm được hồ sơ này.</span> Mã lý do: {detail.aiFailureReason}. HR xét
+            duyệt thủ công.
+          </p>
+          {aiReasonLabel(detail.aiFailureReason) && <p>{aiReasonLabel(detail.aiFailureReason)}</p>}
+        </div>
+      )}
+      {detail.emailIssue && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
+          Có lỗi khi gửi email cho ứng viên ({detail.emailIssue}).
+        </div>
+      )}
+      {detail.interview && (
+        <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-800">
+          Buổi phỏng vấn #{detail.interview.id}: {detail.interview.status}
+          {detail.interview.needsManualCalendarFix && " — cần sửa lịch thủ công"}
+        </div>
+      )}
+
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-emerald-600" />
+            Điểm AI theo từng tiêu chí
+          </h3>
+          {(detail.criteriaVersionNo != null || detail.aiModel) && (
+            <span className="text-xs text-slate-500">
+              {detail.criteriaVersionNo != null ? `Bộ tiêu chí v${detail.criteriaVersionNo}` : ""}
+              {detail.criteriaVersionNo != null && detail.aiModel ? " · " : ""}
+              {detail.aiModel ? `Model ${detail.aiModel}` : ""}
+            </span>
+          )}
+        </div>
+        {detail.aiReasonCodes && detail.aiReasonCodes.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-2 text-xs text-slate-600">
+            {detail.aiReasonCodes.map((code) => (
+              <span key={code} className="rounded-lg bg-slate-100 px-2.5 py-1">
+                {aiReasonLabel(code) ?? code}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="space-y-3">
+          {detail.scores.length > 0 ? (
+            detail.scores.map((score) => <CriterionRow key={score.criterionId} score={score} />)
+          ) : (
+            <div className="p-6 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500">
+              Chưa có điểm tiêu chí cho hồ sơ này.
+            </div>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Tổng điểm do hệ thống tính từ điểm và trọng số, không do AI tự cộng.</p>
+      </div>
+
+      <div data-testid="status-history">
+        <h3 className="text-sm font-bold text-slate-900 mb-2">Lịch sử trạng thái</h3>
+        <ol className="space-y-1.5 text-xs">
+          {detail.statusHistory.map((event, index) => (
+            <li key={`${event.at}-${index}`} className="flex items-center gap-2">
+              <span className="text-slate-500 w-32 shrink-0">{formatCompanyDateTime(event.at)}</span>
+              {event.after ? <StatusBadge status={event.after} /> : <span>—</span>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
+  );
+}
+
+// Chi tiết hồ sơ luôn đọc lại từ API khi mở để mỗi lượt xem được ghi nhật ký truy cập.
+export function ApplicationReviewModal({ applicationId, onClose }: ApplicationReviewModalProps) {
+  const { authorized } = useAuth();
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<"none" | "reject" | "invite">("none");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  const detailQuery = useQuery({
+    queryKey: ["application", applicationId],
+    queryFn: () => authorized((token) => getApplication(token, applicationId)),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const detail = detailQuery.data;
+  const canDecide = detail?.status === "PENDING_HR_REVIEW";
+  // Bản cache có thể cũ (version khác): chỉ cho quyết định khi bản vừa tải đã về.
+  const decisionsLocked = deciding || detailQuery.isFetching;
+  // Không đóng khi đang gửi, để không mở lại rồi gửi quyết định lần hai.
+  const requestClose = () => {
+    if (!deciding) onClose();
+  };
+
+  const refreshAll = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["applications"] }),
+      queryClient.invalidateQueries({ queryKey: ["application", applicationId], exact: true }),
+    ]);
+
+  const handleSuccess = (message: string) => {
+    showToast({ type: "success", message });
+    void queryClient.invalidateQueries({ queryKey: ["applications"] });
+    void queryClient.removeQueries({ queryKey: ["application", applicationId] });
+    onClose();
+  };
+
+  const handleFailure = (error: unknown) => {
+    setNotice(describeApplicationError(error));
+    if (error instanceof ApiError && STALE_CODES.has(error.code)) {
+      setMode("none");
+      void refreshAll();
+    }
+  };
+
+  const downloadCv = async () => {
+    setDownloading(true);
+    setNotice(null);
+    try {
+      const file = await authorized((token) => downloadApplicationCv(token, applicationId));
+      saveBlob(file.blob, file.filename);
+    } catch (error) {
+      setNotice(describeApplicationError(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const panelProps = {
+    applicationId,
+    version: detail?.version ?? 0,
+    locked: detailQuery.isFetching,
+    onCancel: () => setMode("none"),
+    onFailure: handleFailure,
+    onPendingChange: setDeciding,
+  };
+
   return (
     <Modal
       isOpen
-      onClose={onClose}
-      title={
-        application
-          ? `Xét duyệt Hồ sơ: ${application.candidateName} (#APP-${application.id})`
-          : 'Xét duyệt Hồ sơ'
-      }
-      subtitle={
-        application
-          ? `Ứng tuyển vị trí: ${application.jobTitle} • ${application.departmentName}`
-          : undefined
-      }
+      onClose={requestClose}
+      title={detail ? `Hồ sơ: ${detail.candidate.fullName} (#${detail.id})` : "Hồ sơ ứng tuyển"}
+      subtitle={detail ? `Ứng tuyển vị trí: ${detail.jobTitle}` : undefined}
       maxWidth="4xl"
     >
-      <div className="max-h-[75vh] space-y-6 overflow-y-auto pr-1">
-        <QueryFeedback
-          loading={query.isPending}
-          error={query.error}
-          retry={() => void query.refetch()}
-        />
-        {application && (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs">
-              <div className="space-y-1">
-                <p className="font-semibold text-slate-800">{application.candidateEmail}</p>
-                <p className="text-slate-600">
-                  {application.candidatePhone ?? 'Chưa có số điện thoại'}
-                </p>
-                <p className="text-slate-500">
-                  Ngày nộp: {new Date(application.submittedAt).toLocaleDateString('vi-VN')}
-                </p>
-                <StatusBadge status={application.status} />
-              </div>
-              <ScreeningSummary
-                application={
-                  result
-                    ? {
-                        ...application,
-                        recommendation: result.recommendation,
-                        jobThreshold: result.jobThreshold,
-                      }
-                    : { ...application, recommendation: null, aiTotalScore: null }
-                }
-                reasonCodes={result?.reasonCodes}
-              />
-            </div>
-            <section className="space-y-3" aria-label="Giải trình điểm AI">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Sparkles className="h-4 w-4 text-emerald-600" />
-                  Giải trình Điểm AI &amp; Bằng chứng từ CV
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Phiên bản tiêu chí: {application.criteriaVersionNo ?? 'Chưa có dữ liệu'}
-                </p>
-              </div>
-              {result?.criteria.map((row) => (
-                <article
-                  key={row.criterionId}
-                  className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-2">
-                      <h5 className="font-bold text-slate-900">{row.name}</h5>
-                      {row.description && <p className="text-slate-500">{row.description}</p>}
-                      <div className="flex flex-wrap gap-2">
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-600">
-                          Trọng số: {formatScore(row.weight)}%
-                        </span>
-                        <span
-                          className={`rounded border px-2 py-0.5 font-semibold ${!row.isMandatory || row.meetsMandatory === null ? 'border-slate-200 bg-slate-50 text-slate-600' : row.meetsMandatory ? 'border-teal-200 bg-teal-50 text-teal-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}
-                        >
-                          {!row.isMandatory
-                            ? 'Tiêu chí không bắt buộc'
-                            : row.meetsMandatory === null
-                              ? 'Chưa xác định ngưỡng bắt buộc'
-                              : row.meetsMandatory
-                                ? 'Đạt tiêu chí bắt buộc'
-                                : 'Chưa đạt tiêu chí bắt buộc'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="space-y-1 text-right">
-                      <p className="text-sm font-extrabold text-emerald-700">
-                        {formatScore(row.score)} / 100
-                      </p>
-                      <p className="text-slate-500">Đóng góp: {formatScore(row.contribution)}đ</p>
-                      <p className="text-slate-500">
-                        Ngưỡng đạt:{' '}
-                        {row.threshold === null ? 'Chưa cấu hình' : formatScore(row.threshold)}
-                      </p>
-                    </div>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label={`Điểm ${row.name}`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={row.score}
-                    className="h-1.5 overflow-hidden rounded-full bg-slate-100"
-                  >
-                    <div
-                      className="h-full rounded-full bg-emerald-500"
-                      style={{ width: `${row.score}%` }}
-                    />
-                  </div>
-                  <p className="leading-relaxed text-slate-600">{row.explanation}</p>
-                  <div className="flex items-start gap-2 rounded-r-lg border-l-2 border-emerald-500 bg-slate-50 p-3 text-slate-700">
-                    <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    {row.evidenceQuote === null ? (
-                      <p>Không tìm thấy bằng chứng trong CV</p>
-                    ) : (
-                      <div>
-                        <p className="mb-1 font-semibold text-slate-900">
-                          Bằng chứng trích xuất từ CV:
-                        </p>
-                        <blockquote className="whitespace-pre-wrap break-words">
-                          {row.evidenceQuote}
-                        </blockquote>
-                      </div>
-                    )}
-                  </div>
-                </article>
-              ))}
-              {result && result.criteria.length === 0 && (
-                <p className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                  Chưa có dữ liệu điểm tiêu chí chi tiết cho hồ sơ này.
-                </p>
-              )}
-            </section>
-          </>
+      <div className="space-y-6 max-h-[75vh] overflow-y-auto pr-1">
+        {notice && (
+          <div role="alert" className="p-3 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl">
+            {notice}
+          </div>
         )}
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-xs">
-          <h4 className="font-bold text-slate-700">Quyết định xét duyệt của HR:</h4>
-          <p id={decisionDescription} className="text-slate-500">
-            Chức năng quyết định hồ sơ sẽ được triển khai ở giai đoạn tiếp theo.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled
-              aria-describedby={decisionDescription}
-              variant="danger"
-              leftIcon={<XCircle className="h-4 w-4" />}
-            >
-              Từ chối hồ sơ
-            </Button>
-            <Button
-              disabled
-              aria-describedby={decisionDescription}
-              leftIcon={<CheckCircle2 className="h-4 w-4" />}
-            >
-              Duyệt Đạt &amp; Mời Phỏng vấn
+
+        {detailQuery.isPending ? (
+          <p className="text-sm text-slate-500">Đang tải hồ sơ...</p>
+        ) : detailQuery.isError || !detail ? (
+          <div className="space-y-3">
+            <p className="text-sm text-rose-600">{describeApplicationError(detailQuery.error)}</p>
+            <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+              Thử lại
             </Button>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void downloadCv()}
+                isLoading={downloading}
+                leftIcon={<Download className="w-3.5 h-3.5" />}
+              >
+                Tải CV
+              </Button>
+            </div>
+
+            <DetailBody detail={detail} />
+
+            {canDecide && (
+              <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
+                <h4 className="text-xs font-bold text-slate-700">Quyết định xét duyệt của HR</h4>
+                {mode === "none" && (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      variant="danger"
+                      disabled={decisionsLocked}
+                      onClick={() => {
+                        setNotice(null);
+                        setMode("reject");
+                      }}
+                      leftIcon={<XCircle className="w-4 h-4" />}
+                    >
+                      Từ chối hồ sơ
+                    </Button>
+                    <Button
+                      disabled={decisionsLocked}
+                      onClick={() => {
+                        setNotice(null);
+                        setMode("invite");
+                      }}
+                      leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                    >
+                      Mời phỏng vấn
+                    </Button>
+                  </div>
+                )}
+                {mode === "reject" && (
+                  <RejectPanel
+                    {...panelProps}
+                    onSuccess={() => handleSuccess("Đã từ chối hồ sơ. Thư cảm ơn đã được xếp hàng gửi tới ứng viên.")}
+                  />
+                )}
+                {mode === "invite" && (
+                  <InvitePanel
+                    {...panelProps}
+                    jobId={detail.jobId}
+                    onSuccess={() => handleSuccess("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.")}
+                  />
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </Modal>
   );

@@ -224,9 +224,9 @@ async def require_resource(
 ) -> None: ...
 ```
 
-A missing policy, a false result, or an Admin principal is denied. Future modules
-own assignment, ownership, and department rules. Business modules do not exist
-yet; the mock screens remain demonstration data and are not protected API data.
+A missing policy, a false result, or an Admin principal is denied. Business modules
+own assignment, ownership, and department rules; any workspace screen still marked
+`MOCK` remains demonstration data and is not protected API data.
 
 ## Email Delivery
 
@@ -239,9 +239,11 @@ docker compose --profile mail up -d
 
 Set `SMTP_HOST=localhost` and `SMTP_PORT=1025` in `backend/.env`. Account, link,
 and audit state commit before delivery; a failed send leaves the account intact and
-the Admin sees `email_delivery: "failed"` with a resend option. Automatic delivery
-guarantees and a background queue are out of scope. Production requires explicit
-SMTP credentials and a public frontend URL; never put them in chat or Git.
+the Admin sees `email_delivery: "failed"` with a resend option. For authentication
+and account emails, automatic retries and a background queue remain out of scope
+(business workflow emails instead enqueue into `email_outbox` for the worker).
+Production requires explicit SMTP credentials and a public frontend URL; never put
+them in chat or Git.
 
 ## Cleanup and Operations
 

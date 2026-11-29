@@ -30,7 +30,7 @@ def context(*, threshold="80", mandatory=True, criterion_threshold="70"):
                 description="Python skills",
                 weight=Decimal("100"),
                 is_mandatory=mandatory,
-                threshold=Decimal(criterion_threshold) if criterion_threshold is not None else None,
+                min_score=Decimal(criterion_threshold) if criterion_threshold is not None else None,
             )
         ],
     )
@@ -99,7 +99,7 @@ def test_decimal_weighting_rounds_total_once():
                     description="Python",
                     weight=Decimal("50"),
                     is_mandatory=False,
-                    threshold=None,
+                    min_score=None,
                 ),
                 CriterionSnapshot(
                     criterion_id=2,
@@ -107,7 +107,7 @@ def test_decimal_weighting_rounds_total_once():
                     description="SQL",
                     weight=Decimal("50"),
                     is_mandatory=False,
-                    threshold=None,
+                    min_score=None,
                 ),
             ]
         }

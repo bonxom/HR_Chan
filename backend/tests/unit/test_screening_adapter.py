@@ -37,7 +37,7 @@ def context():
                 description="API experience",
                 weight=100,
                 is_mandatory=True,
-                threshold=70,
+                min_score=70,
             )
         ],
     )

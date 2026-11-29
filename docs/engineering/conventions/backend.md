@@ -16,8 +16,9 @@ See the [architecture overview](../../architecture/overview.md) for current beha
 
 Routers must not query the database or call AI providers directly. Do not add a
 base repository or generic CRUD framework without an actual requirement.
-Register implemented routers in `backend/src/app/api/v1/router.py`; do not import
-router objects from empty placeholder files.
+Register new feature routers in `backend/src/app/api/v1/router.py`; do not import
+router objects from empty placeholder files. (`review_router` is additionally
+mounted at `/api` in `main.py` for review route compatibility.)
 
 ## Lifecycle and Persistence
 

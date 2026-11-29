@@ -28,7 +28,7 @@ function newRowKey(): string {
 }
 
 function blankRow(weight: number): CriteriaDraftRow {
-  return { key: newRowKey(), name: "", description: "", isMandatory: false, weight, threshold: null };
+  return { key: newRowKey(), name: "", description: "", isMandatory: false, weight };
 }
 
 export function emptyCriteriaDraft(): CriteriaDraft {
@@ -56,8 +56,7 @@ export function isCriteriaDraftPristine(draft: CriteriaDraft): boolean {
     row.name === "" &&
     row.description === "" &&
     !row.isMandatory &&
-    row.weight === FIRST_ROW_WEIGHT &&
-    row.threshold == null
+    row.weight === FIRST_ROW_WEIGHT
   );
 }
 
@@ -66,7 +65,7 @@ export function criteriaDraftFrom(set: CriteriaSet | null, interviewers: Intervi
   return {
     useDefaultThreshold: false,
     threshold: set.autoInviteThreshold,
-    criteria: set.criteria.map((item) => ({ ...item, threshold: item.threshold ?? null, key: newRowKey() })),
+    criteria: set.criteria.map((item) => ({ ...item, key: newRowKey() })),
     interviewerIds: interviewers.map((item) => item.id),
   };
 }
@@ -79,8 +78,8 @@ export function criteriaInputFrom(draft: CriteriaDraft): CriteriaInput {
       name: item.name.trim(),
       description: item.description.trim(),
       isMandatory: item.isMandatory,
+      ...(item.isMandatory && { minScore: item.minScore }),
       weight: item.weight,
-      threshold: item.threshold ?? null,
     })),
     interviewerIds: draft.interviewerIds,
   };
@@ -194,7 +193,7 @@ export function CriteriaEditor({
         className={`border rounded-lg ${interviewersInvalid ? `${RED} p-2` : "border-transparent"}`}
         {...aria("interviewers")}
       >
-        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Người phỏng vấn</legend>
+        <legend className="text-xs font-semibold text-slate-600 mb-1.5">Người phỏng vấn</legend>
         {interviewers.length === 0 ? (
           <p className="text-xs text-slate-500">Chưa có nhân viên nào giữ vai trò người phỏng vấn.</p>
         ) : (
@@ -236,9 +235,8 @@ export function CriteriaEditor({
           const keyOf = (field: RowField) => rowErrorKey(item.key, field);
           const nameKey = keyOf("name");
           const weightKey = keyOf("weight");
-          const thresholdKey = keyOf("threshold");
           const descriptionKey = keyOf("description");
-          const missingThreshold = item.isMandatory && item.threshold == null;
+          const floorKey = keyOf("minScore");
           return (
             <div key={item.key} className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2">
               <div className="flex items-start justify-between gap-3">
@@ -258,11 +256,11 @@ export function CriteriaEditor({
                     }`}
                     {...aria(nameKey)}
                   />
-                  {errorText(nameKey, "mt-1 text-[11px]")}
+                  {errorText(nameKey, "mt-1 text-xs")}
                 </div>
                 <div className="shrink-0 text-right">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-slate-400">Trọng số:</span>
+                    <span className="text-xs text-slate-400">Trọng số:</span>
                     <input
                       id={idOf(weightKey)}
                       type="number"
@@ -281,7 +279,7 @@ export function CriteriaEditor({
                       {...aria(weightKey)}
                     />
                   </div>
-                  {errorText(weightKey, "mt-1 max-w-48 text-[11px]")}
+                  {errorText(weightKey, "mt-1 max-w-48 text-xs")}
                 </div>
               </div>
               <input
@@ -297,51 +295,33 @@ export function CriteriaEditor({
                 }`}
                 {...aria(descriptionKey)}
               />
-              {errorText(descriptionKey, "text-[11px]")}
-              <div className="space-y-1">
-                <label htmlFor={idOf(thresholdKey)} className="flex items-center gap-2 text-xs text-slate-600">
-                  Ngưỡng đạt
-                  <input
-                    id={idOf(thresholdKey)}
-                    type="number"
-                    aria-label={`Ngưỡng đạt tiêu chí ${number}`}
-                    min={0}
-                    max={100}
-                    step={0.01}
-                    value={item.threshold ?? ""}
-                    onChange={(event) => updateCriterion(
-                      index,
-                      { threshold: event.target.value === "" ? null : Number(event.target.value) },
-                      [thresholdKey],
-                    )}
-                    className={`w-24 rounded p-1 text-center text-xs ${
-                      messageOf(thresholdKey) ? INVALID_FIELD : "border border-slate-300"
-                    }`}
-                    {...aria(thresholdKey)}
-                    aria-describedby={[
-                      messageOf(thresholdKey) ? `${idOf(thresholdKey)}-error` : "",
-                      missingThreshold ? `${idOf(thresholdKey)}-hint` : "",
-                    ].filter(Boolean).join(" ") || undefined}
-                  />
-                </label>
-                {errorText(thresholdKey, "text-[11px]")}
-                {missingThreshold && (
-                  <p id={`${idOf(thresholdKey)}-hint`} className="text-[11px] text-slate-500">
-                    Chưa có ngưỡng đạt, hồ sơ sẽ cần HR đánh giá.
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center justify-between pt-1 text-[11px]">
+              {errorText(descriptionKey, "text-xs")}
+              <div className="flex items-center justify-between pt-1 text-xs">
                 <label className="flex items-center gap-1.5 text-slate-700">
                   <input
                     type="checkbox"
                     aria-label={`Tiêu chí bắt buộc ${number}`}
                     checked={item.isMandatory}
-                    onChange={(event) => updateCriterion(index, { isMandatory: event.target.checked }, [])}
+                    onChange={(event) => updateCriterion(index, { isMandatory: event.target.checked, minScore: undefined }, [floorKey])}
                     className="rounded text-emerald-600"
                   />
                   Tiêu chí bắt buộc (không đạt thì không tự động mời)
                 </label>
+                {item.isMandatory && (
+                  <div>
+                    <label htmlFor={idOf(floorKey)}>Điểm sàn tiêu chí {number}</label>
+                    <input
+                      id={idOf(floorKey)} type="number" min={0} max={100} step={0.01}
+                      value={item.minScore ?? ""}
+                      onChange={(event) => updateCriterion(index, {
+                        minScore: event.target.value === "" ? undefined : event.target.valueAsNumber,
+                      }, [floorKey])}
+                      className={`ml-2 w-16 rounded border p-1 ${messageOf(floorKey) ? INVALID_FIELD : "border-slate-300"}`}
+                      {...aria(floorKey)}
+                    />
+                    {errorText(floorKey, "text-xs")}
+                  </div>
+                )}
                 {value.criteria.length > 1 && (
                   <button
                     type="button"

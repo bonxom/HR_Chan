@@ -16,8 +16,8 @@ async def test_screening_schema_is_additive_and_bounded(session_factory):
             )
         ).all()
         by_key = {(row.table_name, row.column_name): row for row in columns}
-        assert ("criteria", "threshold") in by_key
-        assert by_key["criteria", "threshold"].is_nullable == "YES"
+        assert ("criteria", "min_score") in by_key
+        assert by_key["criteria", "min_score"].is_nullable == "YES"
         for name in (
             "ai_result",
             "ai_attempt_count",
@@ -38,4 +38,4 @@ async def test_screening_schema_is_additive_and_bounded(session_factory):
         )
         assert "ai_attempt_count" in constraints
         assert "ai_claim_token" in constraints
-        assert "threshold" in constraints
+        assert "min_score" in constraints

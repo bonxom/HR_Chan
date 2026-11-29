@@ -43,7 +43,7 @@ export interface FieldIssue {
 
 /**
  * Khóa lỗi: trường tin (title, departmentId...), nhóm (threshold, interviewers,
- * criteria) hoặc ô tiêu chí theo dạng row:<draftKey>:name|description|weight|threshold.
+ * criteria) hoặc ô tiêu chí theo dạng row:<draftKey>:name|description|weight.
  */
 export type FieldErrors = Record<string, FieldIssue>;
 
@@ -62,7 +62,7 @@ export interface JobFormValues {
 export type JobFieldKey = keyof JobFormValues;
 /** draft kiểm tra dữ liệu nháp; publish bổ sung các trường phải có khi tin mở. */
 export type JobRule = "draft" | "publish";
-export type RowField = "name" | "description" | "weight" | "threshold";
+export type RowField = "name" | "description" | "weight" | "minScore";
 
 const REQUIRED: FieldIssue = { reason: "required" };
 
@@ -71,7 +71,7 @@ export function rowErrorKey(rowKey: string, field: RowField): string {
 }
 
 function parseRowErrorKey(key: string): { rowKey: string; field: RowField } | null {
-  const match = /^row:(.+):(name|description|weight|threshold)$/.exec(key);
+  const match = /^row:(.+):(name|description|weight|minScore)$/.exec(key);
   return match ? { rowKey: match[1], field: match[2] as RowField } : null;
 }
 
@@ -163,9 +163,9 @@ export function validateCriteria(draft: CriteriaDraft): FieldErrors {
     if (descriptionIssue) errors[rowErrorKey(row.key, "description")] = descriptionIssue;
     const weightIssue = checkDecimal(row.weight, { reason: "gt", limit: 0 }, 100);
     if (weightIssue) errors[rowErrorKey(row.key, "weight")] = weightIssue;
-    if (row.threshold != null) {
-      const thresholdIssue = checkDecimal(row.threshold, { reason: "ge", limit: 0 }, 100);
-      if (thresholdIssue) errors[rowErrorKey(row.key, "threshold")] = thresholdIssue;
+    if (row.isMandatory) {
+      const issue = row.minScore == null ? REQUIRED : checkDecimal(row.minScore, { reason: "ge", limit: 0 }, 100);
+      if (issue) errors[rowErrorKey(row.key, "minScore")] = issue;
     }
   }
 
@@ -222,7 +222,7 @@ const API_JOB_FIELDS: Record<string, JobFieldKey> = {
   deadline: "deadline",
 };
 
-const API_ROW_FIELDS: Record<string, RowField> = { name: "name", description: "description", weight: "weight", threshold: "threshold" };
+const API_ROW_FIELDS: Record<string, RowField> = { name: "name", description: "description", weight: "weight", min_score: "minScore" };
 
 export interface ServerIssueTarget {
   /** Whether the request carried the job posting fields (create/update). */
@@ -335,7 +335,7 @@ const GROUP_LABELS: Record<string, FieldLabel> = {
 };
 
 function rowLabel(field: RowField, number: number): FieldLabel {
-  const noun = field === "name" ? "tên" : field === "description" ? "mô tả" : field === "threshold" ? "ngưỡng đạt" : "trọng số";
+  const noun = { name: "tên", description: "mô tả", weight: "trọng số", minScore: "điểm sàn" }[field];
   const label = `${noun[0].toUpperCase()}${noun.slice(1)} tiêu chí ${number}`;
   return { label, missing: `Chưa nhập ${noun} tiêu chí ${number}` };
 }
@@ -407,7 +407,7 @@ const JOB_ORDER: JobFieldKey[] = [
 export function orderedErrorKeys(errors: FieldErrors, rows: readonly CriteriaDraftRow[] = []): string[] {
   const order: string[] = [...JOB_ORDER, "threshold", "interviewers", "criteria"];
   for (const row of rows) {
-    order.push(rowErrorKey(row.key, "name"), rowErrorKey(row.key, "weight"), rowErrorKey(row.key, "description"), rowErrorKey(row.key, "threshold"));
+    order.push(rowErrorKey(row.key, "name"), rowErrorKey(row.key, "weight"), rowErrorKey(row.key, "description"));
   }
   return order.filter((key) => errors[key]);
 }

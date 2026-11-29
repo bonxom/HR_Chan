@@ -1,132 +1,117 @@
-"""Joined HR projections; each read uses exactly one PostgreSQL snapshot."""
+from sqlalchemy import func, or_, select
 
-from collections.abc import Mapping
-from typing import Any
-
-from sqlalchemy import Select, func, or_, select, true
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.modules.applications.models import Application, ApplicationStatus
-from app.modules.applications.review_schemas import StatusGroup
-from app.modules.candidates.models import Candidate
-from app.modules.departments.models import Department
-from app.modules.recruitment.models import CriteriaSet, JobPosting
-
-GROUP_STATUSES = {
-    StatusGroup.PENDING_HR_REVIEW: (ApplicationStatus.PENDING_HR_REVIEW,),
-    StatusGroup.INTERVIEWS: (
-        ApplicationStatus.INTERVIEW_INVITED,
-        ApplicationStatus.INTERVIEW_CONFIRMED,
-        ApplicationStatus.INTERVIEW_DECLINED,
-        ApplicationStatus.AWAITING_INTERVIEW_RESULT,
-        ApplicationStatus.INTERVIEW_PASSED,
-        ApplicationStatus.INTERVIEW_FAILED,
-    ),
-    StatusGroup.PROBATION: (
-        ApplicationStatus.ON_PROBATION,
-        ApplicationStatus.PROBATION_DECLINED,
-        ApplicationStatus.PROBATION_PASSED,
-        ApplicationStatus.PROBATION_FAILED,
-    ),
-}
+from app.modules.applications.models import Application, ApplicationScore, ApplicationStatus
+from app.modules.audit.models import AuditEvent
+from app.modules.candidates.models import Candidate, CvSubmission
+from app.modules.recruitment.models import CriteriaSet, Criterion, JobPosting
 
 
-def _projection() -> Select:
-    # Select only the review contract and saved provenance, never the processing row.
+async def joined_application(session, application_id, *, lock=False):
+    query = (
+        select(Application, Candidate, CvSubmission, JobPosting)
+        .join(Candidate, Candidate.id == Application.candidate_id)
+        .join(CvSubmission, CvSubmission.id == Application.submission_id)
+        .join(JobPosting, JobPosting.id == Application.job_id)
+        .where(Application.id == application_id)
+    )
+    if lock:
+        query = query.with_for_update(of=Application)
+    return (await session.execute(query)).one_or_none()
+
+
+def overdue_condition(now):
     return (
+        (Application.status == ApplicationStatus.PENDING_HR_REVIEW)
+        & Application.review_due_at.is_not(None)
+        & (Application.review_due_at < now)
+    )
+
+
+async def count_by_status(session, now):
+    # Một câu lệnh để mọi con số cùng một snapshot.
+    rows = await session.execute(
         select(
-            Application.id,
-            Application.candidate_id,
-            Candidate.full_name.label("candidate_name"),
-            Candidate.email.label("candidate_email"),
-            Candidate.phone.label("candidate_phone"),
-            Application.job_id,
-            JobPosting.title.label("job_title"),
-            Department.name.label("department_name"),
             Application.status,
-            Application.submitted_at,
-            Application.version,
-            Application.ai_status,
-            Application.ai_total_score,
-            Application.ai_failure_reason,
-            Application.criteria_set_id,
-            CriteriaSet.version_no.label("saved_criteria_version_no"),
-            CriteriaSet.auto_invite_threshold.label("saved_job_threshold"),
-            Application.review_due_at,
-            Application.ai_result,
-        )
-        .select_from(Application)
+            func.count(),
+            func.count().filter(overdue_condition(now)),
+        ).group_by(Application.status)
+    )
+    return [(status, total, overdue) for status, total, overdue in rows]
+
+
+async def list_applications(session, filters, now):
+    query = (
+        select(Application, Candidate, JobPosting, CriteriaSet)
         .join(Candidate, Candidate.id == Application.candidate_id)
         .join(JobPosting, JobPosting.id == Application.job_id)
-        .join(Department, Department.id == JobPosting.department_id)
         .outerjoin(CriteriaSet, CriteriaSet.id == Application.criteria_set_id)
     )
-
-
-async def list_page(
-    session: AsyncSession,
-    *,
-    q: str | None,
-    status_group: StatusGroup,
-    offset: int,
-    limit: int,
-) -> tuple[list[Mapping[str, Any]], Mapping[str, Any]]:
-    statement = _projection()
-    if q:
-        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        statement = statement.where(
+    conditions = []
+    for value, condition in (
+        (filters.job_id, Application.job_id == filters.job_id),
+        (filters.status, Application.status == filters.status),
+    ):
+        if value is not None:
+            conditions.append(condition)
+    if filters.submitted_from is not None:
+        conditions.append(Application.submitted_at >= filters.submitted_from)
+    if filters.submitted_to is not None:
+        conditions.append(Application.submitted_at <= filters.submitted_to)
+    if filters.score_min is not None:
+        conditions.append(Application.ai_total_score >= filters.score_min)
+    if filters.score_max is not None:
+        conditions.append(Application.ai_total_score <= filters.score_max)
+    if filters.overdue is not None:
+        overdue = overdue_condition(now)
+        conditions.append(overdue if filters.overdue else ~overdue)
+    if filters.email_issue is not None:
+        conditions.append(
+            Application.email_issue.is_not(None)
+            if filters.email_issue
+            else Application.email_issue.is_(None)
+        )
+    if filters.q and filters.q.strip():
+        term = filters.q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conditions.append(
             or_(
-                *(
-                    column.ilike(f"%{escaped}%", escape="\\")
-                    for column in (
-                        Candidate.full_name,
-                        Candidate.email,
-                        Candidate.phone,
-                        JobPosting.title,
-                    )
-                )
+                Candidate.full_name.ilike(f"%{term}%", escape="\\"),
+                Candidate.email.ilike(f"%{term}%", escape="\\"),
             )
         )
-    searched = statement.cte("searched_applications")
-    counts = (
-        select(
-            func.count().label("count_all"),
-            func.count()
-            .filter(searched.c.status.in_(GROUP_STATUSES[StatusGroup.PENDING_HR_REVIEW]))
-            .label("count_pending_hr_review"),
-            func.count()
-            .filter(searched.c.status.in_(GROUP_STATUSES[StatusGroup.INTERVIEWS]))
-            .label("count_interviews"),
-            func.count()
-            .filter(searched.c.status.in_(GROUP_STATUSES[StatusGroup.PROBATION]))
-            .label("count_probation"),
+    query = query.where(*conditions)
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    column = getattr(Application, filters.sort)
+    ordering = column.asc() if filters.order == "asc" else column.desc()
+    rows = (
+        await session.execute(
+            query.order_by(ordering.nulls_last(), Application.id)
+            .offset((filters.page - 1) * filters.page_size)
+            .limit(filters.page_size)
         )
-        .select_from(searched)
-        .cte("review_counts")
-    )
-    page_query = select(searched)
-    if status_group is not StatusGroup.ALL:
-        page_query = page_query.where(searched.c.status.in_(GROUP_STATUSES[status_group]))
-    page = (
-        page_query.order_by(searched.c.submitted_at.desc(), searched.c.id.desc())
-        .offset(offset)
-        .limit(limit)
-        .cte("review_page")
-    )
-    # The aggregate always contributes a row, including empty and out-of-range pages.
-    # PostgreSQL evaluates the CTEs and joins within one statement's MVCC snapshot.
-    query = (
-        select(*page.c, *counts.c)
-        .select_from(counts.outerjoin(page, true()))
-        .order_by(page.c.submitted_at.desc(), page.c.id.desc())
-    )
-    rows = (await session.execute(query)).mappings().all()
-    return [row for row in rows if row["id"] is not None], rows[0]
+    ).all()
+    return rows, total
 
 
-async def get_detail(session: AsyncSession, application_id: int) -> Mapping[str, Any] | None:
+async def score_explanations(session, application_id):
     return (
-        (await session.execute(_projection().where(Application.id == application_id)))
-        .mappings()
-        .one_or_none()
-    )
+        await session.execute(
+            select(ApplicationScore, Criterion)
+            .join(Criterion, Criterion.id == ApplicationScore.criterion_id)
+            .where(ApplicationScore.application_id == application_id)
+            .order_by(Criterion.id)
+        )
+    ).all()
+
+
+async def status_history(session, application_id):
+    return (
+        await session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.target_type == "application",
+                AuditEvent.target_id == str(application_id),
+                AuditEvent.action.in_(["application.created", "application.status_changed"]),
+            )
+            .order_by(AuditEvent.timestamp, AuditEvent.id)
+        )
+    ).all()

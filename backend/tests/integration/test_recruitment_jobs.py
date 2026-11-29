@@ -88,6 +88,7 @@ def criteria(available: list[str], **overrides) -> dict:
                 "name": "Tiếng Anh",
                 "description": "Đọc hiểu tài liệu",
                 "is_mandatory": True,
+                "min_score": 60,
                 "weight": 40,
             },
         ],
@@ -158,6 +159,22 @@ async def test_create_draft_without_criteria(client, hr, departments, session_fa
     assert [row.action for row in await audit_rows(session_factory, body["id"])] == ["job.created"]
 
 
+@pytest.mark.parametrize(
+    "rules",
+    [
+        {"is_mandatory": True},
+        {"is_mandatory": True, "min_score": 120},
+        {"is_mandatory": False, "min_score": 50},
+        {"is_mandatory": False, "min_score": None},
+    ],
+)
+async def test_invalid_floor_returns_422(client, hr, departments, interviewers, rules) -> None:
+    item = {"name": "SQL", "description": "Truy vấn", "weight": 100, **rules}
+    payload = job_payload(departments, criteria=criteria(interviewers, criteria=[item]))
+    response = await client.post(JOBS_URL, json=payload, headers=hr)
+    assert response.status_code == 422
+
+
 async def test_create_and_publish_immediately(
     client, hr, departments, interviewers, employee_account
 ) -> None:
@@ -170,81 +187,6 @@ async def test_create_and_publish_immediately(
     assert current["created_by"] == str(employee_account.id)
     assert [item["id"] for item in body["interviewers"]] == interviewers[:1]
     assert body["created_by"] == str(employee_account.id)
-    assert all(item["threshold"] is None for item in current["criteria"])
-
-
-@pytest.mark.parametrize("value", [None, 0, 100, "85.50"])
-async def test_criterion_threshold_roundtrip_and_immutable_versions(
-    client, hr, departments, interviewers, session_factory, value
-) -> None:
-    configured = criteria(interviewers)
-    configured["criteria"][0]["threshold"] = value
-    response = await client.post(
-        JOBS_URL, json=job_payload(departments, publish=True, criteria=configured), headers=hr
-    )
-    assert response.status_code == 201, response.text
-    job = response.json()
-    expected = None if value is None else format(Decimal(str(value)), ".2f")
-    first = job["current_criteria"]
-    assert [item["threshold"] for item in first["criteria"]] == [expected, None]
-
-    updated = criteria(interviewers)
-    # Explicit null remains valid for a mandatory row; zero remains configured.
-    updated["criteria"][0]["threshold"] = "0.00" if value is None else None
-    updated["criteria"][1]["threshold"] = None
-    response = await client.put(
-        f"{JOBS_URL}/{job['id']}/criteria",
-        json={**updated, "version": job["version"]},
-        headers=hr,
-    )
-    assert response.status_code == 200, response.text
-    second = response.json()["current_criteria"]
-    next_expected = "0.00" if value is None else None
-    assert second["version_no"] == 2
-    assert second["id"] != first["id"]
-    assert [item["threshold"] for item in second["criteria"]] == [next_expected, None]
-    detail = await client.get(f"{JOBS_URL}/{job['id']}", headers=hr)
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["current_criteria"] == second
-    versions = await client.get(f"{JOBS_URL}/{job['id']}/criteria/versions", headers=hr)
-    assert versions.status_code == 200, versions.text
-    assert versions.json() == [second, first]
-
-    async with session_factory() as session:
-        with pytest.raises(DBAPIError, match="immutable"):
-            await session.execute(
-                text("UPDATE criteria SET threshold = 25 WHERE id = :id"),
-                {"id": first["criteria"][0]["id"]},
-            )
-        await session.rollback()
-        saved = await session.scalar(
-            text("SELECT threshold FROM criteria WHERE id = :id"),
-            {"id": first["criteria"][0]["id"]},
-        )
-        assert saved == (None if value is None else Decimal(str(value)))
-
-
-@pytest.mark.parametrize("value", [-1, 100.01, "NaN", "Infinity", "abc", "85.501", True])
-async def test_criterion_threshold_validation_in_create_and_save(
-    client, hr, departments, interviewers, value
-) -> None:
-    job = await create_open_job(client, hr, departments, interviewers)
-    invalid = criteria(interviewers)
-    invalid["criteria"][0]["threshold"] = value
-    created = await client.post(
-        JOBS_URL, json=job_payload(departments, criteria=invalid), headers=hr
-    )
-    saved = await client.put(
-        f"{JOBS_URL}/{job['id']}/criteria",
-        json={**invalid, "version": job["version"]},
-        headers=hr,
-    )
-    for response, loc in [
-        (created, ["body", "criteria", "criteria", 0, "threshold"]),
-        (saved, ["body", "criteria", 0, "threshold"]),
-    ]:
-        assert response.status_code == 422, response.text
-        assert any(issue["loc"] == loc for issue in response.json()["detail"])
 
 
 async def test_update_records_only_changed_fields(
@@ -326,6 +268,8 @@ async def test_saving_criteria_twice_creates_versions(
     listed = versions.json()
     assert [item["version_no"] for item in listed] == [2, 1]
     assert [item["name"] for item in listed[1]["criteria"]] == ["Kinh nghiệm Java", "Tiếng Anh"]
+    assert [item["min_score"] for item in listed[1]["criteria"]] == [None, "60.00"]
+    assert [item["min_score"] for item in body["current_criteria"]["criteria"]] == [None, None]
 
     rows = await audit_rows(session_factory, job["id"])
     assert rows[-1].action == "job.criteria_saved"

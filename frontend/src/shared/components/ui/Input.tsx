@@ -7,12 +7,13 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   leftIcon?: React.ReactNode;
 }
 
+const LABEL_CLASS = 'mb-1.5 block text-[13px] font-medium text-ink';
 const FIELD_BASE =
   'w-full rounded-control border bg-surface/90 px-3 py-2 text-sm text-ink placeholder:text-ink-subtle transition-colors focus:outline-none focus:ring-3 disabled:bg-canvas disabled:text-ink-subtle';
-/** Màu viền theo trạng thái; ô lỗi vẫn đỏ khi focus, không bị màu xanh ghi đè. */
+/** Màu viền theo trạng thái; ô lỗi vẫn đỏ khi focus, không bị màu thương hiệu ghi đè. */
 function stateClasses(error?: string): string {
   return error
-    ? 'border-rose-400 focus:border-rose-400 focus:ring-rose-400'
+    ? 'border-danger-ink/60 focus:border-danger-ink focus:ring-danger-ink/15'
     : 'border-line-strong focus:border-brand focus:ring-brand/15';
 }
 
@@ -43,7 +44,7 @@ export const Input: React.FC<InputProps> = ({
   return (
     <div className="w-full">
       {label && (
-        <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-ink">
+        <label htmlFor={inputId} className={LABEL_CLASS}>
           {label}
         </label>
       )}
@@ -102,7 +103,7 @@ export const Textarea: React.FC<TextareaProps> = ({
   return (
     <div className="w-full">
       {label && (
-        <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-ink">
+        <label htmlFor={inputId} className={LABEL_CLASS}>
           {label}
         </label>
       )}

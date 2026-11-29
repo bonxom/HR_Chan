@@ -13,42 +13,26 @@ behavior, contracts, and data.
 | Account administration | [Accounts router](../../backend/src/app/modules/accounts/router.py) and [Admin UI API](../../frontend/src/features/admin/api.ts) support listing, employee/Admin creation, role replacement, lock, unlock, disable, and resend. The current account schema has no department or work ownership. Role validation allows standalone `PROBATION`, with the offer and conclusion restrictions still pending. |
 | Authorization | [Identity dependencies](../../backend/src/app/core/security.py) resolve the principal from a live session. [Resource policy](../../backend/src/app/modules/auth/policies.py) denies business access for Admin and denies when a policy is absent. Department and assignment checks need business data and per-resource policies. |
 | Activity log | [Audit API](../../backend/src/app/modules/audit/router.py) lists append-only events for Admin. [Audit metadata schema](../../backend/src/app/modules/audit/schemas.py) limits exposed metadata. The source's detailed change reports, business access events, and Excel/PDF export require additional work. |
-| Recruitment and candidate flows | [API composition](../../backend/src/app/api/v1/router.py) registers real job management/public jobs, validated encrypted CV intake, OTP application creation and HR application reads. [Application modules](../../backend/src/app/modules/applications/) implement saved criteria capture, typed scoring, durable worker claims and result snapshots. Cross-job recommendations remain deferred in [Recommendation service](../../backend/src/app/modules/recommendations/service.py). |
-| Real UI and demonstrations | [Routes](../../frontend/src/routes/routes.tsx) connect real jobs, candidate intake/OTP, and `/app/hr/applications` list/detail to APIs. Real review is read-only with disabled decision controls. The interviewer's separate review, HR dashboard, interviews, probation and reports retain [mock data](../../frontend/src/shared/services/mockStore.ts). Admin settings/work reassignment have no registered routes. Demo states and mutations carry no authority for real records. |
-| External services and storage | SMTP/outbox serve account mail and candidate OTP. Private encrypted CV envelopes, CAPTCHA and antivirus adapters support intake; a structured OpenAI-compatible adapter supports parsing/scoring. Google Workspace scheduling/provisioning, candidate result mail, HR reminders and decision delivery remain deferred. [Architecture overview](../architecture/overview.md#ai-and-storage-boundaries) |
-
-## Current Screening Decision
-
-The [CV screening spec](../superpowers/specs/2026-11-25-cv-screening-design.md)
-defines the current implementation decision. Every terminal screening enters
-`PENDING_HR_REVIEW` with one saved result and history transition, including
-`INVITE_RECOMMENDED` and failures. HR owns approval/rejection and scheduling;
-neither is executed by the screening worker. Real HR list/detail reads are
-employee-HR-only and exclude parsed profiles, raw text, storage/claim fields and
-credentials. The UI preserves the interviewer's explicit demo mode separately.
-
-`criteria.threshold` is nullable `NUMERIC(5,2)` in 0–100. Blank/omitted input is
-null, zero is valid, and editing creates a new immutable criteria version.
-Historical rows retain null; a missing mandatory threshold produces a valid
-`SCORED` total with `REVIEW_REQUIRED` and `mandatory_threshold_missing`.
-Old terminal applications without saved results remain unchanged and show
-unavailable AI detail. Old queued applications become eligible through schema
-defaults; incompatible cached parsed JSON is revalidated and reparsed.
-
-The source differences below remain traceable history. A paragraph marked as a
-current resolution closes that part of the question for screening; unresolved
-downstream choices remain future work. Runtime settings and exact failure/retry
-budgets are authoritative in [screening operations](../guides/local-development.md#cv-screening-worker).
+| Recruitment and candidate flows | [Recruitment router](../../backend/src/app/modules/recruitment/router.py), [public jobs router](../../backend/src/app/modules/recruitment/public_router.py), [candidates router](../../backend/src/app/modules/candidates/router.py), [applications router](../../backend/src/app/modules/applications/router.py), [review router](../../backend/src/app/modules/applications/review_router.py), [interviews router](../../backend/src/app/modules/interviews/router.py), [responses router](../../backend/src/app/modules/responses/router.py), and [worker](../../backend/src/app/worker.py) implement job postings/criteria (`min_score`), encrypted CV uploads with ClamAV/Turnstile, OTP application creation, OpenAI-compatible CV text extraction and screening (`screening_service.py` + `application_scores` + `ai_result`), HR review/rejection/manual interview invitations (`SqliteFakeGoogleWorkspace`), candidate `/r/{token}` responses, and read-only HR interview listing. [Recommendation service](../../backend/src/app/modules/recommendations/service.py) still holds integration Protocols without a live pipeline; interview rescheduling/cancelling/evaluation and probation remain unimplemented. |
+| Frontend demonstrations | [Routes](../../frontend/src/routes/routes.tsx) wire real APIs for `/app/hr`, `/app/hr/jobs`, `/app/hr/applications` (with AI recommendations, evidence quotes, CV download, reject, and invite), `/app/hr/interviews`, `/`, `/jobs/:id`, and `/r/:token`. Remaining screens backed by the [mock store](../../frontend/src/shared/services/mockStore.ts) (`/app/hr/reports`, `/app/interviewer*`, `/app/manager*`, `/app/trainee*`, and unrouted admin settings/handover views) carry `MOCK` indicators and have no authority for backend contracts. |
+| External services and storage | Account auth mail sends synchronously over SMTP; business workflow emails queue in `email_outbox` and deliver via the worker. Encrypted local CV storage, ClamAV scanning, Turnstile verification, and an OpenAI-compatible LLM screening adapter are implemented; Google Calendar/Meet uses `SqliteFakeGoogleWorkspace`. [Architecture overview](../architecture/overview.md#ai-and-storage-boundaries) |
 
 ## Open Decisions
+
+Several items below were resolved for the implemented phase in
+[application scoring and HR review](../superpowers/specs/2026-11-25-application-scoring-review-design.md),
+[candidate responses](../superpowers/specs/2026-11-25-candidate-responses-design.md), and
+[HR interview schedule](../superpowers/specs/2026-11-29-hr-interview-schedule-design.md);
+remaining cross-group and live-integration choices stay open below.
 
 ### Criteria versioning
 
 Current resolution: application creation captures `criteria_set_id`; later scoring
-loads that immutable version, including aggregate and per-criterion thresholds.
-Job edits or closure do not redirect or cancel queued scoring. Saved results
-snapshot the criteria. Interviewer-assignment behavior during future booking is
-still unresolved; the source conflict that motivated this decision follows.
+loads that immutable version, including `auto_invite_threshold` and mandatory
+`min_score` floors (`0–100`). Job edits or closure do not redirect or cancel
+queued scoring. Saved results snapshot the criteria (`application_scores` and
+`ai_result`). Interviewer-assignment behavior during future booking is still
+unresolved; the source conflict that motivated this decision follows.
 
 UC2.08 step 1 says to load the current criteria. BR05, report §3.1.2, and S2
 tie the intended result to the version applicable when the application was
@@ -65,7 +49,7 @@ normalization and whitespace collapsing, with case/punctuation retained. Positiv
 scores require evidence; null evidence is valid only at zero. Validate exactly one
 finite 0–100 score with at most two decimals per criterion and no unexpected data.
 Backend Decimal aggregation rounds the total once with `ROUND_HALF_UP`; mandatory
-pass uses the saved criterion threshold. Invalid output/evidence/criteria gives
+pass uses the saved `criterion.min_score` floor. Invalid output/evidence/criteria gives
 `NEEDS_REVIEW` with a null total, rather than a total from remaining valid rows.
 
 Current parsing accepts PDF/DOCX text layers only, with no OCR. Upload inspection
@@ -96,11 +80,6 @@ candidate fallback when the budget is spent. UC2.08 and report S2 also need
 a shared definition of total attempts versus retries.
 
 ### Invitation delivery
-
-Current boundary: screening never books or sends an invitation. Every terminal
-score/failure enters HR review, without candidate result mail, HR reminders or
-review-deadline automation. The following partial-delivery and five-working-day
-questions remain open for the deferred HR decision/scheduling feature.
 
 UC1.07 branch 5d leaves an incomplete operation in *Chờ HR duyệt*. UC1.09 and
 UC2.09 retain an existing booking and flag failed email after retries.

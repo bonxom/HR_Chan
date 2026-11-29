@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -14,6 +14,7 @@ from screening_support import (
 from sqlalchemy import text
 
 from app.modules.applications.models import Application
+from app.modules.applications.screening_service import QUALIFIED_NOTE
 from app.modules.candidates.models import CvSubmission
 
 pytestmark = pytest.mark.database
@@ -34,7 +35,22 @@ async def test_full_submission_to_screening_is_atomic_and_human_reviewed(flow, s
         assert application.ai_total_score == Decimal("85.50")
         assert application.ai_result["recommendation"] == "INVITE_RECOMMENDED"
         assert application.ai_result["criteria_version_no"] == 2
+        assert application.hr_note == QUALIFIED_NOTE
+        assert application.review_due_at is not None
         assert application.ai_claim_token is None and application.version == 2
+        scores = (
+            await session.execute(
+                text(
+                    "SELECT score, weight_snapshot, meets_mandatory, ai_comment"
+                    " FROM application_scores WHERE application_id=:i ORDER BY criterion_id"
+                ),
+                {"i": app_id},
+            )
+        ).all()
+        assert scores == [
+            (Decimal("85.50"), Decimal("60.00"), True, "Supporting experience in the CV"),
+            (Decimal("85.50"), Decimal("40.00"), None, "Supporting experience in the CV"),
+        ]
         cv = await session.get(CvSubmission, application.submission_id)
         assert cv.parse_status == "PARSED"
         assert cv.parsed_data["profile"]["skills"] == ["Python", "SQL"]
@@ -91,18 +107,43 @@ async def test_failed_screening_enters_hr_queue_with_safe_reason(
         row = await session.get(Application, app_id)
         assert row.status == "PENDING_HR_REVIEW" and row.ai_status == status
         assert row.ai_failure_reason == reason and row.ai_total_score is None
+        assert row.hr_note is None and row.review_due_at is not None
         assert row.ai_result["recommendation"] == "REVIEW_REQUIRED"
+        score_count = await session.scalar(
+            text("SELECT count(*) FROM application_scores WHERE application_id=:i"),
+            {"i": app_id},
+        )
+        assert score_count == 0
 
 
-async def test_null_mandatory_threshold_keeps_valid_score_for_review(flow, session_factory):
+async def test_mandatory_floor_not_met_clears_qualified_note_and_computes_holiday_due(
+    flow, session_factory, frozen_clock
+):
     from app.modules.applications.worker import screen_due_batch
 
-    app_id = await queued_application(flow, session_factory, mandatory_threshold=None)
-    await screen_due_batch(session_factory, flow.storage, ScriptedLLM(), flow.settings)
-    async with session_factory() as session:
-        row = await session.get(Application, app_id)
-        assert row.ai_status == "SCORED" and row.ai_total_score == Decimal("85.50")
-        assert row.ai_result["recommendation"] == "REVIEW_REQUIRED"
+    frozen_clock.now = datetime(2026, 12, 4, 8, tzinfo=UTC)
+    app_id = await queued_application(flow, session_factory, mandatory_min_score=Decimal("90"))
+    async with session_factory.begin() as session:
+        await session.execute(
+            text("INSERT INTO holidays (holiday_date,name) VALUES (:d,'Test')"),
+            {"d": date(2026, 12, 7)},
+        )
+    try:
+        processed = await screen_due_batch(
+            session_factory, flow.storage, ScriptedLLM(), flow.settings
+        )
+        assert processed == 1
+        async with session_factory() as session:
+            row = await session.get(Application, app_id)
+            assert row.ai_status == "SCORED" and row.ai_total_score == Decimal("85.50")
+            assert row.ai_result["recommendation"] == "CONSIDER"
+            assert row.hr_note is None
+            assert row.review_due_at == datetime(2026, 12, 14, 10, 30, tzinfo=UTC)
+    finally:
+        async with session_factory.begin() as session:
+            await session.execute(
+                text("DELETE FROM holidays WHERE holiday_date=:d"), {"d": date(2026, 12, 7)}
+            )
 
 
 async def test_transient_failures_retry_at_30_120_seconds_and_reuse_profile(

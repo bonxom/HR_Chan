@@ -60,10 +60,36 @@ TOKEN = "invitation-token-SECRET-value-7f3a"
 TIMEOUT = 10.0
 
 EXPECTED_REQUIRED_VARS = {
+    "INTERVIEW_RESPONSE_HR": {
+        "application_id",
+        "job_title",
+        "response",
+        "response_time",
+        "note",
+        "handle_due_at",
+    },
+    "RESPONSE_EXPIRED_CANDIDATE": {
+        "full_name",
+        "job_title",
+        "response_subject",
+        "response_deadline",
+    },
+    "RESPONSE_EXPIRED_HR": {"application_id", "job_title", "response_subject", "response_deadline"},
+    "CALENDAR_SYNC_REQUIRED_HR": {"application_id", "interview_id", "action"},
     "OTP_APPLY": {"full_name", "otp_code", "ttl_minutes", "job_title"},
     "ACCOUNT_INVITATION": {"full_name", "set_password_url", "ttl_hours"},
     "PASSWORD_RECOVERY": {"full_name", "set_password_url", "ttl_minutes"},
     "EMAIL_DELIVERY_FAILED": {"application_id", "failed_template", "error_code"},
+    "INTERVIEW_INVITE": {
+        "full_name",
+        "job_title",
+        "interview_time",
+        "meet_link",
+        "confirm_url",
+        "response_deadline",
+    },
+    "REJECT_THANK_YOU": {"full_name", "job_title", "consent_url", "response_deadline"},
+    "REVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
 }
 
 

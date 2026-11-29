@@ -1,21 +1,10 @@
-"""Public OTP/submission POSTs and protected HR application review GETs."""
+"""Public OTP and application endpoints (no account; the capability is in the body)."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.core.adapters import get_cv_storage, get_email_service
-from app.core.security import HrPrincipal, SettingsDep, client_ip
+from app.core.security import SettingsDep, client_ip
 from app.db.session import SessionDep
-from app.modules.applications import review_service
-from app.modules.applications.review_schemas import (
-    INT64_MAX,
-    PAGE_MAX,
-    PAGE_SIZE_MAX,
-    ApplicationDetailOut,
-    ApplicationPageOut,
-    StatusGroup,
-)
 from app.modules.applications.schemas import (
     ApplicationCreatedOut,
     ApplicationSubmitIn,
@@ -25,29 +14,6 @@ from app.modules.applications.schemas import (
 from app.modules.applications.service import THANK_YOU, ApplicationService
 
 router = APIRouter(prefix="/applications", tags=["applications"])
-
-
-@router.get("", response_model=ApplicationPageOut)
-async def list_applications(
-    principal: HrPrincipal,
-    session: SessionDep,
-    q: Annotated[str | None, Query(max_length=200)] = None,
-    status_group: StatusGroup = StatusGroup.ALL,
-    page: Annotated[int, Query(ge=1, le=PAGE_MAX)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = 20,
-) -> ApplicationPageOut:
-    return await review_service.list_applications(
-        session, q=q, status_group=status_group, page=page, page_size=page_size
-    )
-
-
-@router.get("/{application_id}", response_model=ApplicationDetailOut)
-async def get_application_detail(
-    application_id: Annotated[int, Path(ge=1, le=INT64_MAX)],
-    principal: HrPrincipal,
-    session: SessionDep,
-) -> ApplicationDetailOut:
-    return await review_service.get_application_detail(session, application_id)
 
 
 @router.post("/otp", response_model=OtpIssuedOut)

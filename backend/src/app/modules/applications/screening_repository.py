@@ -110,7 +110,7 @@ async def load_inputs(session: AsyncSession, claim: ScreeningClaim):
                     description=item.description,
                     weight=item.weight,
                     is_mandatory=item.is_mandatory,
-                    threshold=item.threshold,
+                    min_score=item.min_score,
                 )
                 for item in criteria
             ],

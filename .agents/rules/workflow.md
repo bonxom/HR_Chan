@@ -29,6 +29,6 @@ Tuyệt đối không nhảy cóc, không viết code triển khai trước khi 
    - Chỉ viết vừa đủ mã nguồn để bài test chuyển sang **PASS (Green)**.
    - Không tự ý thêm tính năng hoặc logic ngoài phạm vi kế hoạch đã duyệt.
 6. **Test - Refactor & Verify (Kiểm chứng & Tối ưu)**:
-   - Chạy kiểm tra tĩnh và kiểm thử đầy đủ: `uv run ruff check .`, `uv run pytest`, `npm run typecheck`, `npm run build`.
+   - Chạy kiểm tra tĩnh và kiểm thử đầy đủ: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`, `pnpm run typecheck`, `pnpm test`, `pnpm run build`.
    - Refactor mã nguồn sạch sẽ, không làm hỏng test (no regression).
    - Áp dụng skill `verification-before-completion` trước khi bàn giao cho người dùng.

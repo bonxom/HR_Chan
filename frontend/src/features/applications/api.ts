@@ -1,118 +1,211 @@
-import { ApiError, apiRequest } from '@/shared/services/client';
+import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
 import type {
-  AiResult,
-  AiResultJson,
+  ApplicationCounts,
+  ApplicationCountsJson,
   ApplicationDetail,
   ApplicationDetailJson,
-  ApplicationFilters,
+  ApplicationListFilters,
   ApplicationPage,
   ApplicationPageJson,
   ApplicationSummary,
   ApplicationSummaryJson,
-} from './types';
+  CriterionScore,
+  CriterionScoreJson,
+  CvDownload,
+  InterviewSlot,
+  InterviewSlotJson,
+  InviteInput,
+  RejectInput,
+  SlotQuery,
+} from "./types";
 
-const decimal = (value: string | null): number | null => (value === null ? null : Number(value));
+const GENERIC_ERROR = "Không thể hoàn tất thao tác. Vui lòng thử lại.";
+
+export function describeApplicationError(error: unknown): string {
+  if (error instanceof ApiError) {
+    // 422 do FastAPI kiểm tra request không có error.message (code mặc định request_failed).
+    if (error.status === 422 && error.code === "request_failed") {
+      return "Dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại.";
+    }
+    // 409 (trạng thái/version/khung giờ), 422 nghiệp vụ và 503 có thông điệp tiếng Việt của backend.
+    if (error.status === 409 || error.status === 422 || error.status === 503) return error.message;
+    if (error.status === 404) return "Không tìm thấy hồ sơ ứng tuyển.";
+    if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+    if (error.status === 429) return "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.";
+  }
+  return GENERIC_ERROR;
+}
+
+function queryString(values: Record<string, string | number | null | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  }
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : "";
+}
+
+/** Decimal từ JSON (số hoặc chuỗi); giữ null là null để không hiển thị nhầm thành 0. */
+function toNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  return Number(value);
+}
+
 function mapSummary(data: ApplicationSummaryJson): ApplicationSummary {
   return {
     id: data.id,
-    candidateId: data.candidate_id,
-    candidateName: data.candidate_name,
-    candidateEmail: data.candidate_email,
-    candidatePhone: data.candidate_phone,
     jobId: data.job_id,
     jobTitle: data.job_title,
-    departmentName: data.department_name,
-    status: data.status,
+    fullName: data.full_name,
+    email: data.email,
     submittedAt: data.submitted_at,
-    version: data.version,
+    status: data.status,
     aiStatus: data.ai_status,
-    aiTotalScore: decimal(data.ai_total_score),
-    jobThreshold: decimal(data.job_threshold),
-    recommendation: data.recommendation,
-    aiFailureReason: data.ai_failure_reason,
-  };
-}
-function mapResult(data: AiResultJson): AiResult {
-  return {
-    schemaVersion: data.schema_version,
-    promptVersion: data.prompt_version,
-    model: data.model,
-    scoredAt: data.scored_at,
-    criteriaSetId: data.criteria_set_id,
-    criteriaVersionNo: data.criteria_version_no,
-    jobThreshold: decimal(data.job_threshold),
-    recommendation: data.recommendation,
-    reasonCodes: data.reason_codes,
-    criteria: data.criteria.map((row) => ({
-      criterionId: row.criterion_id,
-      name: row.name,
-      description: row.description,
-      weight: Number(row.weight),
-      isMandatory: row.is_mandatory,
-      threshold: decimal(row.threshold),
-      score: Number(row.score),
-      contribution: Number(row.contribution),
-      explanation: row.explanation,
-      evidenceQuote: row.evidence_quote,
-      meetsMandatory: row.meets_mandatory,
-    })),
-  };
-}
-export async function listApplications(
-  accessToken: string,
-  filters: ApplicationFilters = {},
-  signal?: AbortSignal,
-): Promise<ApplicationPage> {
-  const params = new URLSearchParams();
-  const q = filters.q?.trim();
-  if (q) params.set('q', q);
-  if (filters.statusGroup) params.set('status_group', filters.statusGroup);
-  if (filters.page !== undefined) params.set('page', String(filters.page));
-  if (filters.pageSize !== undefined) params.set('page_size', String(filters.pageSize));
-  const query = params.toString();
-  const data = await apiRequest<ApplicationPageJson>(
-    `/api/v1/applications${query ? `?${query}` : ''}`,
-    { accessToken, signal },
-  );
-  return {
-    items: data.items.map(mapSummary),
-    total: data.total,
-    page: data.page,
-    pageSize: data.page_size,
-    counts: {
-      all: data.counts.all,
-      pendingHrReview: data.counts.pending_hr_review,
-      interviews: data.counts.interviews,
-      probation: data.counts.probation,
-    },
-  };
-}
-export async function getApplication(
-  accessToken: string,
-  applicationId: number,
-  signal?: AbortSignal,
-): Promise<ApplicationDetail> {
-  const data = await apiRequest<ApplicationDetailJson>(`/api/v1/applications/${applicationId}`, {
-    accessToken,
-    signal,
-  });
-  return {
-    ...mapSummary(data),
-    criteriaSetId: data.criteria_set_id,
-    criteriaVersionNo: data.criteria_version_no,
+    aiTotalScore: toNumber(data.ai_total_score),
+    ...(data.job_threshold !== undefined ? { jobThreshold: toNumber(data.job_threshold) } : {}),
+    ...(data.recommendation !== undefined ? { recommendation: data.recommendation } : {}),
     reviewDueAt: data.review_due_at,
-    aiResult: data.ai_result === null ? null : mapResult(data.ai_result),
+    emailIssue: data.email_issue,
+    version: data.version,
   };
-}
-export function describeApplicationError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
-    if (error.status === 403) return 'Bạn không có quyền xem hồ sơ.';
-    if (error.status === 404) return 'Không tìm thấy hồ sơ.';
-  }
-  return 'Không thể tải hồ sơ. Vui lòng thử lại.';
 }
 
-export function isApplicationAccessError(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+function mapScore(data: CriterionScoreJson): CriterionScore {
+  const score: CriterionScore = {
+    criterionId: data.criterion_id,
+    name: data.name,
+    isMandatory: data.is_mandatory,
+    score: Number(data.score),
+    weight: Number(data.weight_snapshot),
+    aiComment: data.ai_comment,
+    ...(data.evidence_quote !== undefined ? { evidenceQuote: data.evidence_quote } : {}),
+  };
+  // Backend chỉ gửi điểm sàn/kết quả cho tiêu chí bắt buộc; tiêu chí tùy chọn không có đạt/trượt.
+  if (data.is_mandatory) {
+    score.minScore = toNumber(data.min_score);
+    score.meetsMandatory = data.meets_mandatory ?? null;
+  }
+  return score;
+}
+
+function mapDetail(data: ApplicationDetailJson): ApplicationDetail {
+  return {
+    ...mapSummary(data),
+    candidate: {
+      id: data.candidate.id,
+      fullName: data.candidate.full_name,
+      email: data.candidate.email,
+      phone: data.candidate.phone,
+    },
+    ...(data.criteria_version_no !== undefined ? { criteriaVersionNo: data.criteria_version_no } : {}),
+    aiFailureReason: data.ai_failure_reason,
+    ...(data.ai_model !== undefined ? { aiModel: data.ai_model } : {}),
+    ...(data.ai_scored_at !== undefined ? { aiScoredAt: data.ai_scored_at } : {}),
+    ...(data.ai_reason_codes !== undefined ? { aiReasonCodes: data.ai_reason_codes } : {}),
+    hrNote: data.hr_note,
+    scores: data.scores.map(mapScore),
+    statusHistory: data.status_history.map((event) => ({
+      at: event.at,
+      actorId: event.actor_id,
+      before: event.before ?? null,
+      after: event.after ?? null,
+    })),
+    interview: data.interview
+      ? {
+          id: data.interview.id,
+          status: data.interview.status,
+          needsManualCalendarFix: data.interview.needs_manual_calendar_fix,
+        }
+      : null,
+  };
+}
+
+export async function listApplications(
+  accessToken: string,
+  filters: ApplicationListFilters,
+): Promise<ApplicationPage> {
+  const query = queryString({
+    page: filters.page,
+    page_size: filters.pageSize,
+    q: filters.q?.trim(),
+    status: filters.status,
+    sort: filters.sort,
+    order: filters.order,
+  });
+  const data = await apiRequest<ApplicationPageJson>(`/api/v1/applications${query}`, { accessToken });
+  return { items: data.items.map(mapSummary), total: data.total, page: data.page, pageSize: data.page_size };
+}
+
+/** Counts per status, total and overdue in one request. */
+export async function getApplicationCounts(accessToken: string): Promise<ApplicationCounts> {
+  const data = await apiRequest<ApplicationCountsJson>("/api/v1/applications/counts", { accessToken });
+  return { total: data.total, overdue: data.overdue, byStatus: data.by_status };
+}
+
+export async function getApplication(accessToken: string, applicationId: number): Promise<ApplicationDetail> {
+  return mapDetail(await apiRequest<ApplicationDetailJson>(`/api/v1/applications/${applicationId}`, { accessToken }));
+}
+
+export async function rejectApplication(
+  accessToken: string,
+  applicationId: number,
+  input: RejectInput,
+): Promise<void> {
+  const reasonText = input.reasonText?.trim();
+  await apiRequest<unknown>(`/api/v1/applications/${applicationId}/reject`, {
+    method: "POST",
+    accessToken,
+    body: {
+      reason_code: input.reasonCode,
+      ...(reasonText ? { reason_text: reasonText } : {}),
+      version: input.version,
+    },
+  });
+}
+
+export async function getInterviewSlots(
+  accessToken: string,
+  applicationId: number,
+  slotQuery: SlotQuery,
+): Promise<InterviewSlot[]> {
+  const query = queryString({
+    date_from: slotQuery.dateFrom,
+    date_to: slotQuery.dateTo,
+    interviewer_id: slotQuery.interviewerId,
+  });
+  const data = await apiRequest<InterviewSlotJson[]>(
+    `/api/v1/applications/${applicationId}/interview-slots${query}`,
+    { accessToken },
+  );
+  return data.map((slot) => ({ startAt: slot.start_at, endAt: slot.end_at }));
+}
+
+export async function inviteApplication(
+  accessToken: string,
+  applicationId: number,
+  input: InviteInput,
+): Promise<void> {
+  // start_at gửi nguyên chuỗi có múi giờ mà backend đã gợi ý.
+  await apiRequest<unknown>(`/api/v1/applications/${applicationId}/invite`, {
+    method: "POST",
+    accessToken,
+    body: {
+      start_at: input.startAt,
+      version: input.version,
+      ...(input.interviewerId ? { interviewer_id: input.interviewerId } : {}),
+    },
+  });
+}
+
+const CV_EXTENSIONS: Record<string, string> = {
+  "application/pdf": ".pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+};
+
+export async function downloadApplicationCv(accessToken: string, applicationId: number): Promise<CvDownload> {
+  const { blob, filename } = await apiBlob(`/api/v1/applications/${applicationId}/cv`, { accessToken });
+  if (filename) return { blob, filename };
+  // Khác origin thì không đọc được tên gốc; đặt tên dự phòng theo loại tệp.
+  const mime = blob.type.split(";")[0].trim().toLowerCase();
+  return { blob, filename: `CV-hoso-${applicationId}${CV_EXTENSIONS[mime] ?? ""}` };
 }

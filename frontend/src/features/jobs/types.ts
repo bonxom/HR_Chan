@@ -38,8 +38,8 @@ export interface CriterionJson {
   name: string;
   description: string;
   is_mandatory: boolean;
+  min_score: string | number | null;
   weight: string | number;
-  threshold?: string | number | null;
 }
 
 export interface CriteriaSetJson {
@@ -103,9 +103,8 @@ export interface Criterion {
   name: string;
   description: string;
   isMandatory: boolean;
+  minScore?: number;
   weight: number;
-  /** Omitted or null means undetermined; zero is a configured threshold. */
-  threshold?: number | null;
 }
 
 export interface CriteriaSet {

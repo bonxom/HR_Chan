@@ -91,6 +91,17 @@ apart); the OTP email is sent immediately by the API. Without a running worker, 
 queued. The API and worker commands are long-running processes; start each in its
 own terminal with the same database, storage directory and encryption keys.
 
+The application worker also scores submitted CVs with the development AI adapter.
+Run it with the same CV storage directory and encryption key as the API. A submitted
+application starts in `SCORING`. The worker reads the criteria version saved at
+submission, stores the scores and weights, and sets the HR review deadline. The HR
+note “Đạt ngưỡng – cần mời thủ công” identifies an application that meets both the
+weighted threshold and every mandatory floor.
+
+Migration 0006 assigns a floor of 50 to existing mandatory criteria, including
+historical versions. HR supplies the floor explicitly when saving a new mandatory
+criterion. Scores equal to the floor pass.
+
 | Setting | Purpose |
 | --- | --- |
 | `EMAIL_PROVIDER=smtp`, `SMTP_*` | Real delivery. `fake` is simulation only: OTP requests then return 503 and nothing is sent |
@@ -114,6 +125,72 @@ may be blocked by account policy). Personal Gmail is limited to about 500 emails
 (see Google's [sending limits](https://support.google.com/mail/answer/22839) and
 [App Passwords](https://support.google.com/accounts/answer/185833)); send only to
 recipients you control.
+
+### HR application review
+
+After migration 0007, seed email templates again to insert the interview invitation,
+thank-you and overdue-review templates. Set PUBLIC_BASE_URL to the candidate-facing
+origin. Interview email contains a single-use URL opening the public response page.
+
+The existing seed-dev-accounts command also ensures a Demo Recruitment department
+and a sample 2027-01-01 holiday. Its HR and interviewer are separate accounts,
+alongside the manager persona. Repeated execution preserves existing accounts.
+
+The protected API supports list, detail, CV download, suggested interview slots,
+invitation and rejection under /api/applications. The versioned review routes are
+also available under /api/v1/applications. Authenticate as an employee with HR.
+Use the version from the application response for invitation and rejection.
+
+The development Google adapter starts with an empty calendar and supports
+configurable busy periods and failures in tests. INTERVIEW_DURATION_MINUTES
+defaults to 60. HR supplies a timezone-aware start time. The server validates the
+whole meeting against configured working hours, holidays, response deadlines and
+existing appointments. Suggested starts advance in 30-minute steps. Business
+calendar calculations and email times use Asia/Ho_Chi_Minh.
+
+An invitation queues email and changes the application to INTERVIEW_INVITED.
+Rejection queues a thank-you email with a talent-pool consent link. The worker
+queues one overdue-review digest per active HR account per working day after
+opening time.
+
+### Candidate response links
+
+Migrate to 0008 and seed email templates before exercising response links. The
+public page at /r/{token} calls POST /api/v1/responses/resolve and /submit.
+Opening a link reads its state. Explicit submission consumes it atomically with
+the decision, audit and queued notifications.
+
+The page captures its token before the router starts and replaces the visible URL
+with /r. Refreshing that URL asks the candidate to reopen the email. Before the
+original deadline, reopening a used link shows only its recorded outcome and time.
+Submit retries require an explicit click. A 409 refreshes changed consent state
+before another confirmation. Valid consent keeps its original policy and expiry.
+
+API and worker share FAKE_GOOGLE_DB_PATH, defaulting to
+backend/.local/fake-google.sqlite3. Relative configured paths resolve against
+backend. This file belongs to the development calendar adapter. Application data
+uses PostgreSQL. Keep the file private and out of Git. Unknown event IDs from an
+older process-local fake remain flagged for HR review.
+
+The worker expires unused links and retries flagged calendar cancellations every
+60 seconds and at startup. Google cancellation occurs after the decision commits.
+The needs_manual_calendar_fix flag remains set until that exact event is confirmed
+cancelled. A failed event does not prevent later events from being attempted.
+Both sweeps finish a finite ID range before starting a new pass, so continuous
+new arrivals cannot indefinitely postpone retries of older eligible records.
+SMTP can redeliver after a lost acknowledgement.
+
+Talent-pool policies have a dedicated TALENT_POOL_POLICY_VERSION, initially
+talent-pool-v1. Their immutable text registry is separate from CV-processing
+consent. A new grant stores the accepted text, version, duration and dates in
+hidden audit evidence. Retention uses calendar months in Asia/Ho_Chi_Minh.
+
+The supplied Nginx configuration suppresses access/error logging for response-link
+entry paths and sends no-store/no-referrer headers. Apply equivalent redaction at
+any upstream proxy or monitoring service. Browser history replacement cannot erase
+an initial request already recorded elsewhere. Candidate data and raw request
+bodies must stay out of monitoring breadcrumbs. Consent withdrawal and live Google
+orphan recovery belong to later phases.
 
 ### First Admin and cleanup
 
@@ -166,12 +243,14 @@ uv run alembic revision --autogenerate -m "describe schema change"
 
 Inspect the generated operations before applying them. Do not rewrite shared
 history. `0001` only enables `vector`; `0002` adds the account, session, refresh,
-password-link, limiter, and audit tables. The additive `application_screening`
-revision follows `0005`, adding nullable `criteria.threshold NUMERIC(5,2)` in
-0–100 plus application result/attempt/lease fields. Existing criterion thresholds
-stay null; old terminal applications retain their state and nullable AI result,
-while old `SCORING` / `PENDING` rows become eligible through defaults. Threshold
-edits create new immutable criteria versions, never backfill historical values.
+password-link, limiter, and audit tables; `0003`–`0008` add recruitment/criteria
+(`min_score`), applications/outbox, `application_scores`, interviews/response
+links, and talent-pool consent. The additive `application_screening` revision
+follows `0008`, adding `applications` screening result/attempt/lease fields (`ai_result`,
+`ai_attempt_count`, `ai_next_attempt_at`, `ai_claim_token`, `ai_claim_expires_at`).
+Old terminal applications retain their state and nullable AI result, while old
+`SCORING` / `PENDING` rows become eligible through defaults. Criteria edits
+create new immutable criteria versions, never backfill historical values.
 Review the current migration graph and SQL before applying this revision to a
 verified database; keep the API and worker on the same schema/version.
 Older databases may still contain a
@@ -404,7 +483,7 @@ closes the shared HTTP client and then disposes the database engine.
 | Terminal outcome | Stored AI status and result |
 | --- | --- |
 | Complete valid score | `SCORED`, Decimal total and saved recommendation/criterion evidence |
-| Valid score with a null mandatory threshold | `SCORED`, valid total, `REVIEW_REQUIRED`, `mandatory_threshold_missing` |
+| Valid score with a missing mandatory `min_score` (defensive guard) | `SCORED`, valid total, `REVIEW_REQUIRED`, `mandatory_threshold_missing` |
 | Missing/invalid criteria or invalid AI schema/evidence | `NEEDS_REVIEW`, null total, `REVIEW_REQUIRED`; `criteria_unavailable`, `criteria_invalid`, `invalid_ai_output` or `unverified_evidence` |
 | Missing/tampered/unreadable/too-long CV or unavailable storage | `FAILED`, null total, `REVIEW_REQUIRED`; `cv_unavailable`, `cv_unreadable` or `cv_too_long` |
 | Missing AI configuration or permanent provider rejection | `FAILED`, null total, `REVIEW_REQUIRED`; `llm_not_configured` or `provider_rejected` |
@@ -412,26 +491,27 @@ closes the shared HTTP client and then disposes the database engine.
 
 `provider_unavailable` identifies transient provider faults; these retry while
 budget remains. Persisted reasons are allowlisted codes, never exception messages.
-Every terminal outcome atomically saves its result and moves the application to
-`PENDING_HR_REVIEW`, increments its version, clears the claim and records one
-status-history transition. Claims alone do not increment the visible version.
-No result sends an invitation, rejects a candidate, creates Calendar/Meet events,
-sends candidate result mail or starts HR reminder/deadline automation.
+Every terminal outcome atomically saves its result (plus `application_scores`,
+`hr_note` when `INVITE_RECOMMENDED`, and `review_due_at` via `working_deadline`)
+and moves the application to `PENDING_HR_REVIEW`, increments its version, clears
+the claim and records one status-history transition. Claims alone do not increment
+the visible version. Screening itself never sends an invitation, rejects a
+candidate, or creates Calendar/Meet events automatically.
 
-Configure per-criterion `Ngưỡng đạt` in the HR criteria editor (0–100, step 0.01).
-Blank means null, including for mandatory criteria; zero is valid. Thresholds use
-nullable `NUMERIC(5,2)` and are saved in new criteria versions. Screening uses the
-application's captured version even after job edits/closure. Historical nulls stay
-undetermined. The aggregate `auto_invite_threshold` is exposed in review as
-`job_threshold`; its name does not enable automatic invitation. Recommendation
-rules are described in [candidate screening](../business/candidate-application.md#uc208-score-a-cv).
+Configure mandatory criterion floors (`Điểm sàn`) in the HR criteria editor
+(0–100, required when `is_mandatory` is checked and omitted otherwise). Criteria
+are saved in immutable versions, and screening uses the application's captured
+version even after job edits/closure. The aggregate `auto_invite_threshold` is
+exposed in review as `job_threshold`; its name does not enable automatic
+invitation. Recommendation rules are described in
+[candidate screening](../business/candidate-application.md#uc208-score-a-cv).
 
-Employee-HR accounts read the real pipeline at `/app/hr/applications` through
-`GET /api/v1/applications` and `GET /api/v1/applications/{application_id}`. Admin
-and other roles receive 403. The pipeline shows processing, failures, valid zero
-scores and old unavailable results distinctly. Detail reads saved evidence and
-thresholds without a live provider. The disabled decision controls explain the
-deferred HR decision feature; the interviewer's separate review remains a demo.
+Employee-HR accounts use `/app/hr/applications` backed by `GET /api/v1/applications`,
+`GET /api/v1/applications/counts`, `GET /api/v1/applications/{application_id}`,
+CV download, rejection, interview slots, and invitation endpoints. Admin and
+other roles receive 403. Detail reads saved scores, recommendations, and verified
+evidence quotes without a live provider; the interviewer's separate review
+remains a demo.
 Old terminal rows without AI results are not retroactively scored. Old pending
 rows are eligible after migration, and incompatible profile caches are reparsed.
 

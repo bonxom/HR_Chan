@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -138,4 +139,20 @@ class Application(Base):
             "id",
             postgresql_where=text("status = 'SCORING' AND ai_status = 'PENDING'"),
         ),
+    )
+
+
+class ApplicationScore(Base):
+    __tablename__ = "application_scores"
+
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), primary_key=True)
+    criterion_id: Mapped[int] = mapped_column(ForeignKey("criteria.id"), primary_key=True)
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    weight_snapshot: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    ai_comment: Mapped[str | None] = mapped_column(Text)
+    meets_mandatory: Mapped[bool | None] = mapped_column(Boolean)
+
+    __table_args__ = (
+        CheckConstraint("score BETWEEN 0 AND 100", name="score_range"),
+        CheckConstraint("weight_snapshot > 0 AND weight_snapshot <= 100", name="weight_range"),
     )

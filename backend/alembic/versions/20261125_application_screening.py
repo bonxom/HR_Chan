@@ -1,4 +1,4 @@
-"""Add criterion thresholds and durable application screening state."""
+"""Add durable application screening state on top of scoring/consent schema."""
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -6,16 +6,12 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "application_screening"
-down_revision = "0005"
+down_revision = "0008"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("criteria", sa.Column("threshold", sa.Numeric(5, 2), nullable=True))
-    op.create_check_constraint(
-        "criteria_threshold_check", "criteria", "threshold IS NULL OR threshold BETWEEN 0 AND 100"
-    )
     op.add_column("applications", sa.Column("ai_result", postgresql.JSONB(), nullable=True))
     op.add_column(
         "applications",
@@ -67,5 +63,3 @@ def downgrade() -> None:
         "ai_result",
     ):
         op.drop_column("applications", name)
-    op.drop_constraint("criteria_threshold_check", "criteria", type_="check")
-    op.drop_column("criteria", "threshold")

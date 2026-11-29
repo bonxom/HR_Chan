@@ -8,7 +8,7 @@ import {
   type CriteriaDraftRow,
 } from "./CriteriaEditor";
 import type { Criterion } from "./types";
-import { companyToday, errorMessage, mapServerIssues, orderedErrorKeys, rowErrorKey, validateCriteria, validateJobFields, type JobFormValues } from "./validation";
+import { companyToday, rowErrorKey, validateCriteria, validateJobFields, type JobFormValues } from "./validation";
 
 function row(patch: Partial<Criterion>): CriteriaDraftRow {
   return { ...emptyCriteriaDraft().criteria[0], description: "Mô tả", ...patch };
@@ -59,6 +59,12 @@ describe("validateCriteria — trọng số", () => {
 });
 
 describe("ngưỡng tự động mời", () => {
+  it("tiêu chí bắt buộc cần điểm sàn từ 0 đến 100", () => {
+    for (const [minScore, expected] of [[undefined, "required"], [120, "le"], [0, undefined], [100, undefined]] as const) {
+      const item = row({ name: "SQL", isMandatory: true, minScore });
+      expect(validateCriteria(validSet([item]))[rowErrorKey(item.key, "minScore")]?.reason).toBe(expected);
+    }
+  });
   it("dùng mặc định thì không kiểm tra và không gửi giá trị thanh trượt, nhưng giá trị đã chỉnh vẫn được giữ", () => {
     const set = validSet([row({ name: "A", weight: 100 })], { useDefaultThreshold: true, threshold: 70 });
 
@@ -81,41 +87,6 @@ describe("ngưỡng tự động mời", () => {
     expect(at(100.5)).toEqual({ reason: "le", limit: 100 });
     expect(at(72.555)).toEqual({ reason: "decimals", limit: 2 });
     expect(criteriaInputFrom(validSet([row({ name: "A", weight: 100 })], { useDefaultThreshold: false, threshold: 72.5 })).autoInviteThreshold).toBe(72.5);
-  });
-});
-
-describe("criterion thresholds", () => {
-  it.each([null, undefined, 0, 100, 85.5])("allows nullable or configured mandatory threshold %s", (threshold) => {
-    expect(validateCriteria(validSet([row({ name: "Python", weight: 100, isMandatory: true, threshold })]))).toEqual({});
-  });
-
-  it.each([
-    [-1, { reason: "ge", limit: 0 }],
-    [100.01, { reason: "le", limit: 100 }],
-    [85.501, { reason: "decimals", limit: 2 }],
-    [Number.NaN, { reason: "number" }],
-    [Number.POSITIVE_INFINITY, { reason: "number" }],
-  ])("validates each row threshold %s", (threshold, issue) => {
-    const item = row({ name: "Python", weight: 100, threshold: threshold as number });
-    expect(validateCriteria(validSet([item]))[rowErrorKey(item.key, "threshold")]).toEqual(issue);
-  });
-
-  it.each([0, 85.5])("keeps a threshold-only edit %s when deciding whether to submit criteria", (threshold) => {
-    const draft = emptyCriteriaDraft();
-    draft.criteria[0].threshold = threshold;
-    expect(isCriteriaDraftPristine(draft)).toBe(false);
-    expect(criteriaInputFrom(draft).criteria[0].threshold).toBe(threshold);
-  });
-
-  it.each([{ criteriaPath: [] }, { criteriaPath: ["criteria"] }])("maps threshold API errors for criteria path $criteriaPath to the correct row", ({ criteriaPath }) => {
-    const item = row({ name: "Python", weight: 100 });
-    const result = mapServerIssues([
-      { loc: ["body", ...criteriaPath, "criteria", 0, "threshold"], type: "decimal_max_places", msg: "Invalid", ctx: { decimal_places: 2 } },
-    ], { jobFields: criteriaPath.length > 0, criteriaPath, rows: [item] });
-    const key = rowErrorKey(item.key, "threshold");
-    expect(result.errors[key]).toEqual({ reason: "decimals", limit: 2 });
-    expect(orderedErrorKeys(result.errors, [item])).toEqual([key]);
-    expect(errorMessage(key, result.errors[key], [item])).toBe("Ngưỡng đạt tiêu chí 1 chỉ được có tối đa 2 chữ số thập phân");
   });
 });
 

@@ -33,35 +33,6 @@ const fields: JobFieldsInput = {
 };
 
 describe("jobs api", () => {
-  it.each([null, 0, 100, 85.5])("roundtrips criterion threshold %s through create, save, detail and versions", async (threshold) => {
-    const detail = jobDetailJson();
-    detail.current_criteria!.criteria[0] = {
-      ...detail.current_criteria!.criteria[0], threshold: threshold === null ? null : threshold.toFixed(2),
-    };
-    const { calls } = stubFetch({
-      "POST /api/v1/jobs": () => jsonResponse(detail, 201),
-      "PUT /api/v1/jobs/1/criteria": () => jsonResponse(detail),
-      "GET /api/v1/jobs/1": () => jsonResponse(detail),
-      "GET /api/v1/jobs/1/criteria/versions": () => jsonResponse([detail.current_criteria]),
-    });
-    const criteria = {
-      autoInviteThreshold: 70, interviewerIds: ["iv-1"],
-      criteria: [{ name: "Python", description: "API", weight: 100, isMandatory: true, threshold }],
-    };
-    const created = await createJob("token", { ...fields, publish: true, criteria });
-    const saved = await saveCriteria("token", 1, criteria, 1);
-    const loaded = await getJob("token", 1);
-    const versions = await listCriteriaVersions("token", 1);
-    expect(calls[0].body).toMatchObject({ criteria: { criteria: [{ threshold }] } });
-    expect(calls[1].body).toMatchObject({ criteria: [{ threshold }], version: 1 });
-    for (const job of [created, saved, loaded]) {
-      expect(job.currentCriteria!.criteria[0].threshold).toBe(threshold);
-    }
-    expect(versions[0].criteria[0].threshold).toBe(threshold);
-    // Older responses can omit the field; they remain explicitly undetermined.
-    expect(loaded.currentCriteria!.criteria[1].threshold).toBeNull();
-  });
-
   it("lists jobs with only the filters that are set and maps the page", async () => {
     const { calls } = stubFetch({
       "GET /api/v1/jobs": () =>
@@ -99,6 +70,8 @@ describe("jobs api", () => {
     expect(job.workMode).toBe("Hybrid");
     expect(job.currentCriteria?.autoInviteThreshold).toBe(75);
     expect(job.currentCriteria?.criteria[0].weight).toBe(60);
+    expect(job.currentCriteria?.criteria[0].minScore).toBe(50);
+    expect(job.currentCriteria?.criteria[1].minScore).toBeUndefined();
     expect(job.interviewers[0]).toEqual({ id: "iv-1", fullName: "Người Phỏng Vấn" });
   });
 
@@ -111,7 +84,7 @@ describe("jobs api", () => {
       criteria: {
         autoInviteThreshold: null,
         interviewerIds: ["iv-1"],
-        criteria: [{ name: "Python", description: "Kinh nghiệm", isMandatory: true, weight: 100 }],
+        criteria: [{ name: "Python", description: "Kinh nghiệm", isMandatory: true, minScore: 50, weight: 100 }],
       },
     });
 
@@ -130,7 +103,7 @@ describe("jobs api", () => {
       criteria: {
         auto_invite_threshold: null,
         interviewer_ids: ["iv-1"],
-        criteria: [{ name: "Python", description: "Kinh nghiệm", is_mandatory: true, weight: 100, threshold: null }],
+        criteria: [{ name: "Python", description: "Kinh nghiệm", is_mandatory: true, min_score: 50, weight: 100 }],
       },
     });
   });

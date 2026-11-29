@@ -1,8 +1,9 @@
 # Database Conventions
 
-PostgreSQL with pgvector is the local default. Docker Compose currently runs
-only the database. See the [local development guide](../../guides/local-development.md)
-for commands and port configuration.
+PostgreSQL with pgvector is the local default. Docker Compose runs the database
+by default and provides Mailpit and ClamAV under optional profiles. See the
+[local development guide](../../guides/local-development.md) for commands and port
+configuration.
 
 ## Schema and Transactions
 
@@ -25,8 +26,8 @@ for commands and port configuration.
 5. Apply only reviewed migrations to the verified target, as a separate operation.
 
 Never assume a local database is disposable. Databases used with an older scaffold
-may still contain a `jobs` table. Do not drop it, reset volumes, or apply destructive
-migrations merely to match the current empty scaffold. A new database can be used
+may still contain an unrelated `jobs` table. Do not drop it, reset volumes, or apply
+destructive migrations merely to reconcile an older schema. A new database can be used
 for a clean start without deleting the old one.
 
 See [testing conventions](testing.md) for dedicated database test configuration.
