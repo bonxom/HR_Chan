@@ -233,10 +233,10 @@ async def test_rejection_atomic_and_secret_email(
     async with session_factory() as session:
         assert (
             await session.scalar(
-                text("SELECT length(token_hash) FROM response_links WHERE application_id=:id"),
+                text("SELECT count(*) FROM response_links WHERE application_id=:id"),
                 {"id": aid},
             )
-            == 64
+            == 0
         )
         assert "internal-only" not in await session.scalar(
             text("SELECT body FROM email_outbox WHERE application_id=:id"), {"id": aid}
@@ -245,7 +245,8 @@ async def test_rejection_atomic_and_secret_email(
         session_factory, email_outbox, settings, datetime.now(UTC) + timedelta(seconds=1)
     )
     mail = email_outbox.messages[-1].text_body
-    assert "/r/" in mail and "internal-only" not in mail
+    assert "/r/" not in mail and "internal-only" not in mail
+    assert "Cảm ơn" in mail
     again = await api.post(
         f"/api/v1/applications/{aid}/reject",
         headers=headers,

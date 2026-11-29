@@ -1,6 +1,5 @@
 import asyncio
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from sqlalchemy import select, text
@@ -219,8 +218,6 @@ class ApplicationReviewService:
         )
 
     async def reject(self, actor_id, application_id, payload, settings):
-        from app.core.response_links import ResponseLinkService
-
         try:
             application, candidate, _, job = await self._load(application_id, lock=True)
             if application.version != payload.version:
@@ -228,21 +225,6 @@ class ApplicationReviewService:
             if application.status != ApplicationStatus.PENDING_HR_REVIEW:
                 raise AppError("Hồ sơ không còn chờ xét duyệt", 409, "invalid_application_state")
             now = clock.utcnow()
-            deadline = await self.session.scalar(
-                text(
-                    "SELECT working_deadline(:at,value::integer) FROM system_settings"
-                    " WHERE key='response_deadline_days'"
-                ),
-                {"at": now},
-            )
-            if deadline is None:
-                raise AppError("Thiếu cấu hình hạn phản hồi", 503, "configuration_error")
-            link = await ResponseLinkService(self.session, settings.public_base_url).issue(
-                purpose="TALENT_POOL_CONSENT",
-                application_id=application_id,
-                expires_at=deadline,
-                now=now,
-            )
             await NotificationService(settings).enqueue(
                 self.session,
                 template_code="REJECT_THANK_YOU",
@@ -250,12 +232,7 @@ class ApplicationReviewService:
                 vars=dict(
                     full_name=candidate.full_name,
                     job_title=job.title,
-                    consent_url=link.url,
-                    response_deadline=deadline.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime(
-                        "%d/%m/%Y %H:%M"
-                    ),
                 ),
-                secret_vars={"consent_url"},
                 application_id=application_id,
             )
             await self.session.execute(

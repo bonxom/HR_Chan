@@ -11,6 +11,7 @@ from app.modules.recommendations.router import router as recommendations_router
 from app.modules.recruitment.public_router import router as public_jobs_router
 from app.modules.recruitment.router import router as recruitment_router
 from app.modules.responses.router import router as responses_router
+from app.modules.talent_pool.router import router as talent_pool_router
 
 # Các router con dùng chung tiền tố /api/v1 do app gắn; quyền tuyển dụng được
 # kiểm tra tại từng endpoint bằng HrPrincipal, không dựa vào menu frontend.
@@ -27,5 +28,6 @@ for router in (
     recruitment_router,
     public_jobs_router,
     responses_router,
+    talent_pool_router,
 ):
     api_router.include_router(router)

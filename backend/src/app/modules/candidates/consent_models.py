@@ -21,6 +21,7 @@ from app.db.base import Base
 class ConsentSource(StrEnum):
     NO_MATCH_SCREEN = "NO_MATCH_SCREEN"
     THANK_YOU_LINK = "THANK_YOU_LINK"
+    SUBMISSION_FORM = "SUBMISSION_FORM"
 
 
 class TalentPoolConsent(Base):

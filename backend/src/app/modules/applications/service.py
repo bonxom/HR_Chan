@@ -35,6 +35,7 @@ from app.modules.auth.rate_limits import LimitRule, check, consume
 from app.modules.auth.tokens import limiter_identifier
 from app.modules.candidates import capability
 from app.modules.candidates import repository as candidate_repository
+from app.modules.candidates.consent_service import grant_submission_consent
 from app.modules.candidates.envelope import PendingContact, unpack
 from app.modules.candidates.models import CvSubmission, ScanStatus
 from app.modules.notifications.models import EmailStatus
@@ -378,7 +379,17 @@ class ApplicationService:
         live.consumed_at = now
         try:
             application_id = await repository.add_application(self.session, application)
+            await grant_submission_consent(
+                self.session,
+                self.settings,
+                candidate_id=candidate.id,
+                application_id=application_id,
+                now=now,
+            )
             await self.session.commit()
+        except AppError:
+            await self.session.rollback()
+            raise
         except IntegrityError:
             # Hai lượt nộp song song: UNIQUE (candidate, job) giữ đúng một hồ sơ.
             await self.session.rollback()

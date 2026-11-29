@@ -1,0 +1,1 @@
+"""HR Talent Pool module."""

@@ -49,9 +49,10 @@
 | --- | --- | --- |
 | `UC1.01`–`UC1.04` Quản lý tin tuyển dụng (`DRAFT`, `OPEN`, `CLOSED`, xóa `DRAFT`, tự đóng/thanh lọc tin hết hạn) | Hoàn thành (Real API) | `/api/v1/jobs`, `/app/hr/jobs`, worker tự đóng tin quá hạn và dọn tin đã đóng sau 2 năm. Chưa có UI tạo/sửa `departments` (phải seed hoặc thêm DB). |
 | `UC1.05` Bộ tiêu chí chấm điểm theo phiên bản + điểm sàn (`min_score`) | Hoàn thành (Real API) | Bảng bất biến `criteria_sets` & `criteria`, trọng số tổng 100, bắt buộc `min_score` (0–100) với tiêu chí bắt buộc. |
-| `UC1.06`–`UC1.08` Pipeline hồ sơ, đếm trạng thái, chi tiết điểm & tải CV | Hoàn thành (Real API) | `/api/v1/applications` (`list`, `counts`, `detail`, `cv`), `/app/hr/applications`, `/app/hr`. Lưu ý CORS chưa expose `Content-Disposition` khi chạy khác origin. |
+| `UC1.06`–`UC1.08` Pipeline hồ sơ, đếm trạng thái, chi tiết điểm, xem trước & tải CV | Hoàn thành (Real API) | `/api/v1/applications` (`list`, `counts`, `detail`, `cv`, `cv/preview`), `/app/hr/applications`, `/app/hr`. Lưu ý CORS chưa expose `Content-Disposition` khi chạy khác origin. |
 | `UC1.09` Mời phỏng vấn thủ công & gợi ý khung giờ | Hoàn thành một phần / Giả lập | Luồng HR chọn slot, tạo lịch, ghi `response_links` & xếp hàng email hoạt động thật; phần kiểm tra lịch rảnh & tạo Google Meet dùng `SqliteFakeGoogleWorkspace`. |
-| `UC1.10` Từ chối hồ sơ & gửi email xin phép lưu kho tiềm năng | Hoàn thành (Real API) | `POST /api/v1/applications/{id}/reject`, lưu lý do, phát hành link `TALENT_POOL_CONSENT` và gửi mail qua `email_outbox`. |
+| `UC1.10` Từ chối hồ sơ & gửi thư cảm ơn | Hoàn thành (Real API) | `POST /api/v1/applications/{id}/reject`, lưu lý do nội bộ và gửi thư cảm ơn thuần túy (`REJECT_THANK_YOU`) qua `email_outbox` (không còn phát hành link hỏi lại). |
+| Kho ứng viên tiềm năng (HR) | Hoàn thành (Real API) | `/api/v1/talent-pool` (`list`, `cv`, `cv/preview`), trang `/app/hr/talent-pool` với thẻ thống kê, tìm kiếm, lọc hạn lưu trữ, xem trước/tải CV (chặn truy cập khi hết hạn lưu trữ). |
 | `UC1.11`–`UC1.15` Báo cáo, phễu tuyển dụng, thống kê AI/thử việc, xuất báo cáo | Mock UI | `/app/hr/reports` (`ReportsPage.tsx`) đang dùng `mockStore`, chưa có API backend. |
 
 ---
@@ -68,7 +69,7 @@
 | `UC2.08` Chấm điểm CV tự động trong worker | Hoàn thành (Real API) | Worker (`screening_service.py`) dùng `OpenAICompatibleScreeningLLM`, đối chiếu `evidence_quote`, durable claim/retry 3 lần, lưu `ai_result` + `application_scores` + `review_due_at` và nhắc HR quá hạn (`reminders.py`). Nếu chưa cấu hình `BASE_URL`/`API_KEY`/`MODEL`, chuyển HR duyệt tay với mã `llm_not_configured`. |
 | `UC2.09` Tự động mời phỏng vấn khi đạt ngưỡng | Chưa làm | Hiện hồ sơ đạt ngưỡng được gắn `hr_note = "Đạt ngưỡng – cần mời thủ công"` và chuyển vào `PENDING_HR_REVIEW` để HR mời thủ công. |
 | `UC2.10` Phản hồi lời mời phỏng vấn qua email | Hoàn thành (Real API) | Trang `/r/{token}` (`ResponsePage.tsx`) và `POST /api/v1/responses/resolve`, `/submit`; worker tự xử lý link hết hạn và thử lại hủy lịch trên fake Google Calendar. |
-| `UC2.13` Đồng ý lưu hồ sơ vào kho ứng viên tiềm năng | Hoàn thành (Real API) | Xử lý qua `/r/{token}` (`TALENT_POOL_CONSENT`, bảng `talent_pool_consents`). Chưa có chức năng rút lại đồng ý và tự động xóa/ẩn danh khi hết hạn lưu trữ. |
+| `UC2.13` Đồng ý lưu hồ sơ vào kho ứng viên tiềm năng | Hoàn thành (Real API) | Gộp vào 1 checkbox bắt buộc trên `ApplyModal` (lưu 12 tháng theo NĐ 13/2023/NĐ-CP), tự động ghi `talent_pool_consents` (`SUBMISSION_FORM`) khi xác thực OTP thành công; vẫn tương thích ngược `/r/{token}` cũ. Chưa có chức năng rút lại đồng ý và tự động xóa/ẩn danh khi hết hạn lưu trữ. |
 | `UC2.11`–`UC2.12` Phản hồi thư mời thử việc & tự động cấp tài khoản thử việc | Chưa làm | Migration `0007` mới tạo bảng `probation_offers` để làm FK cho `response_links`; chưa có API tạo offer, xử lý phản hồi offer hay cấp mailbox/tài khoản tự động. |
 
 ---

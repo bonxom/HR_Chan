@@ -26,7 +26,7 @@ interface RejectPanelProps {
   onPendingChange: (pending: boolean) => void;
 }
 
-// Lý do chỉ lưu nội bộ; thư gửi ứng viên chỉ là thư cảm ơn kèm link đồng ý lưu hồ sơ.
+// Lý do chỉ lưu nội bộ; thư gửi ứng viên là thư cảm ơn thuần túy.
 export function RejectPanel({
   applicationId,
   version,

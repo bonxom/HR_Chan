@@ -14,6 +14,7 @@ import { ApplicationPipeline } from '@/features/applications/ApplicationPipeline
 import { InterviewCalendar } from '@/features/interviews/InterviewCalendar';
 import { InterviewerDashboard } from '@/features/interviews/InterviewerDashboard';
 import { ReportsPage } from '@/features/reports/ReportsPage';
+import { TalentPoolPage } from '@/features/talent-pool/TalentPoolPage';
 
 // Manager & Trainee Features
 import { ManagerProbationDashboard } from '@/features/probation/ManagerProbationDashboard';
@@ -74,6 +75,7 @@ const browserRouter = createBrowserRouter([
       { path: 'hr', element: section(<HrDashboardOverview />, { roles: ['HR'] }) },
       { path: 'hr/jobs', element: section(<HrJobManagement />, { roles: ['HR'] }) },
       { path: 'hr/applications', element: section(<ApplicationPipeline />, { roles: ['HR'] }) },
+      { path: 'hr/talent-pool', element: section(<TalentPoolPage />, { roles: ['HR'] }) },
       { path: 'hr/interviews', element: section(<InterviewCalendar />, { roles: ['HR'] }) },
       { path: 'hr/reports', element: section(<ReportsPage />, { roles: ['HR'] }) },
 

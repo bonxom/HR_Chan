@@ -42,7 +42,7 @@ export function validateApply(values: ApplyValues): ApplyErrors {
   else if (!/^\d{10}$/.test(normalizePhone(values.phone))) errors.phone = "Số điện thoại phải gồm đúng 10 chữ số.";
   const fileError = validateCvFile(values.file);
   if (fileError) errors.file = fileError;
-  if (!values.consent) errors.consent = "Bạn cần đồng ý cho phép xử lý dữ liệu cá nhân để tiếp tục.";
+  if (!values.consent) errors.consent = "Bạn cần đồng ý xử lý dữ liệu cá nhân và lưu hồ sơ để tiếp tục.";
   if (!values.captchaToken) errors.captcha = "Vui lòng hoàn thành CAPTCHA.";
   return errors;
 }

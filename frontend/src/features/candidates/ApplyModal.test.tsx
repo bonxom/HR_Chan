@@ -152,6 +152,15 @@ describe("ApplyModal — kiểm tra tại client", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("checkbox đồng ý gộp điều khoản lưu hồ sơ 12 tháng vào kho ứng viên tiềm năng", () => {
+    stubFlowFetch(happyRoutes());
+    renderApply();
+
+    const checkbox = screen.getByLabelText(/lưu hồ sơ trong 12 tháng vào kho ứng viên tiềm năng/i);
+    expect(checkbox).toBeInTheDocument();
+    expect(checkbox).toHaveAccessibleName(/Nghị định 13\/2023\/NĐ-CP/i);
+  });
+
   it.each([
     ["email sai", { email: "khong-hop-le" }, /^email/i, /email/i],
     ["số điện thoại 9 số", { phone: "091234567" }, /số điện thoại/i, /10 chữ số/],

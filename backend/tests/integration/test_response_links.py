@@ -141,16 +141,18 @@ async def test_consent_url_encrypted_and_masked_after_delivery(
         )
         outbox_id = await NotificationService(config).enqueue(
             session,
-            template_code="REJECT_THANK_YOU",
+            template_code="INTERVIEW_INVITE",
             to="candidate@example.test",
             application_id=application_id,
             vars={
                 "full_name": "Candidate",
                 "job_title": "Engineer",
-                "consent_url": issued.url,
+                "interview_time": "02/12/2026 09:00",
+                "meet_link": "https://meet.google.com/abc-defg-hij",
+                "confirm_url": issued.url,
                 "response_deadline": "01/12/2026 17:30",
             },
-            secret_vars={"consent_url"},
+            secret_vars={"confirm_url"},
         )
     token = issued.url.rsplit("/", 1)[-1]
     pending = await outbox_row(session_factory, outbox_id)

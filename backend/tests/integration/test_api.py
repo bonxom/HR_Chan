@@ -54,6 +54,9 @@ EXPECTED_PATHS = {
     "/api/v1/jobs/{job_id}/criteria/versions",
     "/api/v1/interviewers",
     "/api/v1/departments",
+    "/api/v1/talent-pool",
+    "/api/v1/talent-pool/{candidate_id}/cv",
+    "/api/v1/talent-pool/{candidate_id}/cv/preview",
 }
 
 
