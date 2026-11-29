@@ -13,6 +13,13 @@ class ApplicationCountsOut(BaseModel):
     by_status: dict[ApplicationStatus, int]
 
 
+class CvPreviewOut(BaseModel):
+    filename: str
+    mime_type: str
+    text: str
+    is_truncated: bool
+
+
 class ApplicationFilters(BaseModel):
     page: int = Field(default=1, ge=1, le=1_000_000)
     page_size: int = Field(default=20, ge=1, le=100)

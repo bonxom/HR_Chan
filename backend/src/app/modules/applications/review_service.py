@@ -1,3 +1,4 @@
+import asyncio
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -9,10 +10,12 @@ from app.core.exceptions import AppError
 from app.integrations.storage.client import StorageError
 from app.modules.applications import review_repository as repository
 from app.modules.applications.models import AiScoreStatus, ApplicationStatus
+from app.modules.applications.review_schemas import CvPreviewOut
 from app.modules.applications.screening_contracts import AiResult
 from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
+from app.modules.candidates.documents import CvRejected, extract_cv_text
 from app.modules.candidates.envelope import EnvelopeFormatError, unpack
 from app.modules.interviews.models import Interview
 from app.modules.notifications.service import NotificationService
@@ -151,6 +154,7 @@ class ApplicationReviewService:
                 [code.value for code in ai_result.reason_codes] if ai_result is not None else []
             ),
             hr_note=application.hr_note,
+            cv_mime_type=cv.cv_mime_type,
             scores=explanations,
             status_history=history,
         )
@@ -173,7 +177,7 @@ class ApplicationReviewService:
         await self.session.commit()
         return result
 
-    async def download_cv(self, actor_id, application_id, storage):
+    async def _load_cv_bytes(self, application_id, storage):
         _, _, cv, _ = await self._load(application_id)
         if storage is None:
             raise AppError("Kho CV chưa sẵn sàng", 503, "cv_unavailable")
@@ -183,6 +187,10 @@ class ApplicationReviewService:
         except (StorageError, OSError, EnvelopeFormatError):
             raise AppError("Không đọc được CV", 503, "cv_unavailable") from None
         filename = cv.cv_original_name.replace("\\", "/").split("/")[-1]
+        return content, cv, filename
+
+    async def download_cv(self, actor_id, application_id, storage):
+        content, cv, filename = await self._load_cv_bytes(application_id, storage)
         headers = {
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename),
             "Cache-Control": "private, no-store",
@@ -192,6 +200,23 @@ class ApplicationReviewService:
         )
         await self.session.commit()
         return content, cv.cv_mime_type, headers
+
+    async def preview_cv(self, actor_id, application_id, storage) -> CvPreviewOut:
+        content, _, filename = await self._load_cv_bytes(application_id, storage)
+        try:
+            extracted = await asyncio.to_thread(extract_cv_text, content, filename)
+        except CvRejected as exc:
+            raise AppError(exc.message, 422, "cv_unreadable") from None
+        await audit_access(
+            self.session, actor_id, AuditAction.APPLICATION_CV_PREVIEWED, application_id
+        )
+        await self.session.commit()
+        return CvPreviewOut(
+            filename=filename,
+            mime_type=extracted.mime_type,
+            text=extracted.text,
+            is_truncated=extracted.is_truncated,
+        )
 
     async def reject(self, actor_id, application_id, payload, settings):
         from app.core.response_links import ResponseLinkService

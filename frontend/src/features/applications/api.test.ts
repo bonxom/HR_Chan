@@ -6,6 +6,7 @@ import { applicationDetailJson, applicationSummaryJson } from "@/test/fixtures";
 import {
   describeApplicationError,
   getApplicationCounts,
+  getApplicationCvPreview,
   downloadApplicationCv,
   getApplication,
   getInterviewSlots,
@@ -153,6 +154,16 @@ describe("getApplication", () => {
     expect(detail.aiReasonCodes).toEqual(["threshold_met"]);
     expect(detail.scores[0].evidenceQuote).toBe("3 năm phát triển FastAPI");
   });
+
+  it("đọc cv_mime_type khi backend trả về", async () => {
+    stubFetch({
+      "GET /api/v1/applications/1": () => jsonResponse(applicationDetailJson({ cv_mime_type: "application/pdf" })),
+    });
+
+    const detail = await getApplication(TOKEN, 1);
+
+    expect(detail.cvMimeType).toBe("application/pdf");
+  });
 });
 
 describe("quyết định và khung giờ", () => {
@@ -222,6 +233,30 @@ describe("downloadApplicationCv", () => {
     stubFetch({ "GET /api/v1/applications/9/cv": () => cvResponse(type) });
 
     expect((await downloadApplicationCv(TOKEN, 9)).filename).toBe(expected);
+  });
+});
+
+describe("getApplicationCvPreview", () => {
+  it("gọi /cv/preview với Bearer token và đổi sang camelCase", async () => {
+    const { calls } = stubFetch({
+      "GET /api/v1/applications/9/cv/preview": () =>
+        jsonResponse({
+          filename: "cv.docx",
+          mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          text: "Doan 1\n\nDoan 2",
+          is_truncated: true,
+        }),
+    });
+
+    const preview = await getApplicationCvPreview(TOKEN, 9);
+
+    expect(calls[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(preview).toEqual({
+      filename: "cv.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      text: "Doan 1\n\nDoan 2",
+      isTruncated: true,
+    });
   });
 });
 

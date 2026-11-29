@@ -12,15 +12,20 @@ from apply_support import (
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
+from app.integrations.storage.client import StorageError
 from app.main import create_app
 from app.modules.candidates.envelope import PendingContact, pack
 
 
 class Store:
+    def __init__(self, payloads: dict[str, bytes] | None = None):
+        self.payloads = payloads if payloads is not None else {}
+
     async def get(self, key):
-        return pack(
-            b"%PDF-test-original", PendingContact("Test", "test@example.test", "0912345678")
-        )
+        data = self.payloads.get(key, b"%PDF-test-original")
+        if isinstance(data, Exception):
+            raise data
+        return pack(data, PendingContact("Test", "test@example.test", "0912345678"))
 
 
 @pytest.fixture
@@ -30,6 +35,7 @@ async def api(settings, clean_database):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://testserver"
         ) as client:
+            client._app = app
             yield client
 
 
@@ -92,6 +98,7 @@ async def test_hr_http_reads_filters_and_cv(api, employee_account, apply_cleanup
     response = await api.get(f"/api/v1/applications/{aid}", headers=headers)
     assert response.status_code == 200, response.text
     assert response.json()["candidate"]["email"] == world.candidate_email
+    assert response.json()["cv_mime_type"] == "application/pdf"
     assert "storage" not in response.text
     response = await api.get(f"/api/v1/applications/{aid}/cv", headers=headers)
     assert response.content == b"%PDF-test-original"
@@ -187,6 +194,7 @@ async def test_all_review_routes_require_hr(
         ("GET", "/counts", None),
         ("GET", "/1", None),
         ("GET", "/1/cv", None),
+        ("GET", "/1/cv/preview", None),
         ("GET", "/1/interview-slots?date_from=2026-12-01&date_to=2026-12-10", None),
         ("POST", "/1/invite", {"start_at": "2026-12-10T10:00:00+07:00", "version": 1}),
         ("POST", "/1/reject", {"reason_code": "NOT_QUALIFIED", "version": 1}),
@@ -447,3 +455,56 @@ async def test_review_exposes_ai_recommendation_and_evidence_quotes(
     assert body["ai_reason_codes"] == ["threshold_met"]
     assert body["criteria_version_no"] == 1
     assert body["scores"][0]["evidence_quote"] == "Built FastAPI services for 3 years"
+
+
+async def test_hr_cv_preview_extracts_docx_and_handles_failures(
+    api, employee_account, apply_cleanup, session_factory
+):
+    from cv_samples import make_docx
+
+    from app.modules.candidates.documents import DOCX_MIME, WORD_NS
+
+    headers = await login(api, employee_account)
+    world, aid = await application(session_factory)
+    storage_key = f"cv/{world.submission_id}-preview.docx"
+    async with session_factory.begin() as session:
+        await session.execute(
+            text(
+                "UPDATE cv_submissions"
+                " SET cv_storage_key=:k, cv_original_name='dir/cv_ung_vien.docx', cv_mime_type=:m"
+                " WHERE id=:sid"
+            ),
+            {"k": storage_key, "m": DOCX_MIME, "sid": world.submission_id},
+        )
+    doc_xml = (
+        f'<w:document xmlns:w="{WORD_NS}"><w:body>'
+        "<w:p><w:r><w:t>Nguyen Van A</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>FastAPI backend 5 years</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    ).encode()
+    api._app.state.cv_storage.payloads[storage_key] = make_docx(document=doc_xml)
+
+    before_audit = await audit_count(session_factory, "application.cv_previewed")
+    ok = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert ok.status_code == 200, ok.text
+    assert ok.headers["cache-control"] == "private, no-store"
+    assert ok.json() == {
+        "filename": "cv_ung_vien.docx",
+        "mime_type": DOCX_MIME,
+        "text": "Nguyen Van A\n\nFastAPI backend 5 years",
+        "is_truncated": False,
+    }
+    assert await audit_count(session_factory, "application.cv_previewed") == before_audit + 1
+
+    not_found = await api.get("/api/v1/applications/999999/cv/preview", headers=headers)
+    assert not_found.status_code == 404
+
+    api._app.state.cv_storage.payloads[storage_key] = b"not-a-valid-cv"
+    unreadable = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert unreadable.status_code == 422
+    assert unreadable.json()["error"]["code"] == "cv_unreadable"
+
+    api._app.state.cv_storage.payloads[storage_key] = StorageError("missing")
+    unavailable = await api.get(f"/api/v1/applications/{aid}/cv/preview", headers=headers)
+    assert unavailable.status_code == 503
+    assert unavailable.json()["error"]["code"] == "cv_unavailable"

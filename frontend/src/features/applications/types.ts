@@ -69,6 +69,7 @@ export interface ApplicationDetailJson extends ApplicationSummaryJson {
   ai_scored_at?: string | null;
   ai_reason_codes?: string[];
   hr_note: string | null;
+  cv_mime_type?: string | null;
   scores: CriterionScoreJson[];
   status_history: StatusChangeJson[];
   interview: { id: number; status: string; needs_manual_calendar_fix: boolean } | null;
@@ -131,6 +132,7 @@ export interface ApplicationDetail extends ApplicationSummary {
   aiScoredAt?: string | null;
   aiReasonCodes?: string[];
   hrNote: string | null;
+  cvMimeType?: string | null;
   scores: CriterionScore[];
   statusHistory: StatusChange[];
   interview: { id: number; status: string; needsManualCalendarFix: boolean } | null;
@@ -184,4 +186,18 @@ export interface InviteInput {
 export interface CvDownload {
   blob: Blob;
   filename: string;
+}
+
+export interface CvPreviewJson {
+  filename: string;
+  mime_type: string;
+  text: string;
+  is_truncated: boolean;
+}
+
+export interface CvPreview {
+  filename: string;
+  mimeType: string;
+  text: string;
+  isTruncated: boolean;
 }

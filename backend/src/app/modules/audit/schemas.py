@@ -77,6 +77,7 @@ class AuditAction(StrEnum):
     APPLICATION_LISTED = "application.listed"
     APPLICATION_VIEWED = "application.viewed"
     APPLICATION_CV_DOWNLOADED = "application.cv_downloaded"
+    APPLICATION_CV_PREVIEWED = "application.cv_previewed"
     APPLICATION_REJECTED = "application.rejected"
     INTERVIEW_LISTED = "interview.listed"
     INTERVIEW_CONFIRMED = "interview.confirmed"

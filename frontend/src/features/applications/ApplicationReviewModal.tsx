@@ -1,13 +1,32 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Download, Mail, Phone, Quote, Sparkles, User, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  Mail,
+  Phone,
+  Quote,
+  Sparkles,
+  User,
+  XCircle,
+} from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/services/client";
 import { StatusBadge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
-import { describeApplicationError, downloadApplicationCv, getApplication } from "./api";
+import {
+  describeApplicationError,
+  downloadApplicationCv,
+  getApplication,
+  getApplicationCvPreview,
+} from "./api";
 import { ScoreCell, aiReasonLabel, contribution } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
 import { InvitePanel } from "./InvitePanel";
@@ -22,6 +41,15 @@ interface ApplicationReviewModalProps {
 
 // 409 do trạng thái/version: dữ liệu đã cũ, cần tải lại chi tiết, danh sách và thẻ đếm.
 const STALE_CODES = new Set(["version_conflict", "invalid_application_state", "invalid_state"]);
+const PDF_MIME = "application/pdf";
+
+type CvPreviewState =
+  | { kind: "pdf"; url: string; filename: string }
+  | { kind: "text"; filename: string; text: string; isTruncated: boolean };
+
+function normalizeMime(mime: string | null | undefined): string {
+  return mime ? mime.split(";")[0].trim().toLowerCase() : "";
+}
 
 function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -208,6 +236,21 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
   const [notice, setNotice] = useState<string | null>(null);
   const [deciding, setDeciding] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<CvPreviewState | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (preview?.kind !== "pdf") return;
+    return () => URL.revokeObjectURL(preview.url);
+  }, [preview]);
 
   const detailQuery = useQuery({
     queryKey: ["application", applicationId],
@@ -258,6 +301,52 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
     }
   };
 
+  const openTextPreview = async () => {
+    const textPreview = await authorized((token) => getApplicationCvPreview(token, applicationId));
+    if (!mountedRef.current) return;
+    setPreview({
+      kind: "text",
+      filename: textPreview.filename,
+      text: textPreview.text,
+      isTruncated: textPreview.isTruncated,
+    });
+  };
+
+  const togglePreviewCv = async () => {
+    if (previewing) return;
+    if (preview) {
+      setPreview(null);
+      return;
+    }
+    setPreviewing(true);
+    setNotice(null);
+    try {
+      const knownMime = normalizeMime(detail?.cvMimeType);
+      if (knownMime && knownMime !== PDF_MIME) {
+        await openTextPreview();
+        return;
+      }
+
+      const file = await authorized((token) => downloadApplicationCv(token, applicationId));
+      const blobMime = normalizeMime(file.blob.type);
+      if (knownMime === PDF_MIME || blobMime === PDF_MIME) {
+        const url = URL.createObjectURL(file.blob);
+        if (!mountedRef.current) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        setPreview({ kind: "pdf", url, filename: file.filename });
+        return;
+      }
+
+      await openTextPreview();
+    } catch (error) {
+      if (mountedRef.current) setNotice(describeApplicationError(error));
+    } finally {
+      if (mountedRef.current) setPreviewing(false);
+    }
+  };
+
   const panelProps = {
     applicationId,
     version: detail?.version ?? 0,
@@ -293,7 +382,16 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
           </div>
         ) : (
           <>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void togglePreviewCv()}
+                isLoading={previewing}
+                leftIcon={preview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              >
+                {preview ? "Ẩn CV" : "Xem CV"}
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -304,6 +402,57 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
                 Tải CV
               </Button>
             </div>
+
+            {preview && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <FileText className="w-4 h-4 text-slate-500" />
+                    <span className="font-semibold text-slate-800">{preview.filename}</span>
+                    <span className="rounded bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {preview.kind === "pdf" ? "PDF" : "DOCX · Nội dung trích xuất"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {preview.kind === "pdf" && (
+                      <a
+                        href={preview.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        Mở tab mới
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => setPreview(null)}>
+                      Đóng
+                    </Button>
+                  </div>
+                </div>
+                {preview.kind === "pdf" ? (
+                  <iframe
+                    title="Xem trước CV"
+                    src={preview.url}
+                    className="w-full h-[65vh] rounded-xl border border-slate-200 bg-white"
+                  />
+                ) : (
+                  <div className="space-y-2">
+                    {preview.isTruncated && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        Tài liệu dài nên chỉ hiển thị phần đầu. Nhấn Tải CV để xem toàn bộ tệp gốc.
+                      </p>
+                    )}
+                    <pre className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-4 font-sans text-xs leading-relaxed text-slate-800">
+                      {preview.text}
+                    </pre>
+                    <p className="text-[11px] text-slate-500">
+                      Đang hiển thị văn bản trích xuất từ DOCX. Nhấn Tải CV để xem đúng định dạng gốc.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             <DetailBody detail={detail} />
 

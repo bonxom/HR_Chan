@@ -11,6 +11,7 @@ from app.db.session import SessionDep
 from app.modules.applications.review_schemas import (
     ApplicationCountsOut,
     ApplicationFilters,
+    CvPreviewOut,
     RejectIn,
 )
 from app.modules.applications.review_service import ApplicationReviewService
@@ -70,6 +71,20 @@ async def cv(
         principal.account_id, application_id, storage
     )
     return Response(content=content, media_type=mime, headers=headers)
+
+
+@router.get("/{application_id}/cv/preview", response_model=CvPreviewOut)
+async def cv_preview(
+    application_id: ApplicationId,
+    principal: HrPrincipal,
+    session: SessionDep,
+    response: Response,
+    storage=Depends(get_cv_storage),  # noqa: B008
+) -> CvPreviewOut:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ApplicationReviewService(session).preview_cv(
+        principal.account_id, application_id, storage
+    )
 
 
 @router.post("/{application_id}/reject")

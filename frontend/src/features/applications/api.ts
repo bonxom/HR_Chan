@@ -12,6 +12,8 @@ import type {
   CriterionScore,
   CriterionScoreJson,
   CvDownload,
+  CvPreview,
+  CvPreviewJson,
   InterviewSlot,
   InterviewSlotJson,
   InviteInput,
@@ -103,6 +105,7 @@ function mapDetail(data: ApplicationDetailJson): ApplicationDetail {
     ...(data.ai_scored_at !== undefined ? { aiScoredAt: data.ai_scored_at } : {}),
     ...(data.ai_reason_codes !== undefined ? { aiReasonCodes: data.ai_reason_codes } : {}),
     hrNote: data.hr_note,
+    ...(data.cv_mime_type !== undefined ? { cvMimeType: data.cv_mime_type } : {}),
     scores: data.scores.map(mapScore),
     statusHistory: data.status_history.map((event) => ({
       at: event.at,
@@ -208,4 +211,14 @@ export async function downloadApplicationCv(accessToken: string, applicationId: 
   // Khác origin thì không đọc được tên gốc; đặt tên dự phòng theo loại tệp.
   const mime = blob.type.split(";")[0].trim().toLowerCase();
   return { blob, filename: `CV-hoso-${applicationId}${CV_EXTENSIONS[mime] ?? ""}` };
+}
+
+export async function getApplicationCvPreview(accessToken: string, applicationId: number): Promise<CvPreview> {
+  const data = await apiRequest<CvPreviewJson>(`/api/v1/applications/${applicationId}/cv/preview`, { accessToken });
+  return {
+    filename: data.filename,
+    mimeType: data.mime_type,
+    text: data.text,
+    isTruncated: data.is_truncated,
+  };
 }

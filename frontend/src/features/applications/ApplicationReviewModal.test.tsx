@@ -251,6 +251,106 @@ describe("Chi tiết hồ sơ", () => {
 
     expect(await within(dialog).findByText("Không đọc được CV")).toBeInTheDocument();
   });
+
+  it("nút Xem CV hiển thị PDF trong iframe cùng link mở tab mới và thu hồi object URL khi ẩn", async () => {
+    const createObjectURL = vi.fn(() => "blob:preview-1");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    const { calls } = stubFetch(
+      routes(freshState({ cv_mime_type: "application/pdf" }), {
+        "GET /api/v1/applications/1/cv": () =>
+          new Response("pdf", {
+            status: 200,
+            headers: {
+              "Content-Type": "application/pdf",
+              "Content-Disposition": "attachment; filename*=UTF-8''CV%20Preview.pdf",
+            },
+          }),
+      }),
+    );
+    const dialog = await openDetail();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Xem CV" }));
+
+    const frame = await within(dialog).findByTitle("Xem trước CV");
+    expect(frame).toHaveAttribute("src", "blob:preview-1");
+    const openTab = within(dialog).getByRole("link", { name: "Mở tab mới" });
+    expect(openTab).toHaveAttribute("href", "blob:preview-1");
+    expect(openTab).toHaveAttribute("target", "_blank");
+    expect(callsTo(calls, "GET", "/api/v1/applications/1/cv")).toHaveLength(1);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Ẩn CV" }));
+    expect(within(dialog).queryByTitle("Xem trước CV")).not.toBeInTheDocument();
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview-1"));
+  });
+
+  it("nút Xem CV với DOCX gọi /cv/preview, hiển thị nội dung trích xuất, cảnh báo cắt ngắn và làm mới 401", async () => {
+    const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    let previewCalls = 0;
+    const { calls } = stubFetch(
+      routes(freshState({ cv_mime_type: docxMime }), {
+        "GET /api/v1/applications/1/cv/preview": () => {
+          previewCalls += 1;
+          if (previewCalls === 1) return errorResponse(401, "invalid_token", "Token expired");
+          return jsonResponse({
+            filename: "ho-so.docx",
+            mime_type: docxMime,
+            text: "Nguyen Van A\n\nFastAPI backend 5 years",
+            is_truncated: true,
+          });
+        },
+      }),
+    );
+    const dialog = await openDetail();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Xem CV" }));
+
+    expect(await within(dialog).findByText(/Nguyen Van A/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/FastAPI backend 5 years/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ho-so\.docx/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/hiển thị phần đầu/i)).toBeInTheDocument();
+    expect(callsTo(calls, "GET", "/api/v1/applications/1/cv/preview")).toHaveLength(2);
+    expect(callsTo(calls, "GET", "/api/v1/applications/1/cv")).toHaveLength(0);
+  });
+
+  it("fallback khi detail không có cv_mime_type: lấy /cv thấy DOCX thì gọi tiếp /cv/preview", async () => {
+    const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    stubFetch(
+      routes(freshState(), {
+        "GET /api/v1/applications/1/cv": () =>
+          new Response("docx-bytes", { status: 200, headers: { "Content-Type": docxMime } }),
+        "GET /api/v1/applications/1/cv/preview": () =>
+          jsonResponse({
+            filename: "fallback.docx",
+            mime_type: docxMime,
+            text: "Noi dung fallback docx",
+            is_truncated: false,
+          }),
+      }),
+    );
+    const dialog = await openDetail();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Xem CV" }));
+
+    expect(await within(dialog).findByText(/Noi dung fallback docx/)).toBeInTheDocument();
+  });
+
+  it("báo lỗi khi không xem trước được CV", async () => {
+    const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    stubFetch(
+      routes(freshState({ cv_mime_type: docxMime }), {
+        "GET /api/v1/applications/1/cv/preview": () =>
+          errorResponse(422, "cv_unreadable", "Không đọc được tệp CV. Vui lòng kiểm tra và gửi lại."),
+      }),
+    );
+    const dialog = await openDetail();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Xem CV" }));
+
+    expect(
+      await within(dialog).findByText("Không đọc được tệp CV. Vui lòng kiểm tra và gửi lại."),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Từ chối hồ sơ", () => {
