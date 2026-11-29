@@ -1,11 +1,14 @@
 # Hướng dẫn nhanh Prototype
 
-Cách chạy và trải nghiệm prototype HR_Chan hiện tại: backend FastAPI đã có xác thực,
-quản trị tài khoản và nhật ký kiểm toán; frontend React với các màn hình nghiệp vụ
-vẫn dùng dữ liệu minh họa.
+Cách chạy và trải nghiệm HR_Chan ở trạng thái hiện tại: backend FastAPI và frontend
+React đã nối API thật cho xác thực, quản trị tài khoản, nhật ký kiểm toán, tin
+tuyển dụng & tiêu chí, nộp CV/OTP, chấm điểm mô phỏng qua worker, xét duyệt & mời
+phỏng vấn HR, trang phản hồi `/r/{token}` và xem lịch phỏng vấn HR; các màn hình
+người phỏng vấn, thử việc và báo cáo vẫn dùng dữ liệu minh họa.
 
 Tài liệu chi tiết: [xác thực](authentication.md),
-[phát triển cục bộ](local-development.md), [kiến trúc](../architecture/overview.md).
+[phát triển cục bộ](local-development.md), [kiến trúc](../architecture/overview.md),
+[hướng dẫn khởi động nhanh gốc](../../README.md#quick-start).
 
 ## Yêu cầu
 
@@ -17,11 +20,12 @@ Từ thư mục gốc của repository:
 
 ```sh
 POSTGRES_PORT=55432 docker compose up -d --wait db
-docker compose --profile mail up -d
+docker compose --profile mail --profile scan up -d
 ```
 
 Dùng cổng 55432 khi 5432 đã bị chiếm; nếu không thì bỏ `POSTGRES_PORT`.
-Mailpit bắt toàn bộ email của hệ thống ngay trên máy.
+Mailpit bắt toàn bộ email của hệ thống ngay trên máy; ClamAV (`--profile scan`)
+cần có khi thử nộp CV trên cổng ứng viên (lần đầu tải chữ ký có thể mất vài phút).
 
 | URL | Mục đích |
 | --- | --- |
@@ -33,12 +37,20 @@ Mailpit bắt toàn bộ email của hệ thống ngay trên máy.
 ## 2. Cấu hình backend
 
 Tạo `backend/.env` từ `backend/.env.example`, đặt `DATABASE_URL` khớp cổng Compose
-rồi sinh hai secret bắt buộc:
+rồi sinh các secret bắt buộc và thư mục lưu CV theo
+[README](../../README.md#1-services-and-configuration) (tối thiểu `JWT_SECRET` và
+`LIMITER_SECRET` cho xác thực; bổ sung `OUTBOX_ENCRYPTION_KEY`, `CV_ENCRYPTION_KEY`,
+`SUBMISSION_TOKEN_SECRET`, `OTP_SECRET`, `CV_STORAGE_DIR` và khóa test Turnstile
+nếu thử luồng ứng tuyển CV):
 
 ```sh
 cd backend
-printf 'JWT_SECRET=%s\nLIMITER_SECRET=%s\n' \
-  "$(openssl rand -base64 48)" "$(openssl rand -base64 48)" >> .env
+for name in JWT_SECRET LIMITER_SECRET OUTBOX_ENCRYPTION_KEY CV_ENCRYPTION_KEY \
+  SUBMISSION_TOKEN_SECRET OTP_SECRET; do
+  printf '%s=%s\n' "$name" "$(openssl rand -base64 48)" >> .env
+done
+mkdir -p .local/cv
+printf 'CV_STORAGE_DIR=%s\n' "$(cd .local/cv && (pwd -W 2>/dev/null || pwd))" >> .env
 ```
 
 Các cờ phục vụ prototype (giữ `false` khi có dữ liệu thật):
@@ -63,19 +75,24 @@ trình khởi động lại.
 cd backend
 uv sync --frozen
 uv run alembic upgrade head
+uv run python -m app.cli seed-email-templates
 uv run python -m app.cli seed-dev-accounts
 ```
 
-`seed-dev-accounts` tạo (hoặc khôi phục) năm tài khoản `dev.*` với mật khẩu dùng
-chung `dev-only-password` và trạng thái `ACTIVE`.
+`seed-email-templates` nạp mẫu email nghiệp vụ (nên chạy trước khi tạo Admin/gửi
+mail). `seed-dev-accounts` tạo (hoặc khôi phục) năm tài khoản `dev.*` với mật khẩu
+dùng chung `dev-only-password`, trạng thái `ACTIVE`, kèm phòng ban demo và ngày lễ mẫu.
 
-## 4. Chạy hai ứng dụng
+## 4. Chạy các tiến trình
 
 ```sh
-# terminal 1
+# terminal 1 (API)
 cd backend && uv run uvicorn app.main:app --reload
 
-# terminal 2
+# terminal 2 (worker: email outbox, chấm điểm CV, đóng tin, hết hạn link)
+cd backend && uv run python -m app.worker
+
+# terminal 3 (Frontend)
 cd frontend && pnpm install --frozen-lockfile && pnpm run dev
 ```
 
@@ -138,11 +155,15 @@ Test trình duyệt là tùy chọn, cần backend đang chạy, Mailpit và dat
 
 ## Giới hạn
 
-- Cổng ứng viên và các workspace nghiệp vụ (HR, phỏng vấn, thử việc, báo cáo) dùng
-  dữ liệu minh họa đóng gói trong ứng dụng. Đây là dữ liệu demo, không phải bản ghi
-  được API bảo vệ; chỉ xác thực, tài khoản và kiểm toán nói chuyện với backend.
+- Các màn hình còn gắn nhãn `MOCK` (Người phỏng vấn, Quản lý bộ phận, Thử việc,
+  Báo cáo) vẫn dùng dữ liệu minh họa đóng gói trong ứng dụng, không phải bản ghi
+  được API bảo vệ; các luồng Admin, HR tuyển dụng/hồ sơ/lịch phỏng vấn (chỉ đọc),
+  cổng ứng viên và `/r/{token}` đã gọi API thật.
+- Chấm điểm CV trong worker dùng `FakeAIAgent` (mô phỏng xác định) và lịch Google
+  dùng `SqliteFakeGoogleWorkspace` lưu cục bộ; đổi/hủy lịch, chấm kết quả phỏng
+  vấn và thử việc chưa triển khai.
 - Các màn hình bàn giao công việc và cấu hình hệ thống cố ý không được định tuyến.
 - Đăng nhập nhanh chỉ dành cho dev: khối nút không có trong bản build production và
   route backend trả `404` nếu `DEV_LOGIN_ENABLED` không bật.
 - Không có đăng ký công khai, đổi email/loại tài khoản, phục hồi tài khoản đã vô hiệu
-  hóa, MFA/SSO, hay gửi email thật.
+  hóa, MFA/SSO, hay kết nối Google Workspace/LLM thật.

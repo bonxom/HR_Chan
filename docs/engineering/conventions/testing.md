@@ -53,10 +53,12 @@ The API test verifies health, OpenAPI/docs, and CORS with an unreachable databas
 demonstrating that liveness does not require a connection. The pgvector integration
 test queries vector distance and is skipped without `TEST_DATABASE_URL`.
 
-Authentication, account, audit, and limiter tests require `TEST_DATABASE_URL`
-pointing at the dedicated migrated test database; they skip without it. Each test
-truncates only authentication tables afterwards, and concurrency tests use
-independent committed sessions rather than one enclosing transaction.
+Authentication, account, audit, limiter, recruitment, scoring, review, interview, and
+response database tests require `TEST_DATABASE_URL` pointing at the dedicated migrated
+test database; they skip without it. Each test cleans affected tables afterwards and
+re-seeds baseline `system_settings` and `email_templates` via `conftest.py`;
+concurrency tests use independent committed sessions rather than one enclosing
+transaction.
 
 Use a separate migrated database, never an existing application database, for
 database tests. Follow the [test database setup](../../guides/local-development.md).

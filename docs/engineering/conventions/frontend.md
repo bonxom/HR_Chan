@@ -53,8 +53,12 @@ Do not revert to root-level `src/app`, `src/pages`, `src/components`, `src/hooks
   slots, invite); binary downloads go through `apiBlob` in the shared client, which
   returns `filename: null` when `Content-Disposition` is unreadable (cross-origin).
   The HR overview (`/app/hr`) and the pipeline count cards read
-  `GET /api/v1/applications/counts` through `useApplicationCounts`. Do not add
-  sample Job requests or mock data to the API modules.
+  `GET /api/v1/applications/counts` through `useApplicationCounts`. The HR interview
+  schedule (`/app/hr/interviews`) and overview panel read `GET /api/v1/interviews` via
+  `features/interviews/api.ts`, while `InterviewerDashboard` still uses bundled mock
+  data (`MockApplicationReviewModal`). Candidate email response pages (`/r/:token`)
+  live in `features/responses/` and clear the token from the browser URL after reading
+  it. Do not add sample Job requests or mock data to the API modules.
 
 Typecheck/build do not establish UI behavior. Follow the
 [testing conventions](testing.md); Vitest and Playwright are configured for

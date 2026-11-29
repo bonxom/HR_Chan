@@ -16,7 +16,7 @@ These rules apply across the repository.
 ## Dependencies and Configuration
 
 - Keep `backend/uv.lock` and `frontend/pnpm-lock.yaml` synchronized with dependency
-  changes and under version control. Use `uv sync --frozen` and `ppnpm install --frozen-lockfile` for locked installs.
+  changes and under version control. Use `uv sync --frozen` and `pnpm install --frozen-lockfile` for locked installs.
 - Add dependencies only for an identified need; do not add libraries to populate placeholders.
 - Use safe placeholders in `.env.example` files.
 - Never put secrets, tokens, personal data, or real `.env` contents in Git, logs,
@@ -24,7 +24,7 @@ These rules apply across the repository.
 
 ## Documentation and Handoff
 
-- Write project documentation in English. Preserve tool-managed blocks when editing.
+- Write project documentation in English, except dedicated Vietnamese quick-start guides where established. Preserve tool-managed blocks when editing.
 - Update the relevant guide, architectural description, and README links when structure
   or execution instructions change. Explain each directory's responsibility.
 - Keep each rule in one authoritative convention document; link to it elsewhere.

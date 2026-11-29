@@ -6,8 +6,8 @@ Make the interview and talent-pool URLs issued by A/B usable. The user approved
 phase C and recording overdue links as EXPIRED with used_at. This document proposes
 the remaining contracts for approval before implementation.
 
-Read [context](../../context/00_CONTEXT_DU_AN.md),
-[use cases and business rules](../../context/01_use_case_va_quy_tac_nghiep_vu.md)
+Read [business workflows](../../business/README.md),
+[implementation notes](../../business/implementation-notes.md)
 and [previous design](2026-11-25-application-scoring-review-design.md).
 The relevant flows are interview confirmation and talent-pool consent, including
 their response deadlines. The current response-link core already issues hashes,

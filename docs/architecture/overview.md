@@ -1,9 +1,12 @@
 # Architecture Overview
 
 HR_Chan is a hiring and onboarding application, organized as a monorepo with a
-FastAPI backend and React frontend. Authentication, account administration, and
-audit are implemented, as are job postings with versioned scoring criteria; the
-remaining recruitment workflows are not. See
+FastAPI backend and React frontend. Authentication, account administration, audit,
+job postings with versioned scoring criteria, CV applications with OTP, demo CV
+scoring, HR application review, interview invitations, read-only HR interview
+scheduling, and candidate response links are implemented; interview result
+management, probation tracking, reporting, and live AI/Google integrations remain
+future work. See
 [backend](../engineering/conventions/backend.md),
 [frontend](../engineering/conventions/frontend.md), and the
 [authentication guide](../guides/authentication.md) for implementation rules and
@@ -31,6 +34,9 @@ failures into `AppError` responses after the service commits defensive state.
 | Administration | `/api/v1/accounts`: list, create, replace roles, lock, unlock, disable, resend invitation |
 | Audit | `GET /api/v1/audit-events` — read-only, metadata-only, cursor paginated |
 | Job postings (HR only) | `/api/v1/jobs`: list, create, detail, update, publish, close, save criteria, criteria versions; `GET /api/v1/interviewers`, `GET /api/v1/departments` |
+| Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
+| Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail, `cv`, `reject`, `interview-slots`, `invite` |
+| Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
 HR can permanently delete DRAFT postings with `DELETE /api/v1/jobs/{id}` and the
 version last read. OPEN and CLOSED postings cannot be deleted by that endpoint.
@@ -65,9 +71,9 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
 | `src/app/modules/recommendations/` | Interfaces for future job recommendations |
 | `src/app/integrations/email/` | SMTP adapter and invitation/recovery templates |
-| `src/app/integrations/` | LLM, embedding, vector search Protocols; storage placeholder |
-| `src/app/cli.py` | First-Admin bootstrap and bounded auth-record cleanup |
-| `alembic/` | Migration history; `0001` enables pgvector, `0002` adds auth/account/audit tables, `0003` adds departments, system settings, job postings and criteria |
+| `src/app/integrations/` | Email/outbox, encrypted local CV storage, ClamAV, Turnstile, `FakeAIAgent`, `SqliteFakeGoogleWorkspace`, and LLM/embedding/vector Protocols |
+| `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
+| `alembic/` | Migration history (`0001`–`0008`): pgvector, auth/audit, jobs/criteria, applications/outbox, scoring floors, interviews/response links, and talent-pool consent |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and
@@ -118,7 +124,11 @@ portal from the guarded internal workspace.
 | `features/admin/` | Real account administration and audit screens backed by the API |
 | `features/jobs/` | HR job management (`/app/hr/jobs`) and the public job board/detail (`/api/v1/public/jobs`), both backed by the API |
 | `candidates/` (apply form, OTP) | Real flow: CV upload → email OTP → application, via `candidates` and `applications` APIs; capability and OTP state stay in memory |
-| `applications/`, `interviews/`, `probation/`, `reports/`, `hr/` | Demonstration screens backed by bundled mock data |
+| `features/applications/` | HR application pipeline (`/app/hr/applications`), review modal, CV download, reject, and interview invitation backed by real APIs |
+| `features/hr/` | HR overview (`/app/hr`) backed by `/api/v1/applications/counts`, applications, jobs, and `/api/v1/interviews` |
+| `features/interviews/` | Read-only HR schedule (`/app/hr/interviews`) backed by `GET /api/v1/interviews`; `InterviewerDashboard` still uses `MockApplicationReviewModal` and bundled mock data |
+| `features/responses/` | Public `/r/:token` candidate response flow (interview confirm/decline/reschedule and talent-pool consent), clearing the token from the URL |
+| `probation/`, `reports/` | Demonstration screens backed by bundled mock data |
 | `shared/layouts/` | Candidate portal and authenticated dashboard shell |
 | `shared/services/` | Typed HTTP transport with structured errors, plus the mock store for demonstration data |
 | `shared/components/ui/` | Reusable Input, Button, Card, Modal, Badge, Toast |
@@ -136,10 +146,10 @@ runtime response validation. Alias `@/` maps to `src/` in TypeScript and Vite.
 
 ## Runtime and Configuration
 
-[Compose](../../docker-compose.yml) runs PostgreSQL/pgvector, plus Mailpit under an
-optional development profile. Backend/frontend run directly during local
-development; their Dockerfiles support separate images behind a same-site reverse
-proxy. There is no complete production setup.
+[Compose](../../docker-compose.yml) runs PostgreSQL/pgvector, plus Mailpit (`--profile mail`)
+and ClamAV (`--profile scan`) for local development. Backend/frontend run directly
+during local development; their Dockerfiles support separate images behind a same-site
+reverse proxy. There is no complete production setup.
 
 | File | Purpose |
 | --- | --- |
