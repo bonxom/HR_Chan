@@ -1,29 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, ArrowUpRight, ImageIcon, Search, UploadCloud } from 'lucide-react';
-import { mockStore } from '../../shared/services/mockStore';
-import { JobPosting } from '../../shared/types/models';
 import { Button } from '../../shared/components/ui/Button';
 import { GLASS_BAR, GLASS_PANEL } from '../../shared/components/ui/Glass';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
 import { ApplyModal } from '../candidates/ApplyModal';
+import { listPublicJobs } from './publicApi';
+import type { PublicJobSummary } from './publicTypes';
+import { formatDate } from './format';
 import eventPhoto from '@/assets/careers/event.webp';
 import officePhoto from '@/assets/careers/office.jpg';
 import teamPhoto from '@/assets/careers/team.jpg';
 
+const PAGE_SIZE = 12;
+
 const STEPS = [
   { title: 'Nộp CV', body: 'Tải CV lên và xác thực email bằng mã OTP. Không cần tạo tài khoản.' },
-  { title: 'Sàng lọc', body: 'Hệ thống chấm điểm CV theo tiêu chí của vị trí, sau đó HR xem xét hồ sơ.' },
+  { title: 'Sàng lọc', body: 'Bộ phận tuyển dụng xem xét hồ sơ theo yêu cầu của vị trí và phản hồi qua email.' },
   { title: 'Phỏng vấn', body: 'Lịch phỏng vấn gửi qua email. Bạn xác nhận hoặc đề nghị đổi lịch ngay trong email.' },
   { title: 'Thử việc', body: 'Ứng viên đạt phỏng vấn nhận thư mời thử việc và tài khoản nội bộ.' },
 ];
-
-const dateFormatter = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : dateFormatter.format(date);
-}
 
 /**
  * Company photo with its caption on a glass chip. Without `src` it shows a placeholder,
@@ -47,38 +43,42 @@ const PhotoSlot: React.FC<{ className?: string; label: string; src?: string; alt
   </div>
 );
 
+/** Nhóm các tin trên trang hiện tại theo phòng ban, giữ thứ tự server trả về. */
+function groupByDepartment(jobs: PublicJobSummary[]) {
+  const groups = new Map<string, PublicJobSummary[]>();
+  for (const job of jobs) {
+    const list = groups.get(job.departmentName) ?? [];
+    list.push(job);
+    groups.set(job.departmentName, list);
+  }
+  return Array.from(groups, ([name, items]) => ({ name, jobs: items }));
+}
+
 export const JobBoard: React.FC = () => {
-  const [jobs, setJobs] = useState<JobPosting[]>(mockStore.getJobs('OPEN'));
-  const [search, setSearch] = useState('');
-  const [selectedDept, setSelectedDept] = useState('ALL');
-  const [selectedJobForApply, setSelectedJobForApply] = useState<JobPosting | null>(null);
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [selectedJob, setSelectedJob] = useState<PublicJobSummary | null>(null);
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
 
-  useEffect(() => {
-    const unsubscribe = mockStore.subscribe(() => {
-      setJobs(mockStore.getJobs('OPEN'));
-    });
-    return unsubscribe;
-  }, []);
-
-  const departments = useMemo(() => Array.from(new Set(jobs.map((job) => job.department))).sort(), [jobs]);
-  const locationCount = new Set(jobs.map((job) => job.location)).size;
-
-  const filteredJobs = jobs.filter((job) => {
-    const query = search.toLowerCase();
-    const matchesSearch =
-      job.title.toLowerCase().includes(query) ||
-      job.description.toLowerCase().includes(query) ||
-      job.requirements.toLowerCase().includes(query);
-    const matchesDept = selectedDept === 'ALL' || job.department === selectedDept;
-    return matchesSearch && matchesDept;
+  // Danh sách, tìm kiếm và phân trang đều do API công khai xử lý.
+  const jobsQuery = useQuery({
+    queryKey: ['public-jobs', page, query],
+    queryFn: ({ signal }) => listPublicJobs({ page, pageSize: PAGE_SIZE, q: query }, signal),
+    placeholderData: keepPreviousData,
   });
-  const grouped = departments
-    .map((name) => ({ name, jobs: filteredJobs.filter((job) => job.department === name) }))
-    .filter((group) => group.jobs.length > 0);
 
-  const openApply = (job: JobPosting | null) => {
-    setSelectedJobForApply(job);
+  const data = jobsQuery.data;
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+
+  const submitSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    setQuery(searchInput.trim());
+    setPage(1);
+  };
+
+  const openApply = (job: PublicJobSummary | null) => {
+    setSelectedJob(job);
     setIsApplyModalOpen(true);
   };
 
@@ -93,15 +93,16 @@ export const JobBoard: React.FC = () => {
               Gia nhập đội ngũ tiên phong, kiến tạo công nghệ doanh nghiệp.
             </h1>
             <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-ink-muted">
-              Nộp CV một lần, hệ thống phân tích hồ sơ và gợi ý các vị trí phù hợp với kinh nghiệm của bạn. Bạn được
-              thông báo rõ ràng ở mỗi bước của quá trình tuyển dụng.
+              Chọn vị trí đang mở nhận hồ sơ và nộp CV trực tuyến. Bạn được thông báo qua email ở mỗi bước của quá
+              trình tuyển dụng.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <a
                 href="#jobs-list"
                 className="inline-flex h-11 items-center gap-2 rounded-control bg-brand px-5 text-[15px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] transition-colors hover:bg-brand-hover"
               >
-                Xem {jobs.length} vị trí đang tuyển <ArrowRight className="h-4 w-4" />
+                {data && !query ? `Xem ${data.total} vị trí đang tuyển` : 'Xem vị trí đang tuyển'}
+                <ArrowRight className="h-4 w-4" />
               </a>
               <Button
                 variant="outline"
@@ -109,7 +110,7 @@ export const JobBoard: React.FC = () => {
                 leftIcon={<UploadCloud className="h-4 w-4" />}
                 onClick={() => openApply(null)}
               >
-                Tải CV để được gợi ý việc làm
+                Tải CV lên
               </Button>
             </div>
           </div>
@@ -134,19 +135,6 @@ export const JobBoard: React.FC = () => {
             />
           </div>
         </div>
-
-        <dl className={`mt-16 grid grid-cols-3 divide-x divide-line rounded-2xl px-2 ${GLASS_PANEL}`}>
-          {[
-            { label: 'Vị trí đang mở', value: jobs.length },
-            { label: 'Phòng ban', value: departments.length },
-            { label: 'Địa điểm làm việc', value: locationCount },
-          ].map((fact) => (
-            <div key={fact.label} className="px-4 py-6 sm:px-8">
-              <dt className="text-sm text-ink-muted">{fact.label}</dt>
-              <dd className="mt-1 text-3xl font-semibold tabular-nums">{fact.value}</dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
       {/* Open positions */}
@@ -157,95 +145,98 @@ export const JobBoard: React.FC = () => {
             <p className="mt-2 text-ink-muted">Chọn một vị trí để xem mô tả công việc và yêu cầu chi tiết.</p>
           </div>
 
-          <MockDataBanner
-            className="mb-6"
-            description="Danh sách tin tuyển dụng và quy trình nộp CV gợi ý AI hiện đang dùng dữ liệu giả lập (mockStore) trên trình duyệt."
-          />
-
-          <div className="mb-8 flex flex-col gap-3 md:flex-row md:items-center">
-            <label className="relative md:w-80">
+          <form onSubmit={submitSearch} className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <label className="relative sm:w-96">
               <span className="sr-only">Tìm kiếm vị trí</span>
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
               <input
-                type="search"
-                placeholder="Tìm theo vị trí, kỹ năng, công nghệ…"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                type="text"
+                aria-label="Tìm kiếm vị trí"
+                placeholder="Tìm theo tên vị trí"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
                 className="h-10 w-full rounded-control border border-white/80 bg-white/60 pl-9 pr-3 text-sm backdrop-blur-xl placeholder:text-ink-subtle focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15"
               />
             </label>
-            <div className="flex flex-wrap gap-2">
-              {['ALL', ...departments].map((dept) => (
-                <button
-                  key={dept}
-                  type="button"
-                  aria-pressed={selectedDept === dept}
-                  onClick={() => setSelectedDept(dept)}
-                  className={`h-9 cursor-pointer rounded-full border px-3.5 text-sm transition-colors ${
-                    selectedDept === dept
-                      ? 'border-ink bg-ink text-white'
-                      : 'border-white/80 bg-white/50 text-ink-muted backdrop-blur-xl hover:bg-white/80 hover:text-ink'
-                  }`}
-                >
-                  {dept === 'ALL' ? 'Tất cả phòng ban' : dept}
-                </button>
-              ))}
-            </div>
-          </div>
+            <Button type="submit" variant="outline" className="self-start sm:self-auto">
+              Tìm
+            </Button>
+          </form>
 
-          {grouped.length === 0 ? (
+          {jobsQuery.isPending && (
+            <p role="status" className={`rounded-2xl px-6 py-16 text-center text-sm text-ink-muted ${GLASS_PANEL}`}>
+              Đang tải danh sách vị trí...
+            </p>
+          )}
+
+          {jobsQuery.isError && !data && (
+            <div role="alert" className={`space-y-3 rounded-2xl px-6 py-12 text-center ${GLASS_PANEL}`}>
+              <p className="text-sm text-danger-ink">Không thể tải danh sách vị trí. Vui lòng thử lại.</p>
+              <Button variant="outline" size="sm" onClick={() => jobsQuery.refetch()}>
+                Thử lại
+              </Button>
+            </div>
+          )}
+
+          {data && data.items.length === 0 && (
             <div className={`rounded-2xl px-6 py-16 text-center ${GLASS_PANEL}`}>
-              <p className="font-medium">Không tìm thấy vị trí tuyển dụng phù hợp</p>
-              <p className="mt-1 text-sm text-ink-muted">
-                Hãy thử từ khóa khác, hoặc{' '}
-                <button
-                  type="button"
-                  onClick={() => openApply(null)}
-                  className="cursor-pointer font-medium text-brand underline-offset-4 hover:underline"
-                >
-                  tải CV để được gợi ý vị trí
-                </button>
-                .
-              </p>
+              <p className="font-medium">{query ? 'Không tìm thấy vị trí phù hợp' : 'Chưa có vị trí đang tuyển'}</p>
+              {query && <p className="mt-1 text-sm text-ink-muted">Hãy thử từ khóa khác.</p>}
             </div>
-          ) : (
-            <div className="space-y-10">
-              {grouped.map((group) => (
-                <div key={group.name}>
-                  <h3 className="mb-3 flex items-baseline gap-2 text-sm font-semibold">
-                    {group.name}
-                    <span className="font-normal text-ink-subtle">{group.jobs.length} vị trí</span>
-                  </h3>
-                  <ul className={`divide-y divide-line overflow-hidden rounded-2xl ${GLASS_PANEL}`}>
-                    {group.jobs.map((job) => (
-                      <li
-                        key={job.id}
-                        className="group flex flex-col gap-3 px-5 py-5 transition-colors hover:bg-white/60 sm:flex-row sm:items-center sm:gap-6"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <Link
-                            to={`/jobs/${job.id}`}
-                            className="inline-flex items-center gap-1.5 text-[17px] font-semibold text-ink hover:text-brand"
-                          >
-                            {job.title}
-                            <ArrowUpRight className="h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
-                          </Link>
-                          <p className="mt-1 text-sm text-ink-muted">
-                            {job.location} · {job.employmentType} · Tuyển {job.headcount} · Hạn nộp {formatDate(job.deadline)}
-                          </p>
-                        </div>
-                        {job.salaryRange && (
-                          <p className="text-sm font-medium tabular-nums text-ink sm:w-44 sm:text-right">{job.salaryRange}</p>
-                        )}
-                        <Button variant="outline" onClick={() => openApply(job)} className="self-start sm:self-auto">
-                          Ứng tuyển ngay
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+          )}
+
+          {data && data.items.length > 0 && (
+            <>
+              <div className="space-y-10">
+                {groupByDepartment(data.items).map((group) => (
+                  <div key={group.name}>
+                    <h3 className="mb-3 flex items-baseline gap-2 text-sm font-semibold">
+                      {group.name}
+                      <span className="font-normal text-ink-subtle">{group.jobs.length} vị trí</span>
+                    </h3>
+                    <ul className={`divide-y divide-line overflow-hidden rounded-2xl ${GLASS_PANEL}`}>
+                      {group.jobs.map((job) => (
+                        <li key={job.id}>
+                          <article className="flex flex-col gap-3 px-5 py-5 transition-colors hover:bg-white/60 sm:flex-row sm:items-center sm:gap-6">
+                            <header className="min-w-0 flex-1">
+                              <h4 className="text-[17px] font-semibold text-ink">{job.title}</h4>
+                              <p className="mt-1 text-sm text-ink-muted">
+                                {job.location} · {job.workMode} · Tuyển {job.headcount} · Hạn nộp{' '}
+                                {formatDate(job.deadline)}
+                              </p>
+                            </header>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <Link
+                                to={`/jobs/${job.id}`}
+                                className="inline-flex items-center gap-1 text-sm font-medium text-ink-muted transition-colors hover:text-brand"
+                              >
+                                Chi tiết vị trí
+                                <ArrowUpRight className="h-4 w-4" />
+                              </Link>
+                              <Button variant="outline" onClick={() => openApply(job)}>
+                                Ứng tuyển ngay
+                              </Button>
+                            </div>
+                          </article>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              <nav aria-label="Phân trang" className="flex items-center justify-center gap-4 pt-8">
+                <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  Trang trước
+                </Button>
+                <span className="text-sm tabular-nums text-ink-muted">
+                  Trang {data.page} / {totalPages}
+                </span>
+                <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+                  Trang sau
+                </Button>
+              </nav>
+            </>
           )}
         </div>
       </section>
@@ -270,7 +261,7 @@ export const JobBoard: React.FC = () => {
       <ApplyModal
         isOpen={isApplyModalOpen}
         onClose={() => setIsApplyModalOpen(false)}
-        preselectedJob={selectedJobForApply}
+        preselectedJob={selectedJob}
       />
     </div>
   );

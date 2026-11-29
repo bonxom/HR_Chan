@@ -5,7 +5,28 @@ from app.core.config import Settings
 from app.main import create_app
 
 EXPECTED_PATHS = {
+    "/api/v1/responses/resolve",
+    "/api/v1/responses/submit",
+    "/api/applications",
+    "/api/applications/counts",
+    "/api/applications/{application_id}",
+    "/api/applications/{application_id}/cv",
+    "/api/applications/{application_id}/interview-slots",
+    "/api/applications/{application_id}/invite",
+    "/api/applications/{application_id}/reject",
+    "/api/v1/applications/counts",
+    "/api/v1/applications/{application_id}",
+    "/api/v1/applications/{application_id}/cv",
+    "/api/v1/applications/{application_id}/interview-slots",
+    "/api/v1/applications/{application_id}/invite",
+    "/api/v1/applications/{application_id}/reject",
     "/health",
+    "/api/v1/candidates/submissions",
+    "/api/v1/interviews",
+    "/api/v1/applications/otp",
+    "/api/v1/applications",
+    "/api/v1/public/jobs",
+    "/api/v1/public/jobs/{job_id}",
     "/api/v1/auth/login",
     "/api/v1/auth/dev-login",
     "/api/v1/auth/csrf",
@@ -23,6 +44,14 @@ EXPECTED_PATHS = {
     "/api/v1/accounts/{account_id}/disable",
     "/api/v1/accounts/{account_id}/invitation",
     "/api/v1/audit-events",
+    "/api/v1/jobs",
+    "/api/v1/jobs/{job_id}",
+    "/api/v1/jobs/{job_id}/publish",
+    "/api/v1/jobs/{job_id}/close",
+    "/api/v1/jobs/{job_id}/criteria",
+    "/api/v1/jobs/{job_id}/criteria/versions",
+    "/api/v1/interviewers",
+    "/api/v1/departments",
 }
 
 
