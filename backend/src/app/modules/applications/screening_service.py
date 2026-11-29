@@ -46,6 +46,12 @@ REVIEW_REASONS = frozenset(
 )
 
 
+def attempt_timeout_seconds(settings: Settings) -> float:
+    if settings.llm_timeout_seconds <= 10:
+        return ATTEMPT_TIMEOUT_SECONDS
+    return 2 * settings.llm_timeout_seconds + PERSISTENCE_RESERVE_SECONDS
+
+
 class ScreeningService:
     def __init__(
         self,
@@ -60,8 +66,9 @@ class ScreeningService:
         self.settings = settings
 
     async def process(self, claim: ScreeningClaim) -> bool:
-        deadline = asyncio.get_running_loop().time() + ATTEMPT_TIMEOUT_SECONDS
-        reserve = min(PERSISTENCE_RESERVE_SECONDS, ATTEMPT_TIMEOUT_SECONDS / 2)
+        budget = attempt_timeout_seconds(self.settings)
+        deadline = asyncio.get_running_loop().time() + budget
+        reserve = min(PERSISTENCE_RESERVE_SECONDS, budget / 2)
         try:
             async with asyncio.timeout_at(deadline):
                 return await self._process_claim(claim, deadline - reserve)

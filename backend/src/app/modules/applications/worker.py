@@ -24,11 +24,12 @@ async def screen_due_batch(
 ) -> int:
     completed = 0
     service = ScreeningService(session_factory, storage, llm, settings)
+    lease_seconds = repository.claim_lease_seconds(settings)
     for _ in range(settings.screening_batch_size):
         if stopping is not None and stopping():
             break
         async with session_factory() as session:
-            claim = await repository.claim_due(session, clock.utcnow())
+            claim = await repository.claim_due(session, clock.utcnow(), lease_seconds=lease_seconds)
             await session.commit()
         if claim is None:
             break

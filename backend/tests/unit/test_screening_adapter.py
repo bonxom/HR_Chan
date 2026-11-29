@@ -488,3 +488,10 @@ async def test_cancellation_is_propagated_and_response_closed():
         assert stream.closed
     finally:
         await llm.aclose()
+
+
+async def test_adapter_timeout_bounds():
+    llm = adapter(lambda request: httpx.Response(200), timeout=1800)
+    await llm.aclose()
+    with pytest.raises(ValueError, match="timeout"):
+        adapter(lambda request: httpx.Response(200), timeout=1800.01)

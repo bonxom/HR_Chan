@@ -83,7 +83,7 @@ def test_blank_secretstr_is_unset():
         ("screening_batch_size", -1),
         ("llm_timeout_seconds", 0),
         ("llm_timeout_seconds", -1),
-        ("llm_timeout_seconds", 10.01),
+        ("llm_timeout_seconds", 1800.01),
         ("llm_timeout_seconds", float("nan")),
         ("llm_timeout_seconds", float("inf")),
     ],
@@ -91,6 +91,12 @@ def test_blank_secretstr_is_unset():
 def test_invalid_worker_limits_are_rejected(field, value):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **{field: value})
+
+
+def test_llm_timeout_accepts_up_to_30_minutes(monkeypatch):
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "1800")
+    settings = Settings(_env_file=None)
+    assert settings.llm_timeout_seconds == 1800.0
 
 
 @pytest.mark.parametrize("missing", ["base_url", "api_key", "model"])

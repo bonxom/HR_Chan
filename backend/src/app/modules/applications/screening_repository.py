@@ -1,5 +1,6 @@
 """Screening SQL. Services own transactions and release locks before AI calls."""
 
+import math
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
+from app.core.config import Settings
 from app.modules.applications.models import AiScoreStatus, Application, ApplicationStatus
 from app.modules.applications.screening_contracts import (
     CriterionSnapshot,
@@ -24,7 +26,18 @@ MAX_ATTEMPTS = 3
 CLAIM_LEASE_SECONDS = 180
 
 
-async def claim_due(session: AsyncSession, now: datetime) -> ScreeningClaim | None:
+def claim_lease_seconds(settings: Settings) -> int:
+    if settings.llm_timeout_seconds <= 10:
+        return CLAIM_LEASE_SECONDS
+    return max(CLAIM_LEASE_SECONDS, math.ceil(2 * settings.llm_timeout_seconds + 130))
+
+
+async def claim_due(
+    session: AsyncSession,
+    now: datetime,
+    *,
+    lease_seconds: int = CLAIM_LEASE_SECONDS,
+) -> ScreeningClaim | None:
     row = await session.scalar(
         select(Application)
         .where(
@@ -42,7 +55,7 @@ async def claim_due(session: AsyncSession, now: datetime) -> ScreeningClaim | No
     exhausted = row.ai_attempt_count >= MAX_ATTEMPTS
     row.ai_attempt_count = min(row.ai_attempt_count + 1, MAX_ATTEMPTS)
     row.ai_claim_token = uuid4()
-    row.ai_claim_expires_at = now + timedelta(seconds=CLAIM_LEASE_SECONDS)
+    row.ai_claim_expires_at = now + timedelta(seconds=lease_seconds)
     await session.flush()
     return ScreeningClaim(
         row.id, row.ai_claim_token, row.ai_attempt_count, row.ai_claim_expires_at, exhausted

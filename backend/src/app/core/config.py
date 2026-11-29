@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     model: str | None = None
     screening_interval_seconds: PositiveInt = 15
     screening_batch_size: PositiveInt = 5
-    llm_timeout_seconds: float = Field(default=10.0, gt=0, le=10, allow_inf_nan=False)
+    llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
 
     # Forwarded client IP headers are ignored unless a deployment opts in.
     trust_forwarded_for: bool = False

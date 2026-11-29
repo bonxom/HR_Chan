@@ -447,9 +447,9 @@ instruction to wait indefinitely once claimed.
 | --- | --- |
 | Screening interval | `SCREENING_INTERVAL_SECONDS=15`, positive seconds |
 | Batch size | `SCREENING_BATCH_SIZE=5`, positive applications processed sequentially per sweep |
-| Provider request timeout | `LLM_TIMEOUT_SECONDS=10`, positive and at most 10 seconds |
-| Overall attempt | 60 seconds including persistence, with the last 10 seconds reserved for writes |
-| Claim lease | 180 seconds |
+| Provider request timeout | `LLM_TIMEOUT_SECONDS=10`, positive and at most 1800 seconds |
+| Overall attempt | 60 seconds by default (scales to `2 * LLM_TIMEOUT_SECONDS + 10` when `> 10`), with the last 10 seconds reserved for writes |
+| Claim lease | 180 seconds by default (scales above the attempt budget when `LLM_TIMEOUT_SECONDS > 10`) |
 | Processing attempts | At most 3; retries delayed 30 then 120 seconds |
 | AI input | At most 60,000 extracted characters; any extraction truncation also fails |
 | Document reader | 5 MiB input; at most 50 PDF pages; 200,000 text characters, with a truncation flag on reaching the cap |

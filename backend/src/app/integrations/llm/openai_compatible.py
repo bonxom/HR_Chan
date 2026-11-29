@@ -114,8 +114,8 @@ class OpenAICompatibleScreeningLLM:
         root = _api_root(base_url)
         if not api_key.strip() or not model.strip():
             raise ValueError("Screening API key and model are required")
-        if not math.isfinite(timeout) or not 0 < timeout <= 10:
-            raise ValueError("Screening timeout must be positive and at most 10 seconds")
+        if not math.isfinite(timeout) or not 0 < timeout <= 1800:
+            raise ValueError("Screening timeout must be positive and at most 1800 seconds")
         self.model = model
         self._timeout = timeout
         self._url = root + "/chat/completions"

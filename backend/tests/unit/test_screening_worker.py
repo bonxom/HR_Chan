@@ -86,3 +86,36 @@ async def test_screening_shutdown_drains_inflight_and_logs_safely(harness, scree
     await asyncio.wait_for(task, 5)
     assert screening["closed"] == 1
     assert "RuntimeError" in caplog.text and "credential-secret-value" not in caplog.text
+
+
+async def test_attempt_and_lease_scale_with_long_llm_timeout(monkeypatch):
+    from app.core.config import Settings
+    from app.modules.applications import screening_repository, screening_service
+    from app.modules.applications.worker import screen_due_batch
+
+    default_settings = Settings(_env_file=None)
+    long_settings = Settings(_env_file=None, llm_timeout_seconds=1800)
+    assert screening_service.attempt_timeout_seconds(default_settings) == 60
+    assert screening_service.attempt_timeout_seconds(long_settings) == 3610
+    assert screening_repository.claim_lease_seconds(default_settings) == 180
+    assert screening_repository.claim_lease_seconds(long_settings) == 3730
+
+    seen_leases = []
+
+    class DummySession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def commit(self):
+            return None
+
+    async def fake_claim(session, now, *, lease_seconds=screening_repository.CLAIM_LEASE_SECONDS):
+        seen_leases.append(lease_seconds)
+        return None
+
+    monkeypatch.setattr(screening_repository, "claim_due", fake_claim)
+    await screen_due_batch(lambda: DummySession(), None, None, long_settings)
+    assert seen_leases == [3730]

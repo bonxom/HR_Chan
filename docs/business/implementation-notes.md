@@ -58,10 +58,11 @@ and preserves page/paragraph boundaries. Truncated or over-60,000-character AI
 input fails with `cv_too_long`. Parsing covers education, skills, experience and
 certificates, leaves absent facts empty/null, and never overwrites verified
 identity. Valid profiles survive scoring failures and can be reused.
-Provider faults use at most three attempts, delayed 30 then 120 seconds, with
-10-second provider calls and a 60-second overall attempt. The conflicting source
-evidence/OCR/budget descriptions below are retained as history, not open choices
-for the current feature.
+Provider faults use at most three attempts, delayed 30 then 120 seconds, defaulting
+to 10-second provider calls and a 60-second overall attempt (`LLM_TIMEOUT_SECONDS`
+is configurable up to 1800 seconds, scaling overall attempt and claim lease
+budgets accordingly). The conflicting source evidence/OCR/budget descriptions
+below are retained as history, not open choices for the current feature.
 
 UC1.08, UC2.08, NFR09, and NFR16 show CV excerpts and verification. Report
 §6.3 and the later score design in Figure 4.7 describe dropping evidence
