@@ -24,7 +24,9 @@ These rules apply across the repository.
 
 ## Documentation and Handoff
 
-- Write project documentation in English, except dedicated Vietnamese quick-start guides where established. Preserve tool-managed blocks when editing.
+- Write project documentation in English, except dedicated Vietnamese quick-start and
+  progress-tracking guides (`docs/guides/prototype-quickstart.md`, `docs/TIEN_DO_DU_AN.md`).
+  Preserve tool-managed blocks when editing.
 - Update the relevant guide, architectural description, and README links when structure
   or execution instructions change. Explain each directory's responsibility.
 - Keep each rule in one authoritative convention document; link to it elsewhere.

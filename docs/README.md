@@ -27,6 +27,7 @@ its handoffs and open decisions before writing a feature spec.
 | [Database conventions](engineering/conventions/database.md) | Schemas, transactions, migrations, and data preservation |
 | [Testing conventions](engineering/conventions/testing.md) | Red/Green, verification commands, test environments, and evidence |
 | [Architecture](architecture/overview.md) | Current system, implemented APIs, and remaining placeholders |
+| [Project progress (VI)](TIEN_DO_DU_AN.md) | Vietnamese progress tracker covering completed, mocked, and pending work |
 | [Prototype quick start](guides/prototype-quickstart.md) | Run the app and exercise the implemented flows |
 | [Authentication](guides/authentication.md) | Identities, sessions, CSRF, email, audit, and operations |
 | [Authentication decision](architecture/decisions/2026-11-15-stateful-jwt-authentication.md) | Why stateful JWT sessions were chosen |
