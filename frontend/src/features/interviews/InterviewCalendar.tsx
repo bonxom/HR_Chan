@@ -1,223 +1,298 @@
-import React, { useState, useEffect } from 'react';
-import { Video, Clock, User, UserCheck, ExternalLink } from 'lucide-react';
-import { mockStore } from '../../shared/services/mockStore';
-import { StatusBadge } from '../../shared/components/ui/Badge';
-import { Button } from '../../shared/components/ui/Button';
-import { Card } from '../../shared/components/ui/Card';
-import { Modal } from '../../shared/components/ui/Modal';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
-import { InterviewerEvaluationModal } from './InterviewerEvaluationModal';
-import { showToast } from '../../shared/components/ui/Toast';
+import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarClock, CalendarX, ClipboardCheck, Eye } from "lucide-react";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { describeApplicationError } from "@/features/applications/api";
+import { formatCompanyDateTime } from "@/features/applications/format";
+import { Badge } from "@/shared/components/ui/Badge";
+import { Button } from "@/shared/components/ui/Button";
+import { listInterviews } from "./api";
+import { InterviewGradingModal, InterviewProfileModal, OUTCOME_LABELS } from "./InterviewerEvaluationModal";
+import { CancelModal, RescheduleModal } from "./ManageInterviewModals";
+import type { InterviewPage, InterviewStatus, InterviewSummary, InterviewView } from "./types";
 
-export const InterviewCalendar: React.FC = () => {
-  const [interviews, setInterviews] = useState<any[]>(mockStore.getInterviews());
-  const [selectedInterview, setSelectedInterview] = useState<any | null>(null);
-  const [isEvaluationOpen, setIsEvaluationOpen] = useState(false);
-  const [isRescheduleOpen, setIsRescheduleOpen] = useState(false);
-  const [newSlot, setNewSlot] = useState('2026-11-17T15:00');
-  const [rescheduleNote, setRescheduleNote] = useState('');
+export const PAGE_SIZE = 20;
 
-  useEffect(() => {
-    const unsubscribe = mockStore.subscribe(() => {
-      setInterviews(mockStore.getInterviews());
-    });
-    return unsubscribe;
-  }, []);
+export const STATUS_LABELS: Record<
+  InterviewStatus,
+  { label: string; variant: "info" | "success" | "warning" | "danger" | "neutral" }
+> = {
+  SCHEDULED: { label: "Chờ xác nhận", variant: "info" },
+  CONFIRMED: { label: "Đã xác nhận", variant: "success" },
+  RESCHEDULE_REQUESTED: { label: "Yêu cầu đổi lịch", variant: "warning" },
+  CANCELLED: { label: "Đã hủy", variant: "danger" },
+  COMPLETED: { label: "Đã có kết quả", variant: "neutral" },
+};
 
-  const handleOpenEvaluation = (itv: any) => {
-    setSelectedInterview(itv);
-    setIsEvaluationOpen(true);
-  };
+const VIEW_LABELS: Record<InterviewView, string> = {
+  upcoming: "Sắp tới",
+  to_grade: "Chờ chấm",
+  graded: "Đã chấm",
+  overdue: "Quá hạn",
+};
 
-  const handleOpenReschedule = (itv: any) => {
-    setSelectedInterview(itv);
-    setIsRescheduleOpen(true);
-  };
+/** Red label for an overdue reschedule request or result, with the due time (company time). */
+export function OverdueBadge({ item }: { item: InterviewSummary }) {
+  if (!item.overdue) return null;
+  const text = item.rescheduleDueAt
+    ? `Quá hạn xếp lại lịch (hạn ${formatCompanyDateTime(item.rescheduleDueAt)})`
+    : `Quá hạn nhập kết quả (hạn ${formatCompanyDateTime(item.resultDueAt)})`;
+  return <span className="inline-block mt-1 font-semibold text-rose-700">{text}</span>;
+}
 
-  const handleConfirmReschedule = () => {
-    if (!selectedInterview) return;
-    mockStore.updateInterviewStatus(
-      selectedInterview.id,
-      'SCHEDULED',
-      rescheduleNote || 'HR đã xếp lại khung giờ mới trên Google Calendar'
+export function StatusBadge({ status }: { status: InterviewStatus }) {
+  return <Badge variant={STATUS_LABELS[status].variant}>{STATUS_LABELS[status].label}</Badge>;
+}
+
+/** Loading, error and empty states shared by the interview lists. */
+export function ListState({
+  query,
+  empty,
+  children,
+}: {
+  query: { isPending: boolean; isError: boolean; error: unknown; data?: InterviewPage; refetch: () => unknown };
+  empty: string;
+  children: (data: InterviewPage) => React.ReactNode;
+}) {
+  if (query.isPending) return <p className="p-6 text-sm text-slate-500">Đang tải...</p>;
+  if (query.isError || !query.data)
+    return (
+      <div className="p-6 space-y-3">
+        <p className="text-sm text-rose-600">{describeApplicationError(query.error)}</p>
+        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+          Thử lại
+        </Button>
+      </div>
     );
-    showToast({
-      type: 'success',
-      title: 'Đã xếp lại lịch phỏng vấn (UC3.04)',
-      message: 'Đường dẫn xác nhận cũ đã bị vô hiệu và đường dẫn mới đã được gửi tới ứng viên.',
-    });
-    setIsRescheduleOpen(false);
-  };
+  if (query.data.items.length === 0) return <p className="p-6 text-sm text-slate-500">{empty}</p>;
+  return <>{children(query.data)}</>;
+}
 
-  const handleCancelInterview = (itvId: number) => {
-    const reason = prompt('Nhập lý do hủy buổi phỏng vấn (bắt buộc):');
-    if (reason) {
-      mockStore.updateInterviewStatus(itvId, 'CANCELLED', reason);
-      showToast({
-        type: 'info',
-        title: 'Đã hủy buổi phỏng vấn (UC3.05)',
-        message: 'Hồ sơ đã quay về trạng thái Chờ HR duyệt để quyết định mời lại hoặc từ chối.',
-      });
-    }
-  };
+/** After grading or filtering empties the current page, move back to the last page with data. */
+export function useClampPage(page: number, total: number | undefined, setPage: (page: number) => void) {
+  useEffect(() => {
+    if (total === undefined) return;
+    const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (page > last) setPage(last);
+  }, [page, total, setPage]);
+}
+
+export function Pager({ page, total, onPage }: { page: number; total: number | undefined; onPage: (page: number) => void }) {
+  const totalPages = total === undefined ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE));
+  return (
+    <div className="flex items-center justify-end gap-3 text-xs text-slate-600">
+      <span>
+        Trang {page} / {totalPages}
+      </span>
+      <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        Trang trước
+      </Button>
+      <Button variant="outline" size="sm" disabled={total === undefined || page >= totalPages} onClick={() => onPage(page + 1)}>
+        Trang sau
+      </Button>
+    </div>
+  );
+}
+
+/** "Chấm điểm" when gradable, "Xem kết quả" when graded, nothing otherwise. */
+export function GradingAction({ item, onOpen }: { item: InterviewSummary; onOpen: () => void }) {
+  if (!item.result && !item.canEnterResult) return null;
+  const label = item.result ? "Xem kết quả" : "Chấm điểm";
+  return (
+    <Button
+      variant={item.result ? "outline" : "primary"}
+      size="sm"
+      onClick={onOpen}
+      leftIcon={<ClipboardCheck className="w-3.5 h-3.5" />}
+      aria-label={`${label} ${item.candidateName}`}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export function ResultCell({ item }: { item: InterviewSummary }) {
+  if (item.result) return <>{OUTCOME_LABELS[item.result.outcome]}</>;
+  if (item.canEnterResult) return <span className="font-semibold text-amber-700">Chờ chấm</span>;
+  return <>—</>;
+}
+
+interface Filters {
+  page: number;
+  dateFrom: string;
+  dateTo: string;
+  status: InterviewStatus | "";
+  view: InterviewView | "";
+}
+
+type Open = { item: InterviewSummary; kind: "profile" | "grading" | "reschedule" | "cancel" } | null;
+
+// Lịch phỏng vấn của HR: mọi buổi, lọc theo nhóm; xem hồ sơ và chấm điểm là hai thao tác riêng.
+export function InterviewCalendar() {
+  const { authorized } = useAuth();
+  const [filters, setFilters] = useState<Filters>({ page: 1, dateFrom: "", dateTo: "", status: "", view: "" });
+  const [open, setOpen] = useState<Open>(null);
+  const query = useQuery({
+    queryKey: ["interviews", "all", filters],
+    queryFn: () =>
+      authorized((token) =>
+        listInterviews(token, "all", {
+          page: filters.page,
+          pageSize: PAGE_SIZE,
+          dateFrom: filters.dateFrom || undefined,
+          dateTo: filters.dateTo || undefined,
+          status: filters.status || undefined,
+          view: filters.view || undefined,
+        }),
+      ),
+  });
+  const update = (patch: Partial<Filters>) => setFilters((current) => ({ ...current, ...patch, page: 1 }));
+  const setPage = useCallback((page: number) => setFilters((current) => ({ ...current, page })), []);
+  useClampPage(filters.page, query.data?.total, setPage);
 
   return (
     <div className="space-y-6">
-      <MockDataBanner description="Lịch phỏng vấn và các thao tác đổi lịch/hủy lịch đang dùng dữ liệu giả lập (mockStore)." />
       <div>
-        <h2 className="text-xl font-extrabold text-slate-900">Quản lý Lịch Phỏng vấn (Google Meet &amp; Calendar)</h2>
+        <h2 className="text-xl font-extrabold text-slate-900">Lịch phỏng vấn</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Theo dõi các buổi phỏng vấn, link phòng họp Google Meet và điều phối xếp lại lịch linh hoạt (UC3.01 &mdash; UC3.06).
+          Mọi buổi phỏng vấn của các tin tuyển dụng; xem hồ sơ ứng viên và kết quả chấm điểm.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {interviews.map((itv) => (
-          <Card key={itv.id} className="flex flex-col justify-between space-y-4">
-            <div>
-              <div className="flex items-start justify-between gap-2 mb-3">
-                <span className="text-xs font-bold text-slate-500">
-                  Cuộc hẹn #{itv.id}
-                </span>
-                <StatusBadge status={itv.status} />
-              </div>
-
-              <h3 className="font-bold text-slate-900 text-sm mb-1">{itv.application?.candidateName || 'Ứng viên'}</h3>
-              <p className="text-xs text-emerald-700 font-semibold mb-3">
-                {itv.application?.jobTitle || 'Vị trí tuyển dụng'}
-              </p>
-
-              <div className="space-y-2 text-xs text-slate-600 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="font-medium text-slate-800">
-                    {new Date(itv.startAt).toLocaleString('vi-VN', {
-                      weekday: 'short',
-                      day: '2-digit',
-                      month: '2-digit',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>Người phỏng vấn: <strong className="text-slate-800">{itv.interviewerName}</strong></span>
-                </div>
-
-                <div className="flex items-center gap-2 pt-1 border-t border-slate-200/60">
-                  <Video className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                  <a
-                    href={itv.meetLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-700 font-bold hover:underline inline-flex items-center gap-1"
-                  >
-                    <span>Vào phòng Google Meet</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-
-              {itv.result && (
-                <div className="mt-3 p-2.5 bg-teal-50 border border-teal-200 rounded-lg text-xs">
-                  <span className="text-slate-500">Kết quả đánh giá: </span>
-                  <strong className="text-teal-900">
-                    {itv.result === 'PASSED' ? 'Đạt' : itv.result === 'ABSENT' ? 'Vắng mặt' : 'Không đạt'}
-                  </strong>
-                  {itv.finalNote && <p className="text-xs text-teal-800 mt-1 italic">&ldquo;{itv.finalNote}&rdquo;</p>}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleOpenEvaluation(itv)}
-                leftIcon={<UserCheck className="w-3.5 h-3.5" />}
-              >
-                {itv.result ? 'Xem kết quả' : 'Chấm điểm PV'}
-              </Button>
-
-              {itv.status !== 'COMPLETED' && itv.status !== 'CANCELLED' && (
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleOpenReschedule(itv)}
-                    className="text-slate-600"
-                  >
-                    Xếp lại lịch
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleCancelInterview(itv.id)}
-                    className="text-rose-600 hover:bg-rose-50"
-                  >
-                    Hủy lịch
-                  </Button>
-                </div>
-              )}
-            </div>
-          </Card>
-        ))}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap gap-3 items-end text-xs">
+        <label className="space-y-1">
+          <span className="block font-semibold text-slate-600">Từ ngày</span>
+          <input
+            type="date"
+            value={filters.dateFrom}
+            onChange={(event) => update({ dateFrom: event.target.value })}
+            className="bg-white border border-slate-300 rounded-lg px-3 py-2"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block font-semibold text-slate-600">Đến ngày</span>
+          <input
+            type="date"
+            value={filters.dateTo}
+            onChange={(event) => update({ dateTo: event.target.value })}
+            className="bg-white border border-slate-300 rounded-lg px-3 py-2"
+          />
+        </label>
+        <select
+          aria-label="Nhóm"
+          value={filters.view}
+          onChange={(event) => update({ view: event.target.value as InterviewView | "" })}
+          className="bg-white border border-slate-300 rounded-lg px-3 py-2"
+        >
+          <option value="">Tất cả</option>
+          {(Object.keys(VIEW_LABELS) as InterviewView[]).map((view) => (
+            <option key={view} value={view}>
+              {VIEW_LABELS[view]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Trạng thái buổi"
+          value={filters.status}
+          onChange={(event) => update({ status: event.target.value as InterviewStatus | "" })}
+          className="bg-white border border-slate-300 rounded-lg px-3 py-2"
+        >
+          <option value="">Tất cả trạng thái</option>
+          {(Object.keys(STATUS_LABELS) as InterviewStatus[]).map((status) => (
+            <option key={status} value={status}>
+              {STATUS_LABELS[status].label}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Reschedule Modal (UC3.04) */}
-      <Modal
-        isOpen={isRescheduleOpen}
-        onClose={() => setIsRescheduleOpen(false)}
-        title="Xếp lại lịch phỏng vấn (UC3.04)"
-        subtitle="Chọn khung giờ mới trên Google Calendar và phát hành đường dẫn xác nhận mới"
-        maxWidth="md"
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Khung giờ mới (Trong giờ làm việc của công ty):
-            </label>
-            <input
-              type="datetime-local"
-              value={newSlot}
-              onChange={(e) => setNewSlot(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-xs"
-            />
-          </div>
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <ListState query={query} empty="Không có buổi phỏng vấn nào.">
+          {(data) => (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                  <tr>
+                    <th className="py-3 px-5">Thời gian</th>
+                    <th className="py-3 px-4">Ứng viên</th>
+                    <th className="py-3 px-4">Người phỏng vấn</th>
+                    <th className="py-3 px-4">Trạng thái</th>
+                    <th className="py-3 px-4">Kết quả</th>
+                    <th className="py-3 px-5 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {data.items.map((item) => (
+                    <tr key={item.id}>
+                      <td className="py-3 px-5 whitespace-nowrap">{formatCompanyDateTime(item.startAt)}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900">{item.candidateName}</div>
+                        <div className="text-slate-500">{item.jobTitle}</div>
+                        {item.rescheduleNote && (
+                          <div className="mt-1 text-amber-800">Xin đổi lịch: {item.rescheduleNote}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">{item.interviewerName}</td>
+                      <td className="py-3 px-4">
+                        <StatusBadge status={item.status} />
+                        <div>
+                          <OverdueBadge item={item} />
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <ResultCell item={item} />
+                      </td>
+                      <td className="py-3 px-5">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setOpen({ item, kind: "profile" })}
+                            leftIcon={<Eye className="w-3.5 h-3.5" />}
+                            aria-label={`Xem hồ sơ ${item.candidateName}`}
+                          >
+                            Xem hồ sơ
+                          </Button>
+                          <GradingAction item={item} onOpen={() => setOpen({ item, kind: "grading" })} />
+                          {item.canManage && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setOpen({ item, kind: "reschedule" })}
+                                leftIcon={<CalendarClock className="w-3.5 h-3.5" />}
+                                aria-label={`Xếp lại lịch ${item.candidateName}`}
+                              >
+                                Xếp lại lịch
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setOpen({ item, kind: "cancel" })}
+                                leftIcon={<CalendarX className="w-3.5 h-3.5" />}
+                                aria-label={`Hủy lịch ${item.candidateName}`}
+                              >
+                                Hủy lịch
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </ListState>
+      </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Ghi chú cho ứng viên:
-            </label>
-            <textarea
-              rows={2}
-              value={rescheduleNote}
-              onChange={(e) => setRescheduleNote(e.target.value)}
-              placeholder="Ví dụ: Người phỏng vấn điều chỉnh lịch bận đột xuất..."
-              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-xs"
-            />
-          </div>
+      <Pager page={filters.page} total={query.data?.total} onPage={setPage} />
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setIsRescheduleOpen(false)}>
-              Hủy
-            </Button>
-            <Button onClick={handleConfirmReschedule}>
-              Lưu &amp; Gửi email lịch mới
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Interviewer Evaluation Modal */}
-      <InterviewerEvaluationModal
-        isOpen={isEvaluationOpen}
-        onClose={() => setIsEvaluationOpen(false)}
-        interview={selectedInterview}
-      />
+      {open?.kind === "profile" && <InterviewProfileModal interviewId={open.item.id} onClose={() => setOpen(null)} />}
+      {open?.kind === "grading" && <InterviewGradingModal interviewId={open.item.id} onClose={() => setOpen(null)} />}
+      {open?.kind === "reschedule" && <RescheduleModal item={open.item} onClose={() => setOpen(null)} />}
+      {open?.kind === "cancel" && <CancelModal item={open.item} onClose={() => setOpen(null)} />}
     </div>
   );
-};
+}

@@ -1,5 +1,6 @@
 import type { AccountReadJson, AuthAccount } from "@/features/auth/types";
 import type { ApplicationDetailJson, ApplicationSummaryJson } from "@/features/applications/types";
+import type { InterviewDetailJson, InterviewSummaryJson } from "@/features/interviews/types";
 import type { JobDetailJson, JobSummaryJson } from "@/features/jobs/types";
 
 // Dữ liệu giả theo hợp đồng JSON để test UI/API mapping; không được dùng để
@@ -159,6 +160,60 @@ export function applicationDetailJson(
       { at: "2026-11-27T00:25:48.323301+00:00", actor_id: null, before: "SCORING", after: "PENDING_HR_REVIEW" },
     ],
     interview: null,
+    ...overrides,
+  };
+}
+
+export function interviewSummaryJson(overrides: Partial<InterviewSummaryJson> = {}): InterviewSummaryJson {
+  return {
+    id: 7,
+    application_id: 2,
+    start_at: "2026-12-02T01:00:00+00:00",
+    end_at: "2026-12-02T02:00:00+00:00",
+    status: "CONFIRMED",
+    meet_link: "https://meet.example/abc",
+    candidate_name: "Trần Thị Ứng Viên",
+    job_title: "Lập trình viên Frontend React",
+    interviewer_id: "iv-1",
+    interviewer_name: "Dev Interviewer",
+    application_status: "AWAITING_INTERVIEW_RESULT",
+    result: null,
+    can_enter_result: true,
+    reschedule_note: null,
+    application_version: 1,
+    can_manage: false,
+    reschedule_due_at: null,
+    result_due_at: null,
+    overdue: false,
+    ...overrides,
+  };
+}
+
+export function interviewDetailJson(overrides: Partial<InterviewDetailJson> = {}): InterviewDetailJson {
+  return {
+    ...interviewSummaryJson(),
+    candidate: { full_name: "Trần Thị Ứng Viên", email: "ung.vien@example.com", phone: "0900000000" },
+    ai_total_score: null,
+    criteria: [
+      {
+        id: 11,
+        name: "Python",
+        description: "Kinh nghiệm Python",
+        is_mandatory: true,
+        weight: "60.00",
+        ai_score: "50.00",
+        ai_comment: "Ổn",
+      },
+      {
+        id: 12,
+        name: "SQL",
+        description: "Thiết kế CSDL",
+        is_mandatory: false,
+        weight: 40,
+        ai_score: null,
+        ai_comment: null,
+      },
+    ],
     ...overrides,
   };
 }

@@ -10,7 +10,6 @@ import {
   AuditLog,
   SystemSettings,
   UserRole,
-  ApplicationStatus,
 } from '../types/models';
 
 const INITIAL_USERS: User[] = [
@@ -643,65 +642,6 @@ class MockStore {
     this.addAuditLog('DECISION', `Hồ sơ mới từ ${candidate.fullName} nộp vị trí #${jobId} (Điểm AI: ${score})`);
     this.notify();
     return newApp;
-  }
-
-  updateApplicationStatus(appId: number, status: ApplicationStatus, note?: string, rejectReason?: string) {
-    const app = this.applications.find((a) => a.id === appId);
-    if (app) {
-      app.status = status;
-      if (note) app.hrNote = note;
-      if (rejectReason) app.rejectReason = rejectReason;
-      this.addAuditLog('DECISION', `Cập nhật trạng thái hồ sơ #${appId} -> ${status}`, rejectReason || note);
-      this.notify();
-    }
-  }
-
-  // --- Interviews ---
-  getInterviews() {
-    return this.interviews.map((item) => {
-      const app = this.getApplicationById(item.applicationId);
-      const interviewer = this.users.find((u) => u.id === item.interviewerId);
-      return {
-        ...item,
-        application: app,
-        interviewerName: interviewer?.fullName || 'N/A',
-      };
-    });
-  }
-
-  updateInterviewStatus(interviewId: number, status: Interview['status'], note?: string) {
-    const itv = this.interviews.find((i) => i.id === interviewId);
-    if (itv) {
-      itv.status = status;
-      if (note) itv.rescheduleNote = note;
-      this.addAuditLog('DECISION', `Cập nhật buổi phỏng vấn #${interviewId} -> ${status}`);
-      this.notify();
-    }
-  }
-
-  submitInterviewEvaluation(interviewId: number, result: 'PASSED' | 'FAILED' | 'ABSENT', note: string) {
-    const itv = this.interviews.find((i) => i.id === interviewId);
-    if (itv) {
-      itv.status = 'COMPLETED';
-      itv.result = result;
-      itv.finalNote = note;
-
-      const app = this.applications.find((a) => a.id === itv.applicationId);
-      if (app) {
-        if (result === 'PASSED') {
-          app.status = 'INTERVIEW_PASSED';
-        } else if (result === 'ABSENT') {
-          app.status = 'INTERVIEW_FAILED';
-          app.rejectReason = 'Ứng viên vắng mặt buổi phỏng vấn';
-        } else {
-          app.status = 'INTERVIEW_FAILED';
-          app.rejectReason = 'Không đạt tiêu chí chuyên môn phỏng vấn';
-        }
-      }
-
-      this.addAuditLog('DECISION', `Chấm kết quả phỏng vấn #${interviewId} -> ${result}`, note);
-      this.notify();
-    }
   }
 
   // --- Probations & Tasks ---

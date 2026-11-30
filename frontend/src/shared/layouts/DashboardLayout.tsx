@@ -70,7 +70,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         { label: "Tổng quan Tuyển dụng", path: "/app/hr", icon: BarChart3 },
         { label: "Tin tuyển dụng & Tiêu chí", path: "/app/hr/jobs", icon: Briefcase },
         { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon },
-        { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar, isMock: true },
+        { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar },
         { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText, isMock: true },
       ],
     });
@@ -79,8 +79,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Phỏng vấn",
       items: [
-        { label: "Lịch phỏng vấn của tôi", path: "/app/interviewer", icon: Calendar, isMock: true },
-        { label: "Chấm điểm phỏng vấn", path: "/app/interviewer/evaluations", icon: UserCheck, isMock: true },
+        { label: "Lịch phỏng vấn của tôi", path: "/app/interviewer", icon: Calendar },
+        { label: "Chấm điểm phỏng vấn", path: "/app/interviewer/evaluations", icon: UserCheck },
       ],
     });
   }

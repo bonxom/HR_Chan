@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Clock, Eye, MailWarning, RefreshCw, Search, Users } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -7,7 +7,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { describeApplicationError, listApplications } from "./api";
 import { ApplicationReviewModal } from "./ApplicationReviewModal";
-import { ScoreCell, countOf, interviewingCount, isOverdue, useApplicationCounts } from "./display";
+import { SCORING_POLL_MS, ScoreCell, countOf, interviewingCount, isOverdue, useApplicationCounts } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
 import type { ApplicationStatus } from "./types";
 
@@ -137,7 +137,22 @@ export function ApplicationPipeline() {
           status: filters.status || undefined,
         }),
       ),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === "SCORING") ? SCORING_POLL_MS : false,
   });
+
+  // Worker đổi trạng thái hồ sơ (chấm điểm xong) thì số đếm đổi; tải lại bảng để hồ sơ hiện
+  // đúng cả khi đang lọc theo trạng thái mà trang hiện tại không có hồ sơ đang chấm.
+  const counts = useApplicationCounts();
+  const countsKey = counts.data ? JSON.stringify(counts.data.byStatus) : null;
+  const lastCounts = useRef<string | null>(null);
+  useEffect(() => {
+    if (countsKey === null) return;
+    if (lastCounts.current !== null && lastCounts.current !== countsKey) {
+      void queryClient.invalidateQueries({ queryKey: ["applications", "list"] });
+    }
+    lastCounts.current = countsKey;
+  }, [countsKey, queryClient]);
 
   const data = listQuery.data;
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;

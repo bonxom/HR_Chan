@@ -13,6 +13,7 @@ import { HrJobManagement } from '@/features/jobs/HrJobManagement';
 import { ApplicationPipeline } from '@/features/applications/ApplicationPipeline';
 import { InterviewCalendar } from '@/features/interviews/InterviewCalendar';
 import { InterviewerDashboard } from '@/features/interviews/InterviewerDashboard';
+import { InterviewerEvaluations } from '@/features/interviews/InterviewerEvaluations';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 
 // Manager & Trainee Features
@@ -81,7 +82,7 @@ const browserRouter = createBrowserRouter([
       { path: 'interviewer', element: section(<InterviewerDashboard />, { roles: ['INTERVIEWER'] }) },
       {
         path: 'interviewer/evaluations',
-        element: section(<InterviewerDashboard />, { roles: ['INTERVIEWER'] }),
+        element: section(<InterviewerEvaluations />, { roles: ['INTERVIEWER'] }),
       },
 
       // Manager Workspace
