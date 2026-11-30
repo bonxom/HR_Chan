@@ -751,3 +751,41 @@ async def test_recovery_leaves_queued_and_finished_rows_alone(
     assert await recover(session_factory, after=timedelta(days=1)) == 0
     assert (await outbox_row(session_factory, queued)).status == "PENDING"
     assert (await outbox_row(session_factory, sent)).status == "SENT"
+
+
+async def test_api_startup_adds_missing_templates_without_overwriting(
+    seeded, session_factory, settings, monkeypatch
+) -> None:
+    from app.main import create_app
+    from app.modules.notifications import seeds
+
+    monkeypatch.setattr("app.main.ensure_email_templates", seeds.ensure_email_templates)
+    async with session_factory.begin() as session:
+        await session.execute(
+            text("DELETE FROM email_templates WHERE code IN ('THANK_YOU','INTERVIEW_CANCELLED')")
+        )
+        await session.execute(
+            text("UPDATE email_templates SET subject='Admin đã sửa' WHERE code='INTERVIEW_INVITE'")
+        )
+
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        pass
+
+    async with session_factory() as session:
+        codes = set(await session.scalars(text("SELECT code FROM email_templates")))
+        subject = await session.scalar(
+            text("SELECT subject FROM email_templates WHERE code='INTERVIEW_INVITE'")
+        )
+    assert codes == set(EXPECTED_REQUIRED_VARS)
+    assert subject == "Admin đã sửa"
+
+
+async def test_startup_seed_never_blocks_startup(monkeypatch) -> None:
+    from app.modules.notifications import seeds
+
+    class Broken:
+        def begin(self):
+            raise OSError("database down")
+
+    assert await seeds.ensure_email_templates(Broken()) == 0

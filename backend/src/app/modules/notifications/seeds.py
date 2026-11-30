@@ -5,6 +5,7 @@ overwritten. Every required variable appears in the body (trigger
 ``trg_template_required_vars`` checks it again in the database).
 """
 
+import logging
 from dataclasses import dataclass
 
 from sqlalchemy import func
@@ -13,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.notifications.models import EmailTemplate
 from app.modules.notifications.schemas import TemplateCode
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -184,4 +187,21 @@ async def seed_email_templates(session: AsyncSession) -> int:
         )
         if result.scalar_one_or_none() is not None:
             inserted += 1
+    return inserted
+
+
+async def ensure_email_templates(session_factory) -> int:
+    """Startup step for the API and the worker: add templates missing after a deploy.
+
+    Never overwrites edited templates; a database error is logged and does not stop startup
+    (`seed-email-templates` remains available for operators).
+    """
+    try:
+        async with session_factory.begin() as session:
+            inserted = await seed_email_templates(session)
+    except Exception as exc:
+        logger.warning("Email templates not checked at startup (%s)", type(exc).__name__)
+        return 0
+    if inserted:
+        logger.info("Added %d missing email template(s) at startup", inserted)
     return inserted

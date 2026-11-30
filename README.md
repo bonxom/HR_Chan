@@ -76,7 +76,9 @@ uv run python -m app.cli seed-email-templates
 uv run python -m app.cli bootstrap-admin   --email admin@sis.hust.edu.vn   --name 'Initial Administrator'
 ```
 
-`bootstrap-admin` refuses to run once any Admin exists. For one-click logins (Admin,
+The API and the worker also add any missing templates at startup (edited templates are
+never overwritten), so pulling a branch with new emails only needs a restart after the
+migration. `bootstrap-admin` refuses to run once any Admin exists. For one-click logins (Admin,
 HR, Interviewer, Manager, Trainee) on a development database only, set
 `DEV_LOGIN_ENABLED=true` and `DEV_SEED_ENABLED=true` in `backend/.env`, then run
 `uv run python -m app.cli seed-dev-accounts`; see the

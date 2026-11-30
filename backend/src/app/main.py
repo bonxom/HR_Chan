@@ -18,6 +18,7 @@ from app.integrations.factories import (
     build_google_workspace,
     build_scanner,
 )
+from app.modules.notifications.seeds import ensure_email_templates
 
 
 def create_app(
@@ -50,6 +51,8 @@ def create_app(
         app.state.google_workspace = (
             google_workspace if google_workspace is not None else build_google_workspace(config)
         )
+        # Thêm mẫu email còn thiếu sau khi triển khai bản mới (không ghi đè mẫu đã sửa).
+        await ensure_email_templates(app.state.session_factory)
         try:
             yield
         finally:

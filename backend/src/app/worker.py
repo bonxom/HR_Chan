@@ -27,6 +27,7 @@ from app.modules.applications.scoring import CvScoringService, score_pending_bat
 from app.modules.candidates.cleanup import cleanup_expired_submissions
 from app.modules.interviews.reminders import remind_overdue_interviews
 from app.modules.interviews.service import advance_started_interviews
+from app.modules.notifications.seeds import ensure_email_templates
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
 from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
@@ -278,6 +279,7 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     scheduler = AsyncIOScheduler()
     started = False
     try:
+        await ensure_email_templates(session_factory)
         await sweeper.run()
         scheduler.add_job(
             sweeper.run,

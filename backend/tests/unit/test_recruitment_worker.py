@@ -806,3 +806,22 @@ async def test_interview_reminder_is_scheduled_and_drained(
     hold.set()
     await asyncio.wait_for(task, TIMEOUT)
     assert last_index(harness.events, "remind.done") < harness.events.index("engine.dispose")
+
+
+async def test_worker_adds_missing_email_templates_at_startup(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import worker
+
+    factories: list[object] = []
+
+    async def fake_ensure(session_factory) -> int:
+        factories.append(session_factory)
+        return 0
+
+    monkeypatch.setattr(worker, "ensure_email_templates", fake_ensure)
+    stop, task = await start_worker(harness, worker_settings())
+    await stop_worker(stop, task)
+
+    assert len(factories) == 1
+    assert factories[0] is harness.sweep_factories[0]
