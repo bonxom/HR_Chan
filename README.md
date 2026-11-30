@@ -140,6 +140,7 @@ Do not stop another service to free port 5432.
 | Login, sessions, password flows, Admin accounts and audit log | Real API |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
+| Job recommendations after a CV upload (UC2.03, `POST /api/v1/recommendations`) | Real API with a **deterministic keyword matcher** over the CV text (top 5 above `recommendation_threshold`, default 40), not an AI model |
 | CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
 | HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |

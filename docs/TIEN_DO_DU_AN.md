@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | **Xác thực & Phân quyền (`auth`)** | Hoàn thành (Real API) | JWT in-memory, refresh rotation cookie, CSRF, đổi/quên mật khẩu qua link email, RBAC backend. |
 | **Nhóm 1 — Tuyển dụng & Xét duyệt** | Hoàn thành phần lớn | Tin tuyển dụng, tiêu chí (`min_score`), pipeline, chi tiết điểm, tải CV, mời/từ chối chạy thật; phần **Báo cáo** còn `Mock UI`. |
-| **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; thiếu gợi ý việc làm (`UC2.03`) & tự động mời (`UC2.09`). |
+| **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; gợi ý việc làm (`UC2.03`) chạy thật bằng so khớp từ khóa; thiếu tự động mời (`UC2.09`). |
 | **Nhóm 3 — Phỏng vấn** | Mới có phần xem lịch HR | HR xem lịch (`/app/hr/interviews`) chạy thật (chỉ đọc); chưa có đổi/hủy lịch và toàn bộ luồng của Người phỏng vấn (`Mock UI`). |
 | **Nhóm 4 — Thử việc & Onboarding** | Mock UI / Chưa làm | Giao diện Manager/Trainee dùng `mockStore`; mới có bảng `probation_offers` làm FK. |
 | **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản, role và nhật ký kiểm toán chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc, Export audit. |
@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | `UC2.01` Nộp CV, kiểm tra định dạng thật, quét virus & CAPTCHA | Hoàn thành (Real API) | `POST /api/v1/candidates/submissions` kiểm tra PDF/DOCX (`pypdf`, `defusedxml`), ClamAV, Turnstile, mã hóa AES-GCM lưu cục bộ; worker dọn CV tạm quá 24h. |
 | `UC2.02` Trích xuất dữ liệu có cấu trúc từ CV | Hoàn thành (Real API) | `extract_cv_text` (PDF/DOCX) + LLM parser (`ParsedProfile` cache trong `cv_submissions.parsed_data`). |
-| `UC2.03` Gợi ý việc làm phù hợp cho ứng viên | Chưa làm | `modules/recommendations/` mới chỉ có router trống, schema và Protocol giữ chỗ. |
+| `UC2.03` Gợi ý việc làm phù hợp cho ứng viên | Hoàn thành (Real API) | `POST /api/v1/recommendations` so khớp từ khóa tất định giữa văn bản CV và tin đang mở (tối đa 5 tin đạt `recommendation_threshold`, mặc định 40, kèm lý do); bước gợi ý trong `ApplyModal`. Chưa dùng LLM/embedding (`JobMatcher` cho phép thay sau). |
 | `UC2.04` Xem danh sách & chi tiết tin công khai | Hoàn thành (Real API) | `GET /api/v1/public/jobs`, `JobBoard.tsx`, `JobDetail.tsx`. |
 | `UC2.05`–`UC2.07` Tạo hồ sơ ứng tuyển & xác thực/gửi lại OTP email | Hoàn thành (Real API) | `POST /api/v1/applications/otp`, `POST /api/v1/applications`, `ApplyModal.tsx`, `OtpModal.tsx`. |
 | `UC2.08` Chấm điểm CV tự động trong worker | Hoàn thành (Real API) | Worker (`screening_service.py`) dùng `OpenAICompatibleScreeningLLM`, đối chiếu `evidence_quote`, durable claim/retry 3 lần, lưu `ai_result` + `application_scores` + `review_due_at` và nhắc HR quá hạn (`reminders.py`). Nếu chưa cấu hình `BASE_URL`/`API_KEY`/`MODEL`, chuyển HR duyệt tay với mã `llm_not_configured`. |
@@ -112,5 +112,5 @@
 
 1. **Hoàn thiện Nhóm 3 (Phỏng vấn)**: API & UI đổi lịch / hủy lịch cho HR; màn hình lịch cá nhân và chấm kết quả phỏng vấn cho `INTERVIEWER`.
 2. **Hoàn thiện Nhóm 4 & kết nối cuối Nhóm 2**: tạo `probation_offers`, phản hồi offer qua `/r/{token}`, cấp tài khoản thử việc (`UC2.11`–`UC2.12`), giao task & kết luận thử việc.
-3. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; triển khai `modules/recommendations/` (`UC2.03`).
+3. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; nâng `UC2.03` từ so khớp từ khóa lên LLM/embedding.
 4. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.

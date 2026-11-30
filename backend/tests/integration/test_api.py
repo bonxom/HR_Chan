@@ -7,6 +7,7 @@ from app.main import create_app
 EXPECTED_PATHS = {
     "/api/v1/responses/resolve",
     "/api/v1/responses/submit",
+    "/api/v1/recommendations",
     "/api/applications",
     "/api/applications/counts",
     "/api/applications/{application_id}",
