@@ -93,7 +93,8 @@ uv run python -m app.worker
 ```
 
 The worker delivers queued email, scores submitted CVs, closes expired postings,
-expires candidate response links and retries calendar cancellations. **It also
+expires candidate response links, retries calendar cancellations and emails daily
+overdue digests (reviews, reschedule requests, interview results). **It also
 permanently deletes CLOSED postings two years after closing, immediately at
 startup**; back up any database with data you need before starting it. Restart the
 API and worker after editing `backend/.env`.
@@ -137,10 +138,11 @@ Do not stop another service to free port 5432.
 | CV scoring | Runs in the worker with a **deterministic demo scorer**, not a real AI model |
 | HR review, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart | Real API (`/api/v1/applications/counts`, list, jobs); upcoming interviews not shown yet |
+| Interview schedule (HR), assigned interviews (interviewer), interview result with thank-you email, HR reschedule and cancel (`/api/v1/interviews`) | Real API; the worker emails a daily digest of overdue reschedule requests and results |
 | Candidate responses at `/r/{token}` (interview confirm/decline/reschedule, talent-pool consent) | Real API |
 | Google Calendar/Meet | Development fake stored in `FAKE_GOOGLE_DB_PATH`; no real Google events |
-| HR handling of reschedule requests, consent withdrawal | Not implemented |
-| Other workspace screens (interviews, probation, reports; marked MOCK) | Bundled demonstration data |
+| Consent withdrawal | Not implemented |
+| Other workspace screens (probation, reports; marked MOCK) | Bundled demonstration data |
 
 Screens marked MOCK are not backed by protected APIs; authentication and
 authorization apply to their navigation only.

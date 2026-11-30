@@ -53,7 +53,14 @@ Do not revert to root-level `src/app`, `src/pages`, `src/components`, `src/hooks
   slots, invite); binary downloads go through `apiBlob` in the shared client, which
   returns `filename: null` when `Content-Disposition` is unreadable (cross-origin).
   The HR overview (`/app/hr`) and the pipeline count cards read
-  `GET /api/v1/applications/counts` through `useApplicationCounts`. Do not add
+  `GET /api/v1/applications/counts` through `useApplicationCounts`. Interview screens
+  (`/app/hr/interviews`, `/app/interviewer*`) use `features/interviews/api.ts`; an
+  interviewer only calls `/interviews/mine`.
+  `/app/interviewer` is the schedule (`view=upcoming`, read-only profile with CV and Meet);
+  `/app/interviewer/evaluations` is grading (`view=to_grade`/`graded`, grading modal without CV
+  or Meet, `?interview=` opens one).
+  HR reschedules or cancels from `/app/hr/interviews` when `can_manage` (`/interviews/{id}/slots`,
+  `/reschedule`, `/cancel`, sending the application `version`). Do not add
   sample Job requests or mock data to the API modules.
 
 Typecheck/build do not establish UI behavior. Follow the
