@@ -14,11 +14,12 @@ from sqlalchemy import (
     Index,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -77,6 +78,31 @@ class Interview(Base):
         ),
         Index(
             "interviews_one_active", "application_id", unique=True, postgresql_where=text(ACTIVE)
+        ),
+    )
+
+
+class PassFail(StrEnum):
+    PASS = "PASS"
+    FAIL = "FAIL"
+
+
+class InterviewResult(Base):
+    """Kết quả buổi phỏng vấn (migration 0009); một buổi một kết quả, không sửa sau khi lưu."""
+
+    __tablename__ = "interview_results"
+    interview_id: Mapped[int] = mapped_column(ForeignKey("interviews.id"), primary_key=True)
+    result: Mapped[PassFail | None] = mapped_column(Enum(PassFail, name="pass_fail"))
+    no_show: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    evaluation: Mapped[dict | None] = mapped_column(JSONB)
+    comment: Mapped[str | None] = mapped_column(Text)
+    entered_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"))
+    entered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("no_show = (result IS NULL)", name="interview_results_noshow_xor"),
+        CheckConstraint(
+            "comment IS NULL OR char_length(comment) <= 2000",
+            name="interview_results_comment_check",
         ),
     )
 

@@ -89,6 +89,18 @@ EXPECTED_REQUIRED_VARS = {
         "response_deadline",
     },
     "REJECT_THANK_YOU": {"full_name", "job_title", "consent_url", "response_deadline"},
+    "THANK_YOU": {"full_name", "job_title"},
+    "INTERVIEW_RESCHEDULED": {
+        "full_name",
+        "job_title",
+        "interview_time",
+        "meet_link",
+        "confirm_url",
+        "response_deadline",
+    },
+    "INTERVIEW_CANCELLED": {"full_name", "job_title", "interview_time"},
+    "INTERVIEW_UPDATE_INTERVIEWER": {"candidate_name", "job_title", "change"},
+    "INTERVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
     "REVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
 }
 
@@ -179,7 +191,6 @@ def test_future_template_codes_are_reserved_but_not_seeded() -> None:
 
     assert {code.value for code in TemplateCode} >= set(EXPECTED_REQUIRED_VARS) | {
         "INTERVIEW_INVITATION",
-        "THANK_YOU",
         "PROBATION_OFFER",
     }
 

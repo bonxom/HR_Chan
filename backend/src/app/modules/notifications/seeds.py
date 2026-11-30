@@ -71,12 +71,55 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ),
     ),
     TemplateSeed(
+        TemplateCode.INTERVIEW_RESCHEDULED,
+        "Lịch phỏng vấn mới – {job_title}",
+        "Xin chào {full_name},\nLịch phỏng vấn vị trí {job_title} đã được đổi sang"
+        " {interview_time}.\nTham gia qua {meet_link}\nXác nhận lịch mới tại {confirm_url}\n"
+        "Vui lòng phản hồi trước {response_deadline} (giờ Việt Nam). Link cũ không còn dùng được.",
+        (
+            "full_name",
+            "job_title",
+            "interview_time",
+            "meet_link",
+            "confirm_url",
+            "response_deadline",
+        ),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_CANCELLED,
+        "Hủy lịch phỏng vấn – {job_title}",
+        "Xin chào {full_name},\nBuổi phỏng vấn vị trí {job_title} lúc {interview_time} đã bị hủy."
+        "\nBộ phận tuyển dụng sẽ liên hệ lại với bạn. Xin lỗi vì sự bất tiện này.",
+        ("full_name", "job_title", "interview_time"),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_UPDATE_INTERVIEWER,
+        "Thay đổi lịch phỏng vấn – {candidate_name}",
+        "Buổi phỏng vấn ứng viên {candidate_name}, vị trí {job_title}: {change}.",
+        ("candidate_name", "job_title", "change"),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_OVERDUE_DIGEST,
+        "Nhắc việc phỏng vấn quá hạn",
+        "Xin chào {full_name},\nCó {overdue_count} buổi phỏng vấn đang quá hạn xử lý:\n"
+        "{overdue_list}",
+        ("full_name", "overdue_count", "overdue_list"),
+    ),
+    TemplateSeed(
         TemplateCode.REJECT_THANK_YOU,
         "Cảm ơn bạn đã ứng tuyển – {job_title}",
         "Xin chào {full_name},\nCảm ơn bạn đã quan tâm đến vị trí {job_title}.\n"
         "Chúng tôi mong được gặp bạn trong đợt tuyển dụng phù hợp tiếp theo.\n"
         "Đồng ý lưu hồ sơ tại {consent_url} trước {response_deadline} (giờ Việt Nam).",
         ("full_name", "job_title", "consent_url", "response_deadline"),
+    ),
+    # Ứng viên đã đồng ý lưu hồ sơ (còn hiệu lực): thư cảm ơn không kèm link.
+    TemplateSeed(
+        TemplateCode.THANK_YOU,
+        "Cảm ơn bạn đã ứng tuyển – {job_title}",
+        "Xin chào {full_name},\nCảm ơn bạn đã quan tâm đến vị trí {job_title}.\n"
+        "Chúng tôi mong được gặp bạn trong đợt tuyển dụng phù hợp tiếp theo.",
+        ("full_name", "job_title"),
     ),
     TemplateSeed(
         TemplateCode.REVIEW_OVERDUE_DIGEST,

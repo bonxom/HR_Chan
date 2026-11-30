@@ -16,6 +16,45 @@ from app.modules.interviews.models import Interview
 from app.modules.notifications.service import NotificationService
 
 
+async def queue_consent_thank_you(session, settings, application_id, candidate, job, now):
+    """Cấp link đồng ý lưu hồ sơ và xếp thư cảm ơn kèm link (từ chối, không đạt phỏng vấn).
+
+    Chạy trong giao dịch của nơi gọi; lỗi làm nơi gọi rollback toàn bộ.
+    """
+    from app.core.response_links import ResponseLinkService
+
+    deadline = await session.scalar(
+        text(
+            "SELECT working_deadline(:at,value::integer) FROM system_settings"
+            " WHERE key='response_deadline_days'"
+        ),
+        {"at": now},
+    )
+    if deadline is None:
+        raise AppError("Thiếu cấu hình hạn phản hồi", 503, "configuration_error")
+    link = await ResponseLinkService(session, settings.public_base_url).issue(
+        purpose="TALENT_POOL_CONSENT",
+        application_id=application_id,
+        expires_at=deadline,
+        now=now,
+    )
+    await NotificationService(settings).enqueue(
+        session,
+        template_code="REJECT_THANK_YOU",
+        to=candidate.email,
+        vars=dict(
+            full_name=candidate.full_name,
+            job_title=job.title,
+            consent_url=link.url,
+            response_deadline=deadline.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime(
+                "%d/%m/%Y %H:%M"
+            ),
+        ),
+        secret_vars={"consent_url"},
+        application_id=application_id,
+    )
+
+
 async def audit_access(session, actor_id, action, application_id=None):
     await record_event(
         session,
@@ -152,8 +191,6 @@ class ApplicationReviewService:
         return content, cv.cv_mime_type, headers
 
     async def reject(self, actor_id, application_id, payload, settings):
-        from app.core.response_links import ResponseLinkService
-
         try:
             application, candidate, _, job = await self._load(application_id, lock=True)
             if application.version != payload.version:
@@ -161,35 +198,8 @@ class ApplicationReviewService:
             if application.status != ApplicationStatus.PENDING_HR_REVIEW:
                 raise AppError("Hồ sơ không còn chờ xét duyệt", 409, "invalid_application_state")
             now = clock.utcnow()
-            deadline = await self.session.scalar(
-                text(
-                    "SELECT working_deadline(:at,value::integer) FROM system_settings"
-                    " WHERE key='response_deadline_days'"
-                ),
-                {"at": now},
-            )
-            if deadline is None:
-                raise AppError("Thiếu cấu hình hạn phản hồi", 503, "configuration_error")
-            link = await ResponseLinkService(self.session, settings.public_base_url).issue(
-                purpose="TALENT_POOL_CONSENT",
-                application_id=application_id,
-                expires_at=deadline,
-                now=now,
-            )
-            await NotificationService(settings).enqueue(
-                self.session,
-                template_code="REJECT_THANK_YOU",
-                to=candidate.email,
-                vars=dict(
-                    full_name=candidate.full_name,
-                    job_title=job.title,
-                    consent_url=link.url,
-                    response_deadline=deadline.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime(
-                        "%d/%m/%Y %H:%M"
-                    ),
-                ),
-                secret_vars={"consent_url"},
-                application_id=application_id,
+            await queue_consent_thank_you(
+                self.session, settings, application_id, candidate, job, now
             )
             await self.session.execute(
                 text("SELECT set_config('app.actor_id', :actor, true)"), {"actor": str(actor_id)}

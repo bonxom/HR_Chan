@@ -1,0 +1,137 @@
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+
+from app.core.adapters import get_cv_storage
+from app.core.exceptions import AppError
+from app.core.security import CurrentPrincipal, HrPrincipal, SettingsDep, require_role
+from app.core.security import Principal as PrincipalType
+from app.db.session import SessionDep
+from app.modules.accounts.rules import AccountType, EmployeeRole
+from app.modules.interviews.manage_service import InterviewManageService
+from app.modules.interviews.schemas import CancelIn, InterviewFilters, RescheduleIn, ResultIn
+from app.modules.interviews.service import InterviewService
+
+router = APIRouter(prefix="/interviews", tags=["interviews"])
+InterviewId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
+InterviewerPrincipal = Annotated[PrincipalType, Depends(require_role(EmployeeRole.INTERVIEWER))]
+
+
+def _employee(principal):
+    # Admin không xem dữ liệu nghiệp vụ; quyền theo buổi được kiểm tra trong service.
+    if principal.account_type is not AccountType.EMPLOYEE or not (
+        {EmployeeRole.HR, EmployeeRole.INTERVIEWER} & set(principal.roles)
+    ):
+        raise AppError("Bạn không có quyền thực hiện chức năng này", 403, "forbidden")
+    return principal
+
+
+def _no_store(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get("")
+async def list_interviews(
+    principal: HrPrincipal,
+    session: SessionDep,
+    filters: Annotated[InterviewFilters, Query()],
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewService(session).list(filters)
+
+
+@router.get("/mine")
+async def list_my_interviews(
+    principal: InterviewerPrincipal,
+    session: SessionDep,
+    filters: Annotated[InterviewFilters, Query()],
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewService(session).list(filters, interviewer_id=principal.account_id)
+
+
+@router.get("/{interview_id}")
+async def interview_detail(
+    interview_id: InterviewId, principal: CurrentPrincipal, session: SessionDep, response: Response
+):
+    _no_store(response)
+    return await InterviewService(session).detail(_employee(principal), interview_id)
+
+
+@router.get("/{interview_id}/cv")
+async def interview_cv(
+    interview_id: InterviewId,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    storage=Depends(get_cv_storage),  # noqa: B008
+):
+    content, mime, headers = await InterviewService(session).download_cv(
+        _employee(principal), interview_id, storage
+    )
+    return Response(content=content, media_type=mime, headers=headers)
+
+
+@router.post("/{interview_id}/result")
+async def enter_result(
+    interview_id: InterviewId,
+    payload: ResultIn,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+):
+    return await InterviewService(session).enter_result(
+        _employee(principal), interview_id, payload, settings
+    )
+
+
+def _manage(session, settings, request):
+    return InterviewManageService(
+        session, settings, request.app.state.google_workspace, request.app.state.session_factory
+    )
+
+
+@router.get("/{interview_id}/slots")
+async def reschedule_slots(
+    interview_id: InterviewId,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    date_from: date,
+    date_to: date,
+):
+    try:
+        return await _manage(session, settings, request).slots(interview_id, date_from, date_to)
+    finally:
+        await session.rollback()
+
+
+@router.post("/{interview_id}/reschedule")
+async def reschedule(
+    interview_id: InterviewId,
+    payload: RescheduleIn,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+):
+    return await _manage(session, settings, request).reschedule(
+        principal.account_id, interview_id, payload
+    )
+
+
+@router.post("/{interview_id}/cancel")
+async def cancel(
+    interview_id: InterviewId,
+    payload: CancelIn,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+):
+    return await _manage(session, settings, request).cancel(
+        principal.account_id, interview_id, payload
+    )

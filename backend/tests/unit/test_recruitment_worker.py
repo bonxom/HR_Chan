@@ -717,3 +717,92 @@ async def test_stop_lets_an_in_flight_purge_finish_before_dispose(harness: Harne
     assert "purge.cancelled" not in harness.events
     assert last_index(harness.events, "purge.done") < harness.events.index("engine.dispose")
     assert all(not scheduler.running for scheduler in harness.schedulers)
+
+
+async def test_stop_waits_for_an_in_flight_interview_advance_before_dispose(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import worker
+
+    calls: list[int] = []
+    held = asyncio.Event()
+    hold = asyncio.Event()
+
+    async def fake_advance(session_factory) -> int:
+        calls.append(1)
+        if len(calls) == 1:  # lượt chạy ngay khi khởi động
+            return 0
+        harness.events.append("advance")
+        held.set()
+        await hold.wait()
+        harness.events.append("advance.done")
+        return 0
+
+    monkeypatch.setattr(worker, "advance_started_interviews", fake_advance)
+    stop, task = await start_worker(harness, worker_settings())
+
+    def advance_job():
+        jobs = harness.scheduler.jobs
+        return next(
+            (j for j in jobs if j.options.get("id") == worker.INTERVIEW_ADVANCE_JOB_ID), None
+        )
+
+    for _ in range(200):
+        if advance_job() is not None and calls:
+            break
+        await asyncio.sleep(0)
+    harness.background.append(asyncio.ensure_future(invoke(advance_job())))
+    await asyncio.wait_for(held.wait(), TIMEOUT)
+
+    stop.set()
+    await let_loop_run()
+    assert not task.done()
+    assert harness.engine.disposed == 0
+
+    hold.set()
+    await asyncio.wait_for(task, TIMEOUT)
+    assert last_index(harness.events, "advance.done") < harness.events.index("engine.dispose")
+
+
+async def test_interview_reminder_is_scheduled_and_drained(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import worker
+
+    calls: list[int] = []
+    held = asyncio.Event()
+    hold = asyncio.Event()
+
+    async def fake_remind(session_factory, settings) -> int:
+        calls.append(1)
+        if len(calls) == 1:  # lượt chạy ngay khi khởi động
+            return 0
+        harness.events.append("remind")
+        held.set()
+        await hold.wait()
+        harness.events.append("remind.done")
+        return 0
+
+    monkeypatch.setattr(worker, "remind_overdue_interviews", fake_remind)
+    stop, task = await start_worker(harness, worker_settings())
+
+    def job():
+        jobs = harness.scheduler.jobs
+        return next(
+            (j for j in jobs if j.options.get("id") == worker.INTERVIEW_REMINDER_JOB_ID), None
+        )
+
+    for _ in range(200):
+        if job() is not None and calls:
+            break
+        await asyncio.sleep(0)
+    assert interval_seconds(job()) == 30
+    harness.background.append(asyncio.ensure_future(invoke(job())))
+    await asyncio.wait_for(held.wait(), TIMEOUT)
+
+    stop.set()
+    await let_loop_run()
+    assert not task.done()
+    hold.set()
+    await asyncio.wait_for(task, TIMEOUT)
+    assert last_index(harness.events, "remind.done") < harness.events.index("engine.dispose")

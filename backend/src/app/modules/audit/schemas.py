@@ -12,6 +12,7 @@ from app.modules.audit.models import AuditEvent, AuditOutcome
 
 METADATA_ALLOWLIST = frozenset(
     {
+        "interview_id",
         "reason",
         "roles",
         "previous_roles",
@@ -78,9 +79,12 @@ class AuditAction(StrEnum):
     APPLICATION_VIEWED = "application.viewed"
     APPLICATION_CV_DOWNLOADED = "application.cv_downloaded"
     APPLICATION_REJECTED = "application.rejected"
+    INTERVIEW_RESULT_ENTERED = "interview.result_entered"
     INTERVIEW_CONFIRMED = "interview.confirmed"
     INTERVIEW_DECLINED = "interview.declined"
     INTERVIEW_RESCHEDULE_REQUESTED = "interview.reschedule_requested"
+    INTERVIEW_RESCHEDULED = "interview.rescheduled"
+    INTERVIEW_CANCELLED = "interview.cancelled"
     RESPONSE_EXPIRED = "response.expired"
     RESPONSE_INVALIDATED = "response.invalidated"
     TALENT_POOL_CONSENT_GRANTED = "talent_pool.consent_granted"

@@ -25,6 +25,8 @@ from app.integrations.factories import build_cv_storage, build_google_workspace,
 from app.modules.applications.reminders import remind_overdue_reviews
 from app.modules.applications.scoring import CvScoringService, score_pending_batch
 from app.modules.candidates.cleanup import cleanup_expired_submissions
+from app.modules.interviews.reminders import remind_overdue_interviews
+from app.modules.interviews.service import advance_started_interviews
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
 from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
@@ -41,8 +43,10 @@ CV_CLEANUP_JOB_ID = "cleanup-expired-cv-submissions"
 OTP_CLEANUP_JOB_ID = "purge-stale-otp-codes"
 SCORING_JOB_ID = "score-pending-applications"
 REVIEW_REMINDER_JOB_ID = "remind-overdue-reviews"
+INTERVIEW_REMINDER_JOB_ID = "remind-overdue-interviews"
 RESPONSE_EXPIRY_JOB_ID = "expire-response-links"
 CALENDAR_SYNC_JOB_ID = "retry-calendar-cancellations"
+INTERVIEW_ADVANCE_JOB_ID = "advance-started-interviews"
 
 
 async def close_expired_once(session_factory: async_sessionmaker[AsyncSession]) -> int:
@@ -183,6 +187,14 @@ class _ReviewReminder(_Sweeper):
             logger.error("Review reminders failed (%s)", type(exc).__name__)
 
 
+class _InterviewReminder(_ReviewReminder):
+    async def _sweep(self):
+        try:
+            await remind_overdue_interviews(self._session_factory, self._settings)
+        except Exception as exc:
+            logger.error("Interview reminders failed (%s)", type(exc).__name__)
+
+
 class _ResponseExpiry(_Sweeper):
     def __init__(self, session_factory, settings):
         super().__init__(session_factory)
@@ -193,6 +205,16 @@ class _ResponseExpiry(_Sweeper):
             await self._sweep_service.run()
         except Exception as exc:
             logger.error("Response expiry sweep failed (%s)", type(exc).__name__)
+
+
+class _InterviewAdvance(_Sweeper):
+    """Buổi đã xác nhận qua giờ bắt đầu → hồ sơ Chờ kết quả phỏng vấn."""
+
+    async def _sweep(self):
+        try:
+            await advance_started_interviews(self._session_factory)
+        except Exception as exc:
+            logger.error("Interview advance sweep failed (%s)", type(exc).__name__)
 
 
 class _CalendarSync(_Sweeper):
@@ -249,8 +271,10 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     )
     otp_purger = _OtpPurger(session_factory)
     review_reminder = _ReviewReminder(session_factory, settings)
+    interview_reminder = _InterviewReminder(session_factory, settings)
     response_expiry = _ResponseExpiry(session_factory, settings)
     calendar_sync = _CalendarSync(session_factory, build_google_workspace(settings))
+    interview_advance = _InterviewAdvance(session_factory)
     scheduler = AsyncIOScheduler()
     started = False
     try:
@@ -327,9 +351,19 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             coalesce=True,
         )
         await review_reminder.run()
+        scheduler.add_job(
+            interview_reminder.run,
+            "interval",
+            seconds=30,
+            id=INTERVIEW_REMINDER_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+        )
+        await interview_reminder.run()
         for runner, job_id in (
             (response_expiry, RESPONSE_EXPIRY_JOB_ID),
             (calendar_sync, CALENDAR_SYNC_JOB_ID),
+            (interview_advance, INTERVIEW_ADVANCE_JOB_ID),
         ):
             scheduler.add_job(
                 runner.run,
@@ -352,8 +386,10 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         await scorer.drain()
         await otp_purger.drain()
         await review_reminder.drain()
+        await interview_reminder.drain()
         await response_expiry.drain()
         await calendar_sync.drain()
+        await interview_advance.drain()
         if started:
             scheduler.shutdown(wait=False)
             # AsyncIOScheduler.shutdown is dispatched onto the loop; let it run.
