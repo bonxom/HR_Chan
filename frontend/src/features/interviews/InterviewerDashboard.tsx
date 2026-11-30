@@ -1,129 +1,125 @@
-import React, { useState, useEffect } from 'react';
-import { Video, Calendar, UserCheck, Eye, ExternalLink } from 'lucide-react';
-import { mockStore } from '../../shared/services/mockStore';
-import { Button } from '../../shared/components/ui/Button';
-import { Card } from '../../shared/components/ui/Card';
-import { StatusBadge } from '../../shared/components/ui/Badge';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
-import { InterviewerEvaluationModal } from './InterviewerEvaluationModal';
-import { MockApplicationReviewModal } from './MockApplicationReviewModal';
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { ClipboardCheck, Eye, Video } from "lucide-react";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { formatCompanyDate, formatCompanyTime } from "@/features/applications/format";
+import { Button } from "@/shared/components/ui/Button";
+import { listInterviews } from "./api";
+import { ListState, PAGE_SIZE, Pager, StatusBadge, useClampPage } from "./InterviewCalendar";
+import { InterviewProfileModal } from "./InterviewerEvaluationModal";
+import type { InterviewSummary } from "./types";
 
-export const InterviewerDashboard: React.FC = () => {
-  const [currentUser] = useState(mockStore.getCurrentUser());
-  const [interviews, setInterviews] = useState<any[]>([]);
-  const [selectedInterview, setSelectedInterview] = useState<any | null>(null);
-  const [isEvaluationOpen, setIsEvaluationOpen] = useState(false);
-  const [isDossierOpen, setIsDossierOpen] = useState(false);
+function byDay(items: InterviewSummary[]) {
+  const groups = new Map<string, InterviewSummary[]>();
+  for (const item of items) {
+    const day = formatCompanyDate(item.startAt);
+    groups.set(day, [...(groups.get(day) ?? []), item]);
+  }
+  return [...groups.entries()];
+}
 
-  useEffect(() => {
-    const update = () => {
-      // Filter interviews assigned to current interviewer (NFR36)
-      const all = mockStore.getInterviews();
-      const myInterviews = all.filter(
-        (i) => i.interviewerId === currentUser.id || currentUser.roles.includes('HR') || currentUser.roles.includes('ADMIN')
-      );
-      setInterviews(myInterviews);
-    };
+// Lịch của người phỏng vấn: chuẩn bị và tham dự buổi sắp tới; chấm điểm ở trang riêng.
+export function InterviewerDashboard() {
+  const { authorized } = useAuth();
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const query = useQuery({
+    queryKey: ["interviews", "mine", "upcoming", page],
+    queryFn: () => authorized((token) => listInterviews(token, "mine", { page, pageSize: PAGE_SIZE, view: "upcoming" })),
+  });
 
-    update();
-    return mockStore.subscribe(update);
-  }, [currentUser]);
-
+  useClampPage(page, query.data?.total, setPage);
+  // Buổi quá hạn nhập kết quả đã kết thúc nên không nằm trong lịch sắp tới: chỉ báo số lượng.
+  const overdue = useQuery({
+    queryKey: ["interviews", "mine", "overdue-count"],
+    queryFn: () => authorized((token) => listInterviews(token, "mine", { page: 1, pageSize: 1, view: "overdue" })),
+  });
+  const overdueCount = overdue.data?.total ?? 0;
   return (
     <div className="space-y-6">
-      <MockDataBanner description="Lịch phỏng vấn và chấm điểm của chuyên gia đang dùng dữ liệu giả lập (mockStore)." />
       <div>
-        <h2 className="text-xl font-extrabold text-slate-900">Lịch Phỏng Vấn Của Tôi (UC3.07)</h2>
+        <h2 className="text-xl font-extrabold text-slate-900">Lịch phỏng vấn của tôi</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Danh sách các buổi phỏng vấn bạn được chỉ định làm chuyên gia đánh giá. Chỉ truy cập hồ sơ trong phạm vi được giao (NFR36).
+          Các buổi sắp tới và đang diễn ra: xem hồ sơ ứng viên trước giờ phỏng vấn và vào phòng Meet.
         </p>
       </div>
 
-      <div className="space-y-4">
-        {interviews.map((itv) => (
-          <Card key={itv.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm text-slate-900">
-                  {itv.application?.candidateName || 'Ứng viên'}
-                </span>
-                <StatusBadge status={itv.status} />
-                {itv.result && (
-                  <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                    Kết quả: {itv.result === 'PASSED' ? 'Đạt' : itv.result === 'ABSENT' ? 'Vắng mặt' : 'Không đạt'}
-                  </span>
-                )}
-              </div>
+      {overdueCount > 0 && (
+        <Link
+          to="/app/interviewer/evaluations"
+          className="block p-3 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:underline"
+        >
+          Bạn có {overdueCount} buổi quá hạn nhập kết quả. Chấm điểm ngay
+        </Link>
+      )}
 
-              <div className="text-xs text-emerald-700 font-semibold">
-                {itv.application?.jobTitle} &bull; {itv.application?.department}
-              </div>
-
-              <div className="flex items-center gap-4 text-xs text-slate-500 pt-1">
-                <span className="flex items-center gap-1.5 font-medium">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  {new Date(itv.startAt).toLocaleString('vi-VN')}
-                </span>
-                <a
-                  href={itv.meetLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 text-sky-700 font-bold hover:underline"
-                >
-                  <Video className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Google Meet</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <ListState query={query} empty="Không có buổi phỏng vấn sắp tới.">
+          {(data) => (
+            <div className="divide-y divide-slate-100">
+              {byDay(data.items).map(([day, items]) => (
+                <section key={day} className="p-4 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-800">Ngày {day}</h3>
+                  <ul className="space-y-2">
+                    {items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-3 border border-slate-200 rounded-xl text-xs"
+                      >
+                        <div className="flex items-center gap-4">
+                          <span className="font-bold text-slate-900 whitespace-nowrap">
+                            {formatCompanyTime(item.startAt)}–{formatCompanyTime(item.endAt)}
+                          </span>
+                          <div>
+                            <div className="font-bold text-slate-900">{item.candidateName}</div>
+                            <div className="text-slate-500">{item.jobTitle}</div>
+                          </div>
+                          <StatusBadge status={item.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {item.meetLink && (
+                            <a
+                              href={item.meetLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline"
+                            >
+                              <Video className="w-3.5 h-3.5" /> Vào phòng Meet
+                            </a>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setOpenId(item.id)}
+                            leftIcon={<Eye className="w-3.5 h-3.5" />}
+                            aria-label={`Xem hồ sơ ${item.candidateName}`}
+                          >
+                            Xem hồ sơ
+                          </Button>
+                          {item.canEnterResult && (
+                            <Link
+                              to={`/app/interviewer/evaluations?interview=${item.id}`}
+                              aria-label={`Chấm điểm ${item.candidateName}`}
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-control bg-brand text-white font-medium hover:bg-brand-hover"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5" /> Chấm điểm
+                            </Link>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSelectedInterview(itv);
-                  setIsDossierOpen(true);
-                }}
-                leftIcon={<Eye className="w-3.5 h-3.5" />}
-              >
-                Hồ sơ &amp; Điểm AI
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setSelectedInterview(itv);
-                  setIsEvaluationOpen(true);
-                }}
-                leftIcon={<UserCheck className="w-3.5 h-3.5" />}
-              >
-                {itv.result ? 'Sửa đánh giá' : 'Nhập kết quả phỏng vấn'}
-              </Button>
-            </div>
-          </Card>
-        ))}
-
-        {interviews.length === 0 && (
-          <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
-            <Calendar className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h4 className="text-sm font-bold text-slate-700">Hiện tại bạn chưa có buổi phỏng vấn nào</h4>
-            <p className="text-xs text-slate-400 mt-1">Khi HR gán bạn vào tin tuyển dụng và ứng viên xác nhận, lịch sẽ hiển thị tại đây.</p>
-          </div>
-        )}
+          )}
+        </ListState>
       </div>
 
-      <InterviewerEvaluationModal
-        isOpen={isEvaluationOpen}
-        onClose={() => setIsEvaluationOpen(false)}
-        interview={selectedInterview}
-      />
+      <Pager page={page} total={query.data?.total} onPage={setPage} />
 
-      <MockApplicationReviewModal
-        isOpen={isDossierOpen}
-        onClose={() => setIsDossierOpen(false)}
-        application={selectedInterview?.application}
-      />
+      {openId !== null && <InterviewProfileModal interviewId={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
-};
-
+}

@@ -53,10 +53,14 @@ Do not revert to root-level `src/app`, `src/pages`, `src/components`, `src/hooks
   slots, invite); binary downloads go through `apiBlob` in the shared client, which
   returns `filename: null` when `Content-Disposition` is unreadable (cross-origin).
   The HR overview (`/app/hr`) and the pipeline count cards read
-  `GET /api/v1/applications/counts` through `useApplicationCounts`. The HR interview
-  schedule (`/app/hr/interviews`) and overview panel read `GET /api/v1/interviews` via
-  `features/interviews/api.ts`, while `InterviewerDashboard` still uses bundled mock
-  data (`MockApplicationReviewModal`). Candidate email response pages (`/r/:token`)
+  `GET /api/v1/applications/counts` through `useApplicationCounts`. Interview screens
+  (`/app/hr/interviews`, `/app/interviewer`, `/app/interviewer/evaluations`) and the HR
+  overview upcoming panel use `features/interviews/api.ts`; an interviewer only calls
+  `/interviews/mine`, `/app/interviewer` is the read-only schedule (`view=upcoming` with
+  CV and Meet), `/app/interviewer/evaluations` handles grading (`view=to_grade`/`graded`),
+  and HR reschedules or cancels from `/app/hr/interviews` when `can_manage`
+  (`/interviews/{id}/slots`, `/reschedule`, `/cancel`, sending the application `version`).
+  Candidate email response pages (`/r/:token`)
   live in `features/responses/` and clear the token from the browser URL after reading
   it. Do not add sample Job requests or mock data to the API modules.
 

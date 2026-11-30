@@ -1,10 +1,14 @@
 // Danh sách hồ sơ HR trên API giả: hàng, điểm null, đánh dấu, tìm kiếm, lọc, phân trang và thẻ đếm.
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
+import { AuthProvider } from "@/features/auth/AuthProvider";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedRequest, type RouteHandler } from "@/test/apiStub";
 import { accountJson, applicationSummaryJson } from "@/test/fixtures";
-import { COUNTS_ROUTE, applicationsRoute, countsRoute, params, renderPipeline } from "./testUtils";
+import { ApplicationPipeline } from "./ApplicationPipeline";
+import { COUNTS_ROUTE, applicationsRoute, countsJson, countsRoute, params, renderPipeline } from "./testUtils";
 
 const authRoutes: Record<string, RouteHandler> = {
   ...CSRF_ROUTE,
@@ -238,5 +242,82 @@ describe("ApplicationPipeline — thẻ đếm", () => {
     renderPipeline();
 
     expect(await screen.findByText("✨ Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
+  });
+});
+
+describe("ApplicationPipeline — số liệu không bị cũ", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("mở trang thì luôn tải lại số đếm dù bộ nhớ tạm còn hạn", async () => {
+    const { calls } = stubFetch(routes({ [COUNTS_ROUTE]: countsRoute(countsJson({ PENDING_HR_REVIEW: 1 })) }));
+    // Giống ứng dụng: staleTime 30 giây, số đếm cũ đã nằm sẵn trong bộ nhớ tạm.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    queryClient.setQueryData(["applications", "counts"], { total: 1, overdue: 0, byStatus: { SCORING: 1 } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <MemoryRouter>
+            <ApplicationPipeline />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("count-pending")).toHaveTextContent("1"));
+    expect(countCalls(calls)).toHaveLength(1);
+  });
+
+  it("còn hồ sơ đang chấm điểm thì tự tải lại thẻ đếm và danh sách tới khi chấm xong", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let scored = false;
+    const { calls } = stubFetch(
+      routes({
+        "GET /api/v1/applications": () =>
+          page([applicationSummaryJson({ status: scored ? "PENDING_HR_REVIEW" : "SCORING" })]),
+        [COUNTS_ROUTE]: () => jsonResponse(countsJson(scored ? { PENDING_HR_REVIEW: 1 } : { SCORING: 1 })),
+      }),
+    );
+    renderPipeline();
+    await waitFor(() => expect(screen.getByTestId("count-pending")).toHaveTextContent("0"));
+
+    scored = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(screen.getByTestId("count-pending")).toHaveTextContent("1"));
+    await waitFor(() => {
+      const row = screen.getByText("Trần Thị Ứng Viên").closest("tr") as HTMLElement;
+      expect(within(row).getByText("Chờ HR duyệt")).toBeInTheDocument();
+    });
+
+    // Chấm xong thì ngừng tự tải lại: chờ các request đang bay xong rồi mới so.
+    await vi.advanceTimersByTimeAsync(1_000);
+    const counts = countCalls(calls).length;
+    const lists = listCalls(calls).length;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(countCalls(calls)).toHaveLength(counts);
+    expect(listCalls(calls)).toHaveLength(lists);
+  });
+
+  it("đang lọc Chờ HR duyệt thì hồ sơ vừa chấm xong vẫn tự hiện trong bảng", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let scored = false;
+    stubFetch(
+      routes({
+        "GET /api/v1/applications": (request) =>
+          page(
+            params(request).get("status") === "PENDING_HR_REVIEW" && !scored
+              ? []
+              : [applicationSummaryJson({ status: scored ? "PENDING_HR_REVIEW" : "SCORING" })],
+          ),
+        [COUNTS_ROUTE]: () => jsonResponse(countsJson(scored ? { PENDING_HR_REVIEW: 1 } : { SCORING: 1 })),
+      }),
+    );
+    renderPipeline();
+    await screen.findByText("Trần Thị Ứng Viên");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Lọc trạng thái" }), "PENDING_HR_REVIEW");
+    await waitFor(() => expect(screen.queryByText("Trần Thị Ứng Viên")).not.toBeInTheDocument());
+
+    scored = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await screen.findByText("Trần Thị Ứng Viên")).toBeInTheDocument();
   });
 });

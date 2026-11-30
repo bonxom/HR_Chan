@@ -45,6 +45,18 @@ def _test_database_url() -> str:
     return url
 
 
+@pytest.fixture(autouse=True)
+def no_startup_template_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """API/worker startup adds missing email templates; tests seed them explicitly instead,
+    and some tests delete templates on purpose. Tests of the startup step re-enable it."""
+
+    async def skip(session_factory) -> int:
+        return 0
+
+    monkeypatch.setattr("app.main.ensure_email_templates", skip, raising=False)
+    monkeypatch.setattr("app.worker.ensure_email_templates", skip, raising=False)
+
+
 @pytest.fixture(scope="session")
 def test_database_url() -> str:
     return _test_database_url()

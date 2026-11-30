@@ -6,11 +6,17 @@ import type { AiScoreStatus, ApplicationCounts, ApplicationStatus, ApplicationSu
 const INTERVIEWING: ApplicationStatus[] = ["INTERVIEW_INVITED", "INTERVIEW_CONFIRMED", "AWAITING_INTERVIEW_RESULT"];
 
 /** Counts per status (one request), shared by the pipeline cards and the HR overview. */
+/** Hồ sơ đang chấm điểm đổi trạng thái ở worker, nên tự tải lại tới khi chấm xong. */
+export const SCORING_POLL_MS = 5_000;
+
 export function useApplicationCounts() {
   const { authorized } = useAuth();
   return useQuery({
     queryKey: ["applications", "counts"],
     queryFn: () => authorized((token) => getApplicationCounts(token)),
+    // Luôn lấy số mới khi mở màn hình để thẻ đếm khớp với danh sách vừa tải.
+    refetchOnMount: "always",
+    refetchInterval: (query) => ((query.state.data?.byStatus.SCORING ?? 0) > 0 ? SCORING_POLL_MS : false),
   });
 }
 

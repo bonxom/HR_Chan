@@ -7,8 +7,9 @@ import { listApplications } from '@/features/applications/api';
 import { ScoreCell, countOf, interviewingCount, useApplicationCounts } from '@/features/applications/display';
 import { formatCompanyDateTime } from '@/features/applications/format';
 import type { ApplicationCounts, ApplicationStatus } from '@/features/applications/types';
-import { describeInterviewError, useInterviews } from '@/features/interviews/api';
-import { InterviewStatusBadge, formatInterviewTime } from '@/features/interviews/display';
+import { listInterviews } from '@/features/interviews/api';
+import { StatusBadge as InterviewStatusBadge } from '@/features/interviews/InterviewCalendar';
+import type { InterviewSummary } from '@/features/interviews/types';
 import { listJobs } from '@/features/jobs/api';
 import { Card } from '@/shared/components/ui/Card';
 import { StatusBadge } from '@/shared/components/ui/Badge';
@@ -56,16 +57,31 @@ const ErrorBlock: React.FC<{ message: string; onRetry: () => void }> = ({ messag
   </div>
 );
 
+const UPCOMING_DATE_FMT = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+});
+const UPCOMING_TIME_FMT = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+function formatInterviewSlot(item: Pick<InterviewSummary, 'startAt' | 'endAt'>): string {
+  const start = new Date(item.startAt);
+  const end = new Date(item.endAt);
+  return `${UPCOMING_DATE_FMT.format(start)} · ${UPCOMING_TIME_FMT.format(start)}–${UPCOMING_TIME_FMT.format(end)}`;
+}
+
 /** Next five active interviews from now; its own loading/error so other panels keep working. */
 const UpcomingInterviews: React.FC = () => {
-  const [now] = useState(() => new Date().toISOString());
-  const query = useInterviews({
-    status: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULE_REQUESTED'],
-    startFrom: now,
-    order: 'asc',
-    pageSize: 5,
+  const { authorized } = useAuth();
+  const query = useQuery({
+    queryKey: ['interviews', 'all', 'upcoming', 5],
+    queryFn: () => authorized((token) => listInterviews(token, 'all', { view: 'upcoming', page: 1, pageSize: 5 })),
   });
-  const dateFormatter = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' });
 
   return (
     <Card className="overflow-hidden p-0!">
@@ -82,7 +98,7 @@ const UpcomingInterviews: React.FC = () => {
         {query.isPending ? (
           <p className="px-5 py-8 text-center text-[13px] text-ink-subtle">Đang tải…</p>
         ) : query.isError ? (
-          <ErrorBlock message={describeInterviewError(query.error)} onRetry={() => void query.refetch()} />
+          <ErrorBlock message="Không tải được lịch phỏng vấn. Vui lòng thử lại." onRetry={() => void query.refetch()} />
         ) : query.data.items.length === 0 ? (
           <p className="px-5 py-8 text-center text-[13px] text-ink-muted">Chưa có buổi phỏng vấn nào sắp tới.</p>
         ) : (
@@ -96,7 +112,7 @@ const UpcomingInterviews: React.FC = () => {
                 <p className="truncate text-xs text-ink-muted">{item.jobTitle}</p>
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-xs tabular-nums text-ink-subtle">
-                    {dateFormatter.format(new Date(item.startAt))} · {formatInterviewTime(item)} · {item.interviewerName}
+                    {formatInterviewSlot(item)} · {item.interviewerName}
                   </p>
                   {item.meetLink && (
                     <a

@@ -81,8 +81,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Phỏng vấn",
       items: [
-        { label: "Lịch phỏng vấn của tôi", path: "/app/interviewer", icon: Calendar, isMock: true },
-        { label: "Chấm điểm phỏng vấn", path: "/app/interviewer/evaluations", icon: UserCheck, isMock: true },
+        { label: "Lịch phỏng vấn của tôi", path: "/app/interviewer", icon: Calendar },
+        { label: "Chấm điểm phỏng vấn", path: "/app/interviewer/evaluations", icon: UserCheck },
       ],
     });
   }

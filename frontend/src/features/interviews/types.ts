@@ -1,68 +1,127 @@
-// Contract for the HR interview schedule API (`GET /api/v1/interviews`).
-// Response types describe the API; they do not validate runtime JSON.
+// Contracts for `/api/v1/interviews`. Response types describe the API; they do not validate JSON.
+import type { ApplicationStatus } from "@/shared/types/models";
 
-import type { InterviewStatus } from "@/shared/types/models";
+export type InterviewStatus = "SCHEDULED" | "CONFIRMED" | "RESCHEDULE_REQUESTED" | "CANCELLED" | "COMPLETED";
+export type Outcome = "PASS" | "FAIL" | "NO_SHOW";
+type Decimal = number | string;
 
-export type { InterviewStatus };
+export interface ResultJson {
+  outcome: Outcome;
+  comment: string | null;
+  evaluation: Record<string, number> | null;
+  entered_by: string;
+  entered_at: string;
+}
 
-export interface InterviewJson {
+export interface InterviewSummaryJson {
   id: number;
   application_id: number;
-  job_id: number;
-  job_title: string;
-  candidate_name: string;
-  candidate_email: string;
-  interviewer_id: string;
-  interviewer_name: string;
   start_at: string;
   end_at: string;
   status: InterviewStatus;
   meet_link: string | null;
+  candidate_name: string;
+  job_title: string;
+  interviewer_id: string;
+  interviewer_name: string;
+  application_status: ApplicationStatus;
+  result: ResultJson | null;
+  can_enter_result: boolean;
   reschedule_note: string | null;
-  decline_reason: string | null;
-  needs_manual_calendar_fix: boolean;
-  auto_scheduled: boolean;
+  application_version: number;
+  /** HR may reschedule or cancel (never true on `/mine`). */
+  can_manage: boolean;
+  reschedule_due_at: string | null;
+  result_due_at: string | null;
+  overdue: boolean;
 }
 
-export interface InterviewPageJson {
-  items: InterviewJson[];
-  total: number;
-  page: number;
-  page_size: number;
+export interface InterviewDetailJson extends InterviewSummaryJson {
+  candidate: { full_name: string; email: string; phone: string | null };
+  ai_total_score: Decimal | null;
+  criteria: {
+    id: number;
+    name: string;
+    description: string;
+    is_mandatory: boolean;
+    weight: Decimal;
+    ai_score: Decimal | null;
+    ai_comment: string | null;
+  }[];
 }
 
-export interface Interview {
+export interface InterviewResult {
+  outcome: Outcome;
+  comment: string | null;
+  evaluation: Record<string, number> | null;
+  enteredAt: string;
+}
+
+export interface InterviewSummary {
   id: number;
   applicationId: number;
-  jobId: number;
-  jobTitle: string;
-  candidateName: string;
-  candidateEmail: string;
-  interviewerId: string;
-  interviewerName: string;
   startAt: string;
   endAt: string;
   status: InterviewStatus;
   meetLink: string | null;
+  candidateName: string;
+  jobTitle: string;
+  interviewerName: string;
+  applicationStatus: ApplicationStatus;
+  result: InterviewResult | null;
+  canEnterResult: boolean;
   rescheduleNote: string | null;
-  declineReason: string | null;
-  needsManualCalendarFix: boolean;
-  autoScheduled: boolean;
+  applicationVersion: number;
+  canManage: boolean;
+  rescheduleDueAt: string | null;
+  resultDueAt: string | null;
+  overdue: boolean;
+}
+
+export interface InterviewCriterion {
+  id: number;
+  name: string;
+  description: string;
+  isMandatory: boolean;
+  weight: number;
+  aiScore: number | null;
+  aiComment: string | null;
+}
+
+export interface InterviewDetail extends InterviewSummary {
+  candidate: { fullName: string; email: string; phone: string | null };
+  aiTotalScore: number | null;
+  criteria: InterviewCriterion[];
 }
 
 export interface InterviewPage {
-  items: Interview[];
+  items: InterviewSummary[];
   total: number;
   page: number;
   pageSize: number;
 }
 
-export interface InterviewQuery {
-  status?: InterviewStatus[];
-  /** ISO datetime with offset. */
-  startFrom?: string;
-  startTo?: string;
-  order?: "asc" | "desc";
-  page?: number;
-  pageSize?: number;
+export type InterviewScope = "all" | "mine";
+/** Server-side view: upcoming, ready to grade, or graded; omitted = all. */
+export type InterviewView = "upcoming" | "to_grade" | "graded" | "overdue";
+
+export interface InterviewFilters {
+  page: number;
+  pageSize: number;
+  dateFrom?: string;
+  dateTo?: string;
+  status?: InterviewStatus;
+  view?: InterviewView;
+}
+
+export interface ResultInput {
+  outcome: Outcome;
+  comment?: string;
+  /** criterion id → 1..5; omitted for NO_SHOW. */
+  evaluation?: Record<number, number>;
+}
+
+export interface Slot {
+  startAt: string;
+  endAt: string;
 }

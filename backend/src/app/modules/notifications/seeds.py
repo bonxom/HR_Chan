@@ -5,6 +5,7 @@ overwritten. Every required variable appears in the body (trigger
 ``trg_template_required_vars`` checks it again in the database).
 """
 
+import logging
 from dataclasses import dataclass
 
 from sqlalchemy import func
@@ -13,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.notifications.models import EmailTemplate
 from app.modules.notifications.schemas import TemplateCode
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,41 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
             "confirm_url",
             "response_deadline",
         ),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_RESCHEDULED,
+        "Lịch phỏng vấn mới – {job_title}",
+        "Xin chào {full_name},\nLịch phỏng vấn vị trí {job_title} đã được đổi sang"
+        " {interview_time}.\nTham gia qua {meet_link}\nXác nhận lịch mới tại {confirm_url}\n"
+        "Vui lòng phản hồi trước {response_deadline} (giờ Việt Nam). Link cũ không còn dùng được.",
+        (
+            "full_name",
+            "job_title",
+            "interview_time",
+            "meet_link",
+            "confirm_url",
+            "response_deadline",
+        ),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_CANCELLED,
+        "Hủy lịch phỏng vấn – {job_title}",
+        "Xin chào {full_name},\nBuổi phỏng vấn vị trí {job_title} lúc {interview_time} đã bị hủy."
+        "\nBộ phận tuyển dụng sẽ liên hệ lại với bạn. Xin lỗi vì sự bất tiện này.",
+        ("full_name", "job_title", "interview_time"),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_UPDATE_INTERVIEWER,
+        "Thay đổi lịch phỏng vấn – {candidate_name}",
+        "Buổi phỏng vấn ứng viên {candidate_name}, vị trí {job_title}: {change}.",
+        ("candidate_name", "job_title", "change"),
+    ),
+    TemplateSeed(
+        TemplateCode.INTERVIEW_OVERDUE_DIGEST,
+        "Nhắc việc phỏng vấn quá hạn",
+        "Xin chào {full_name},\nCó {overdue_count} buổi phỏng vấn đang quá hạn xử lý:\n"
+        "{overdue_list}",
+        ("full_name", "overdue_count", "overdue_list"),
     ),
     TemplateSeed(
         TemplateCode.REJECT_THANK_YOU,
@@ -141,4 +179,21 @@ async def seed_email_templates(session: AsyncSession) -> int:
         )
         if result.scalar_one_or_none() is not None:
             inserted += 1
+    return inserted
+
+
+async def ensure_email_templates(session_factory) -> int:
+    """Startup step for the API and the worker: add templates missing after a deploy.
+
+    Never overwrites edited templates; a database error is logged and does not stop startup
+    (`seed-email-templates` remains available for operators).
+    """
+    try:
+        async with session_factory.begin() as session:
+            inserted = await seed_email_templates(session)
+    except Exception as exc:
+        logger.warning("Email templates not checked at startup (%s)", type(exc).__name__)
+        return 0
+    if inserted:
+        logger.info("Added %d missing email template(s) at startup", inserted)
     return inserted

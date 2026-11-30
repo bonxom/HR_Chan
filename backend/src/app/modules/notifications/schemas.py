@@ -20,6 +20,10 @@ class TemplateCode(StrEnum):
     RESPONSE_EXPIRED_CANDIDATE = "RESPONSE_EXPIRED_CANDIDATE"
     RESPONSE_EXPIRED_HR = "RESPONSE_EXPIRED_HR"
     CALENDAR_SYNC_REQUIRED_HR = "CALENDAR_SYNC_REQUIRED_HR"
+    INTERVIEW_RESCHEDULED = "INTERVIEW_RESCHEDULED"
+    INTERVIEW_CANCELLED = "INTERVIEW_CANCELLED"
+    INTERVIEW_UPDATE_INTERVIEWER = "INTERVIEW_UPDATE_INTERVIEWER"
+    INTERVIEW_OVERDUE_DIGEST = "INTERVIEW_OVERDUE_DIGEST"
     # Chỉ dành tên mã cho chức năng sau (thư mời phỏng vấn, cảm ơn, thử việc);
     # chưa có nội dung nên không seed.
     INTERVIEW_INVITATION = "INTERVIEW_INVITATION"
@@ -32,6 +36,7 @@ class TemplateCode(StrEnum):
 TEMPLATE_SECRET_VARS: dict[str, frozenset[str]] = {
     TemplateCode.OTP_APPLY.value: frozenset({"otp_code"}),
     TemplateCode.INTERVIEW_INVITE.value: frozenset({"confirm_url"}),
+    TemplateCode.INTERVIEW_RESCHEDULED.value: frozenset({"confirm_url"}),
 }
 
 

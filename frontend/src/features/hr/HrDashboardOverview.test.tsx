@@ -6,9 +6,8 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedRequest, type RouteHandler } from "@/test/apiStub";
-import { accountJson, applicationSummaryJson, jobSummaryJson } from "@/test/fixtures";
+import { accountJson, applicationSummaryJson, interviewSummaryJson, jobSummaryJson } from "@/test/fixtures";
 import { COUNTS_ROUTE, countsJson, countsRoute, params } from "@/features/applications/testUtils";
-import { interviewJson } from "@/features/interviews/testFixtures";
 import { HrDashboardOverview } from "./HrDashboardOverview";
 
 let queryClient: QueryClient;
@@ -208,8 +207,8 @@ describe("HrDashboardOverview — biểu đồ và nội dung giả đã bỏ", 
       routes({
         "GET /api/v1/interviews": () =>
           page([
-            interviewJson({ status: "CONFIRMED" }),
-            interviewJson({ id: 2, candidate_name: "Lê Văn A", status: "RESCHEDULE_REQUESTED" }),
+            interviewSummaryJson({ id: 1, candidate_name: "Trần Thị B", status: "CONFIRMED" }),
+            interviewSummaryJson({ id: 2, candidate_name: "Lê Văn A", status: "RESCHEDULE_REQUESTED" }),
           ]),
       }),
     );
@@ -219,16 +218,15 @@ describe("HrDashboardOverview — biểu đồ và nội dung giả đã bỏ", 
     expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
     await within(panel).findByText("Trần Thị B");
     expect(within(panel).getByText("Lê Văn A")).toBeInTheDocument();
-    expect(within(panel).getByText("Xin đổi lịch")).toBeInTheDocument();
+    expect(within(panel).getByText("Yêu cầu đổi lịch")).toBeInTheDocument();
     expect(within(panel).getAllByRole("link", { name: /Vào phòng Meet/ })[0]).toHaveAttribute(
       "href",
-      "https://meet.google.com/abc-defg-hij",
+      "https://meet.example/abc",
     );
     expect(within(panel).getByRole("link", { name: "Mở lịch" })).toHaveAttribute("href", "/app/hr/interviews");
     const call = calls.find((item) => item.path.startsWith("/api/v1/interviews"))!;
-    expect(params(call).getAll("status")).toEqual(["SCHEDULED", "CONFIRMED", "RESCHEDULE_REQUESTED"]);
+    expect(params(call).get("view")).toBe("upcoming");
     expect(params(call).get("page_size")).toBe("5");
-    expect(params(call).get("start_from")).not.toBeNull();
   });
 
   it("khung Phỏng vấn sắp tới lỗi riêng, không ảnh hưởng thẻ số liệu", async () => {

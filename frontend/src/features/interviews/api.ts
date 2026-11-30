@@ -1,62 +1,159 @@
-import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/features/auth/AuthProvider";
-import { ApiError, apiRequest } from "@/shared/services/client";
-import type { Interview, InterviewJson, InterviewPage, InterviewPageJson, InterviewQuery } from "./types";
+import { apiBlob, apiRequest } from "@/shared/services/client";
+import type {
+  InterviewDetail,
+  InterviewDetailJson,
+  InterviewFilters,
+  InterviewPage,
+  InterviewScope,
+  InterviewSummary,
+  InterviewSummaryJson,
+  ResultInput,
+  ResultJson,
+  Slot,
+} from "./types";
 
-export function describeInterviewError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) return "Bạn không có quyền xem lịch phỏng vấn.";
-    if (error.status === 422) return "Bộ lọc lịch phỏng vấn chưa hợp lệ.";
-    if (error.status === 429) return "Thao tác quá nhanh. Vui lòng thử lại sau ít phút.";
-  }
-  return "Không tải được lịch phỏng vấn. Vui lòng thử lại.";
-}
-
-export function interviewQueryString(query: InterviewQuery): string {
+function queryString(values: Record<string, string | number | undefined>): string {
   const params = new URLSearchParams();
-  for (const status of query.status ?? []) params.append("status", status);
-  if (query.startFrom) params.set("start_from", query.startFrom);
-  if (query.startTo) params.set("start_to", query.startTo);
-  if (query.order) params.set("order", query.order);
-  if (query.page) params.set("page", String(query.page));
-  if (query.pageSize) params.set("page_size", String(query.pageSize));
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
   const serialized = params.toString();
   return serialized ? `?${serialized}` : "";
 }
 
-function mapInterview(data: InterviewJson): Interview {
+const toNumber = (value: number | string | null): number | null => (value === null ? null : Number(value));
+
+function mapResult(data: ResultJson | null) {
+  return data
+    ? { outcome: data.outcome, comment: data.comment, evaluation: data.evaluation, enteredAt: data.entered_at }
+    : null;
+}
+
+function mapSummary(data: InterviewSummaryJson): InterviewSummary {
   return {
     id: data.id,
     applicationId: data.application_id,
-    jobId: data.job_id,
-    jobTitle: data.job_title,
-    candidateName: data.candidate_name,
-    candidateEmail: data.candidate_email,
-    interviewerId: data.interviewer_id,
-    interviewerName: data.interviewer_name,
     startAt: data.start_at,
     endAt: data.end_at,
     status: data.status,
     meetLink: data.meet_link,
+    candidateName: data.candidate_name,
+    jobTitle: data.job_title,
+    interviewerName: data.interviewer_name,
+    applicationStatus: data.application_status,
+    result: mapResult(data.result),
+    canEnterResult: data.can_enter_result,
     rescheduleNote: data.reschedule_note,
-    declineReason: data.decline_reason,
-    needsManualCalendarFix: data.needs_manual_calendar_fix,
-    autoScheduled: data.auto_scheduled,
+    applicationVersion: data.application_version,
+    canManage: data.can_manage,
+    rescheduleDueAt: data.reschedule_due_at,
+    resultDueAt: data.result_due_at,
+    overdue: data.overdue,
   };
 }
 
-export async function listInterviews(accessToken: string, query: InterviewQuery): Promise<InterviewPage> {
-  const data = await apiRequest<InterviewPageJson>(`/api/v1/interviews${interviewQueryString(query)}`, {
-    accessToken,
+/** HR sees every interview; an interviewer only their own (`/mine`). */
+export async function listInterviews(
+  accessToken: string,
+  scope: InterviewScope,
+  filters: InterviewFilters,
+): Promise<InterviewPage> {
+  const query = queryString({
+    page: filters.page,
+    page_size: filters.pageSize,
+    date_from: filters.dateFrom,
+    date_to: filters.dateTo,
+    status: filters.status,
+    view: filters.view,
   });
-  return { items: data.items.map(mapInterview), total: data.total, page: data.page, pageSize: data.page_size };
+  const path = scope === "mine" ? "/api/v1/interviews/mine" : "/api/v1/interviews";
+  const data = await apiRequest<{ items: InterviewSummaryJson[]; total: number; page: number; page_size: number }>(
+    `${path}${query}`,
+    { accessToken },
+  );
+  return { items: data.items.map(mapSummary), total: data.total, page: data.page, pageSize: data.page_size };
 }
 
-/** HR interview schedule; the query object is part of the cache key. */
-export function useInterviews(query: InterviewQuery) {
-  const { authorized } = useAuth();
-  return useQuery({
-    queryKey: ["interviews", query],
-    queryFn: () => authorized((token) => listInterviews(token, query)),
+export async function getInterview(accessToken: string, interviewId: number): Promise<InterviewDetail> {
+  const data = await apiRequest<InterviewDetailJson>(`/api/v1/interviews/${interviewId}`, { accessToken });
+  return {
+    ...mapSummary(data),
+    candidate: { fullName: data.candidate.full_name, email: data.candidate.email, phone: data.candidate.phone },
+    aiTotalScore: toNumber(data.ai_total_score),
+    criteria: data.criteria.map((item) => ({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      isMandatory: item.is_mandatory,
+      weight: Number(item.weight),
+      aiScore: toNumber(item.ai_score),
+      aiComment: item.ai_comment,
+    })),
+  };
+}
+
+const CV_EXTENSIONS: Record<string, string> = {
+  "application/pdf": ".pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+};
+
+export async function downloadInterviewCv(accessToken: string, interviewId: number, applicationId: number) {
+  const { blob, filename } = await apiBlob(`/api/v1/interviews/${interviewId}/cv`, { accessToken });
+  const mime = blob.type.split(";")[0].trim().toLowerCase();
+  return { blob, filename: filename ?? `CV-hoso-${applicationId}${CV_EXTENSIONS[mime] ?? ""}` };
+}
+
+export async function enterInterviewResult(accessToken: string, interviewId: number, input: ResultInput) {
+  const comment = input.comment?.trim();
+  const evaluation =
+    input.outcome === "NO_SHOW" || !input.evaluation
+      ? undefined
+      : Object.fromEntries(Object.entries(input.evaluation).map(([id, score]) => [String(id), score]));
+  return apiRequest<{ application_status: string; application_version: number }>(
+    `/api/v1/interviews/${interviewId}/result`,
+    {
+      method: "POST",
+      accessToken,
+      body: { outcome: input.outcome, ...(comment ? { comment } : {}), ...(evaluation ? { evaluation } : {}) },
+    },
+  );
+}
+
+/** Free slots of the same interviewer for rescheduling (HR only). */
+export async function getRescheduleSlots(
+  accessToken: string,
+  interviewId: number,
+  range: { dateFrom: string; dateTo: string },
+): Promise<Slot[]> {
+  const query = queryString({ date_from: range.dateFrom, date_to: range.dateTo });
+  const data = await apiRequest<{ start_at: string; end_at: string }[]>(
+    `/api/v1/interviews/${interviewId}/slots${query}`,
+    { accessToken },
+  );
+  return data.map((slot) => ({ startAt: slot.start_at, endAt: slot.end_at }));
+}
+
+// start_at gửi nguyên chuỗi có múi giờ mà backend đã gợi ý.
+export async function rescheduleInterview(
+  accessToken: string,
+  interviewId: number,
+  input: { startAt: string; version: number },
+): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/interviews/${interviewId}/reschedule`, {
+    method: "POST",
+    accessToken,
+    body: { start_at: input.startAt, version: input.version },
+  });
+}
+
+export async function cancelInterview(
+  accessToken: string,
+  interviewId: number,
+  input: { reason: string; version: number },
+): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/interviews/${interviewId}/cancel`, {
+    method: "POST",
+    accessToken,
+    body: { reason: input.reason.trim(), version: input.version },
   });
 }
