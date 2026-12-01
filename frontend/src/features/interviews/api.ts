@@ -1,12 +1,15 @@
-import { apiBlob, apiRequest } from "@/shared/services/client";
+import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
 import type {
   InterviewDetail,
   InterviewDetailJson,
   InterviewFilters,
+  InterviewPrep,
+  InterviewPrepJson,
   InterviewPage,
   InterviewScope,
   InterviewSummary,
   InterviewSummaryJson,
+  PrepQuestionJson,
   ResultInput,
   ResultJson,
   Slot,
@@ -156,4 +159,71 @@ export async function cancelInterview(
     accessToken,
     body: { reason: input.reason.trim(), version: input.version },
   });
+}
+
+const mapQuestion = (item: PrepQuestionJson) => ({
+  question: item.question,
+  lookFor: item.look_for,
+  relatedCriterion: item.related_criterion ?? null,
+});
+
+function mapPrep(data: InterviewPrepJson): InterviewPrep {
+  return {
+    interviewId: data.interview_id,
+    questions: data.questions
+      ? {
+          projectExperience: data.questions.project_experience.map(mapQuestion),
+          skillGaps: data.questions.skill_gaps.map(mapQuestion),
+          scenarios: data.questions.scenarios.map(mapQuestion),
+        }
+      : null,
+    notes: data.notes,
+    model: data.model,
+    generatedAt: data.generated_at,
+    version: data.version,
+    canEdit: data.can_edit,
+  };
+}
+
+export async function getInterviewPrep(accessToken: string, interviewId: number): Promise<InterviewPrep> {
+  return mapPrep(await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep`, { accessToken }));
+}
+
+/** Generates or regenerates the question set; the saved notes are kept by the backend. */
+export async function generateInterviewPrep(accessToken: string, interviewId: number): Promise<InterviewPrep> {
+  return mapPrep(
+    await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep/generate`, {
+      method: "POST",
+      accessToken,
+    }),
+  );
+}
+
+export async function saveInterviewPrepNotes(
+  accessToken: string,
+  interviewId: number,
+  notes: string,
+  version: number,
+): Promise<InterviewPrep> {
+  const trimmed = notes.trim();
+  return mapPrep(
+    await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep/notes`, {
+      method: "PUT",
+      accessToken,
+      body: { notes: trimmed || null, version },
+    }),
+  );
+}
+
+export function describePrepError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "ai_not_configured") return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
+    if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";
+    if (error.code === "ai_invalid_output") return "AI trả về bộ câu hỏi không hợp lệ. Vui lòng thử tạo lại.";
+    if (error.status === 429) return "Bạn đã tạo câu hỏi quá nhiều lần. Vui lòng thử lại sau ít phút.";
+    if (error.status === 409 || error.status === 422) return error.message;
+    if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+    if (error.status === 404) return "Không tìm thấy buổi phỏng vấn.";
+  }
+  return "Không thể hoàn tất thao tác. Vui lòng thử lại.";
 }

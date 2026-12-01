@@ -1,7 +1,16 @@
 // Lớp gọi API phỏng vấn: đường dẫn theo phạm vi, tham số lọc, đổi tên trường, null và body kết quả.
 import { describe, expect, it } from "vitest";
 import { jsonResponse, stubFetch } from "@/test/apiStub";
-import { enterInterviewResult, getInterview, listInterviews } from "./api";
+import {
+  describePrepError,
+  enterInterviewResult,
+  generateInterviewPrep,
+  getInterview,
+  getInterviewPrep,
+  listInterviews,
+  saveInterviewPrepNotes,
+} from "./api";
+import { ApiError } from "@/shared/services/client";
 import { interviewDetailJson, interviewSummaryJson } from "@/test/fixtures";
 
 const TOKEN = "t";
@@ -62,5 +71,44 @@ describe("interviews api", () => {
 
     expect(calls[0].body).toEqual({ outcome: "PASS", comment: "Tốt", evaluation: { "11": 4, "12": 5 } });
     expect(calls[1].body).toEqual({ outcome: "NO_SHOW" });
+  });
+
+  it("bộ câu hỏi: GET, tạo, lưu ghi chú và đổi camelCase", async () => {
+    const prep = {
+      interview_id: 7,
+      questions: {
+        project_experience: [{ question: "Q1", look_for: "L1", related_criterion: null }],
+        skill_gaps: [{ question: "Q2", look_for: "L2", related_criterion: "SQL" }],
+        scenarios: [{ question: "Q3", look_for: "L3", related_criterion: null }],
+      },
+      notes: "N",
+      model: "m",
+      generated_at: "2026-12-02T01:00:00Z",
+      version: 2,
+      can_edit: true,
+    };
+    const { calls } = stubFetch({
+      "GET /api/v1/interviews/7/prep": () => jsonResponse(prep),
+      "POST /api/v1/interviews/7/prep/generate": () => jsonResponse(prep),
+      "PUT /api/v1/interviews/7/prep/notes": () => jsonResponse(prep),
+    });
+
+    const read = await getInterviewPrep(TOKEN, 7);
+    await generateInterviewPrep(TOKEN, 7);
+    await saveInterviewPrepNotes(TOKEN, 7, "  Ghi chú  ", 2);
+
+    expect(read).toMatchObject({ canEdit: true, version: 2, notes: "N", generatedAt: "2026-12-02T01:00:00Z" });
+    expect(read.questions?.skillGaps[0]).toEqual({ question: "Q2", lookFor: "L2", relatedCriterion: "SQL" });
+    expect(calls[1].method).toBe("POST");
+    expect(calls[2].body).toEqual({ notes: "Ghi chú", version: 2 });
+  });
+
+  it("thông báo lỗi AI của bộ câu hỏi", () => {
+    const error = (status: number, code: string) => new ApiError(status, code, "msg backend");
+    expect(describePrepError(error(503, "ai_not_configured"))).toMatch(/chưa được cấu hình/);
+    expect(describePrepError(error(503, "ai_unavailable"))).toMatch(/không phản hồi/);
+    expect(describePrepError(error(502, "ai_invalid_output"))).toMatch(/không hợp lệ/);
+    expect(describePrepError(error(409, "version_conflict"))).toBe("msg backend");
+    expect(describePrepError(error(429, "rate_limited"))).toMatch(/quá nhiều/);
   });
 });

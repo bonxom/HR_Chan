@@ -12,6 +12,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.integrations.llm.screening import (
+    INTERVIEW_PREP_PROMPT_VERSION,
     JOB_DRAFT_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
@@ -24,6 +25,7 @@ from app.modules.applications.screening_contracts import (
     ScoringContext,
 )
 from app.modules.applications.screening_rules import canonical_cv_text
+from app.modules.interviews.prep_schemas import LlmPrepQuestions
 from app.modules.recruitment.draft_schemas import LlmJobDraft
 
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -216,6 +218,27 @@ class OpenAICompatibleScreeningLLM:
                 schema,
             ),
             {"brief": brief},
+            timeout=timeout,
+        )
+
+    async def interview_questions(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Raw question-set JSON for one interview; the caller validates and normalizes it."""
+        return await self._complete(
+            _prompt(
+                INTERVIEW_PREP_PROMPT_VERSION,
+                "Prepare interview questions for the interviewer. Write every text value in "
+                "Vietnamese. Return three groups: project_experience (verify the projects and "
+                "roles stated in cv_profile), skill_gaps (probe focus_criteria: low scores, "
+                "missing evidence or unmet mandatory floors), and scenarios (practical "
+                "situations from the job requirements). Give 3 to 5 questions per group. For "
+                "every question add look_for: what a strong answer shows. Set "
+                "related_criterion to the criterion name when the question targets one. Use "
+                "only facts present in the data; when cv_profile_available is false, base "
+                "the questions on the job and criteria. Never ask about age, gender, marital "
+                "status, family, religion, health, origin or other personal matters.",
+                LlmPrepQuestions.model_json_schema(),
+            ),
+            {"interview": context},
             timeout=timeout,
         )
 

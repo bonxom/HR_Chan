@@ -548,3 +548,101 @@ describe("Nhãn quá hạn", () => {
     expect(screen.queryByText(/quá hạn nhập kết quả/)).not.toBeInTheDocument();
   });
 });
+
+describe("Gợi ý câu hỏi phỏng vấn bằng AI", () => {
+  const PREP_PATH = "/api/v1/interviews/7/prep";
+  const questions = {
+    project_experience: [{ question: "Bạn làm gì ở dự án ví điện tử?", look_for: "Vai trò cụ thể", related_criterion: null }],
+    skill_gaps: [{ question: "Bạn tối ưu truy vấn SQL thế nào?", look_for: "Index, EXPLAIN", related_criterion: "SQL" }],
+    scenarios: [{ question: "API chậm giờ cao điểm thì làm gì?", look_for: "Cách điều tra", related_criterion: null }],
+  };
+  const prepJson = (overrides: Record<string, unknown> = {}) => ({
+    interview_id: 7,
+    questions: null,
+    notes: null,
+    model: null,
+    generated_at: null,
+    version: 0,
+    can_edit: true,
+    ...overrides,
+  });
+
+  async function openProfile() {
+    renderScreen(<InterviewerDashboard />);
+    await userEvent.click(await screen.findByRole("button", { name: `Xem hồ sơ ${NAME}` }));
+    return screen.findByRole("dialog");
+  }
+
+  it("tạo bộ câu hỏi, hiện ba nhóm và điểm cần quan sát; lưu ghi chú gửi đúng version", async () => {
+    const generated = prepJson({ questions, model: "gemini", generated_at: "2026-12-02T01:00:00Z", version: 1 });
+    const { calls } = stubFetch(
+      routes({
+        [`GET ${PREP_PATH}`]: () => jsonResponse(prepJson()),
+        [`POST ${PREP_PATH}/generate`]: () => jsonResponse(generated),
+        [`PUT ${PREP_PATH}/notes`]: () => jsonResponse({ ...generated, notes: "Hỏi kỹ SQL", version: 2 }),
+      }),
+    );
+    const dialog = await openProfile();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Gợi ý câu hỏi bằng AI" }));
+
+    expect(await within(dialog).findByText("Bạn tối ưu truy vấn SQL thế nào?")).toBeInTheDocument();
+    for (const group of ["Xác minh kinh nghiệm dự án", "Kiểm tra kỹ năng còn thiếu", "Tình huống thực tế"]) {
+      expect(within(dialog).getByText(group)).toBeInTheDocument();
+    }
+    expect(within(dialog).getByText("Cần quan sát: Index, EXPLAIN")).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST" && call.path === `${PREP_PATH}/generate`)).toBe(true);
+
+    await userEvent.type(within(dialog).getByLabelText("Ghi chú của tôi"), "Hỏi kỹ SQL");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu ghi chú" }));
+
+    expect(await within(dialog).findByText("Đã lưu ghi chú.")).toBeInTheDocument();
+    const put = calls.find((call) => call.method === "PUT")!;
+    expect(put.body).toEqual({ notes: "Hỏi kỹ SQL", version: 1 });
+  });
+
+  it("Tạo lại hỏi xác nhận; từ chối thì không gọi API", async () => {
+    const { calls } = stubFetch(
+      routes({ [`GET ${PREP_PATH}`]: () => jsonResponse(prepJson({ questions, version: 1, model: "m", generated_at: "2026-12-02T01:00:00Z" })) }),
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const dialog = await openProfile();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Tạo lại" }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(calls.some((call) => call.method === "POST" && call.path.endsWith("/prep/generate"))).toBe(false);
+  });
+
+  it("HR chỉ xem: không có nút tạo hay lưu ghi chú", async () => {
+    stubFetch(
+      routes({
+        [`GET ${PREP_PATH}`]: () =>
+          jsonResponse(prepJson({ questions, notes: "Ghi chú của interviewer", version: 2, can_edit: false, model: "m", generated_at: "2026-12-02T01:00:00Z" })),
+      }),
+    );
+    const dialog = await openProfile();
+
+    expect(await within(dialog).findByText("Ghi chú của interviewer")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Tạo lại" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Lưu ghi chú" })).not.toBeInTheDocument();
+  });
+
+  it("lỗi AI chưa cấu hình và lỗi 409 khi lưu ghi chú hiện thông điệp", async () => {
+    stubFetch(
+      routes({
+        [`GET ${PREP_PATH}`]: () => jsonResponse(prepJson()),
+        [`POST ${PREP_PATH}/generate`]: () => errorResponse(503, "ai_not_configured", "x"),
+        [`PUT ${PREP_PATH}/notes`]: () => errorResponse(409, "version_conflict", "Ghi chú vừa được cập nhật ở nơi khác."),
+      }),
+    );
+    const dialog = await openProfile();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Gợi ý câu hỏi bằng AI" }));
+    expect(await within(dialog).findByText(/chưa được cấu hình/)).toBeInTheDocument();
+
+    await userEvent.type(within(dialog).getByLabelText("Ghi chú của tôi"), "abc");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu ghi chú" }));
+    expect(await within(dialog).findByText("Ghi chú vừa được cập nhật ở nơi khác.")).toBeInTheDocument();
+  });
+});

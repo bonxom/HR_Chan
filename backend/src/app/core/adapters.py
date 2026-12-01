@@ -43,9 +43,12 @@ def get_captcha(request: Request):
     return value
 
 
-def get_job_draft_llm(request: Request):
-    """The optional LLM; ``None`` lets the job draft service answer ``ai_not_configured``."""
+def get_llm(request: Request):
+    """The optional LLM; ``None`` lets AI features answer ``ai_not_configured``."""
     return getattr(request.app.state, "screening_llm", None)
+
+
+get_job_draft_llm = get_llm
 
 
 def field_error(field: str, message: str) -> RequestValidationError:
