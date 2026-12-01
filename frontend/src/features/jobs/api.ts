@@ -10,6 +10,9 @@ import type {
   InterviewerJson,
   JobDetail,
   JobDetailJson,
+  JobDraft,
+  JobDraftJson,
+  JobDraftRequest,
   JobFieldsInput,
   JobListFilters,
   JobPage,
@@ -20,6 +23,13 @@ import type {
 
 export function describeJobError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === "ai_not_configured") {
+      return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
+    }
+    if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";
+    if (error.code === "ai_invalid_output") {
+      return "AI trả về bản nháp không hợp lệ. Vui lòng thử lại hoặc chỉnh lại yêu cầu.";
+    }
     // FastAPI's default request validation 422 carries no `error.message`.
     if (error.status === 422 && error.code === "request_failed") {
       return "Dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.";
@@ -237,4 +247,33 @@ export async function listDepartments(accessToken: string): Promise<Department[]
 export async function listInterviewers(accessToken: string): Promise<Interviewer[]> {
   const data = await apiRequest<InterviewerJson[]>("/api/v1/interviewers", { accessToken });
   return data.map(mapInterviewer);
+}
+
+export async function generateJobDraft(accessToken: string, input: JobDraftRequest): Promise<JobDraft> {
+  // Chỉ sinh nháp, không lưu; HR sửa rồi lưu/đăng qua createJob như bình thường.
+  const data = await apiRequest<JobDraftJson>("/api/v1/jobs/draft", {
+    method: "POST",
+    accessToken,
+    body: {
+      title: input.title.trim(),
+      level: input.level.trim(),
+      key_skills: input.keySkills.trim(),
+      department_id: input.departmentId,
+      work_mode: input.workMode.trim(),
+      notes: blankToNull(input.notes),
+    },
+  });
+  return {
+    description: data.description,
+    requirements: data.requirements,
+    benefits: data.benefits,
+    model: data.model,
+    criteria: data.criteria.map((item) => ({
+      name: item.name,
+      description: item.description,
+      isMandatory: item.is_mandatory,
+      weight: Number(item.weight),
+      minScore: item.min_score == null ? undefined : Number(item.min_score),
+    })),
+  };
 }

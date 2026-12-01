@@ -169,3 +169,36 @@ export interface CreateJobInput extends JobFieldsInput {
   publish: boolean;
   criteria: CriteriaInput | null;
 }
+
+/** Short HR brief for the AI job draft (POST /api/v1/jobs/draft). */
+export interface JobDraftRequest {
+  title: string;
+  level: string;
+  keySkills: string;
+  departmentId: number;
+  workMode: string;
+  notes: string;
+}
+
+export interface JobDraftJson {
+  description: string;
+  requirements: string;
+  benefits: string;
+  model: string;
+  criteria: {
+    name: string;
+    description: string;
+    is_mandatory: boolean;
+    weight: string | number;
+    min_score: string | number | null;
+  }[];
+}
+
+/** An AI draft: already valid for POST /jobs, but HR reviews it before saving. */
+export interface JobDraft {
+  description: string;
+  requirements: string;
+  benefits: string;
+  model: string;
+  criteria: Criterion[];
+}

@@ -55,6 +55,7 @@ EXPECTED_PATHS = {
     "/api/v1/accounts/{account_id}/invitation",
     "/api/v1/audit-events",
     "/api/v1/jobs",
+    "/api/v1/jobs/draft",
     "/api/v1/jobs/{job_id}",
     "/api/v1/jobs/{job_id}/publish",
     "/api/v1/jobs/{job_id}/close",

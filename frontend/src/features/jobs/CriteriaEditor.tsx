@@ -70,6 +70,16 @@ export function criteriaDraftFrom(set: CriteriaSet | null, interviewers: Intervi
   };
 }
 
+/** Criteria from an AI draft; keeps the chosen interviewers and the system default threshold. */
+export function criteriaDraftFromAi(rows: Criterion[], interviewerIds: string[]): CriteriaDraft {
+  return {
+    useDefaultThreshold: true,
+    threshold: SLIDER_START,
+    criteria: rows.map((item) => ({ ...item, key: newRowKey() })),
+    interviewerIds,
+  };
+}
+
 export function criteriaInputFrom(draft: CriteriaDraft): CriteriaInput {
   // Bỏ key nội bộ và chuẩn hóa chuỗi; null ngưỡng yêu cầu backend lấy cấu hình chung.
   return {

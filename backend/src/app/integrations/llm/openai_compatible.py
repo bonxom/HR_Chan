@@ -12,6 +12,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.integrations.llm.screening import (
+    JOB_DRAFT_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
     ScreeningProviderError,
@@ -23,6 +24,7 @@ from app.modules.applications.screening_contracts import (
     ScoringContext,
 )
 from app.modules.applications.screening_rules import canonical_cv_text
+from app.modules.recruitment.draft_schemas import LlmJobDraft
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 _private_request = ContextVar("screening_private_request", default=False)
@@ -193,13 +195,40 @@ class OpenAICompatibleScreeningLLM:
             raise ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT)
         return assessments
 
-    async def _complete(self, system: str, data: dict) -> dict:
+    async def draft_job(self, brief: dict, *, timeout: float | None = None) -> dict:
+        """Raw draft JSON object for an HR brief; the caller validates and normalizes it."""
+        schema = LlmJobDraft.model_json_schema()
+        criterion = schema["$defs"]["LlmCriterion"]["properties"]
+        criterion["weight"] = {"type": "integer", "minimum": 1, "maximum": 100}
+        criterion["min_score"] = {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 100}, {"type": "null"}]
+        }
+        return await self._complete(
+            _prompt(
+                JOB_DRAFT_PROMPT_VERSION,
+                "Draft a job posting for the HR brief. Write every text value in Vietnamese. "
+                "description: role summary and main responsibilities. requirements and "
+                "benefits: one item per line starting with '- '. Do not state a salary "
+                "figure. criteria: 3 to 8 scoring criteria with unique names, a short "
+                "description of what evidence earns a high score, and integer weights that "
+                "sum to exactly 100. Mark only must-have criteria as is_mandatory and give "
+                "each of them a min_score from 0 to 100; omit min_score (null) for the others.",
+                schema,
+            ),
+            {"brief": brief},
+            timeout=timeout,
+        )
+
+    async def _complete(self, system: str, data: dict, *, timeout: float | None = None) -> dict:
+        # Một lời gọi tương tác có thể đặt hạn ngắn hơn, không bao giờ dài hơn cấu hình.
+        deadline = self._timeout if timeout is None else min(self._timeout, timeout)
         token = _private_request.set(True)
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(deadline):
                 async with self._client.stream(
                     "POST",
                     self._url,
+                    timeout=deadline,
                     json={
                         "model": self.model,
                         "messages": [
