@@ -11,6 +11,7 @@ from app.modules.applications.screening_contracts import (
 
 PARSER_PROMPT_VERSION = "cv-parser-v1"
 SCORER_PROMPT_VERSION = "cv-scorer-v1"
+JOB_DRAFT_PROMPT_VERSION = "job-draft-v1"
 
 
 class ScreeningProviderError(Exception):
@@ -28,5 +29,7 @@ class ScreeningLLM(Protocol):
     async def score_cv(
         self, text: str, profile: ParsedCv, context: ScoringContext
     ) -> list[CriterionAssessment]: ...
+
+    async def draft_job(self, brief: dict, *, timeout: float | None = None) -> dict: ...
 
     async def aclose(self) -> None: ...

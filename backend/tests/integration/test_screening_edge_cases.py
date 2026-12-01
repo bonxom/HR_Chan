@@ -129,7 +129,9 @@ async def test_attempt_timeout_retries_and_missing_set_requires_review(
             await asyncio.Event().wait()
 
     app_id = await queued_application(flow, session_factory)
-    monkeypatch.setattr(screening_service, "ATTEMPT_TIMEOUT_SECONDS", 0.03)
+    # Nửa ngân sách dành cho ghi DB; quá nhỏ (vd. 0.03s) thì máy chậm không kịp lưu lượt
+    # thử lại và test chập chờn. 1s vẫn đủ ngắn để kiểm tra nhánh timeout -> retry.
+    monkeypatch.setattr(screening_service, "ATTEMPT_TIMEOUT_SECONDS", 1.0)
     assert await screen_due_batch(session_factory, flow.storage, SlowParser(), flow.settings) == 0
     async with session_factory() as session:
         row = await session.get(Application, app_id)

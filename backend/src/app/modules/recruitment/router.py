@@ -2,12 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 
+from app.core.adapters import get_job_draft_llm
 from app.core.exceptions import Failure
-from app.core.security import HrPrincipal
+from app.core.security import HrPrincipal, SettingsDep
 from app.db.session import SessionDep
 from app.modules.departments import repository as department_repository
+from app.modules.recruitment.draft_schemas import JobDraftIn, JobDraftOut
+from app.modules.recruitment.draft_service import JobDraftService
 from app.modules.recruitment.models import JobPosting, JobStatus
 from app.modules.recruitment.retention import deletion_due_date
 from app.modules.recruitment.schemas import (
@@ -137,6 +140,22 @@ async def list_jobs(
         total=result.total,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.post("/jobs/draft", response_model=JobDraftOut)
+async def draft_job(
+    payload: JobDraftIn,
+    response: Response,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    llm=Depends(get_job_draft_llm),  # noqa: B008
+) -> JobDraftOut:
+    # Chỉ sinh nháp để HR sửa; không lưu gì, việc lưu/đăng vẫn qua POST /jobs.
+    response.headers["Cache-Control"] = "no-store"
+    return await JobDraftService(session, settings, llm).draft(
+        actor_id=principal.account_id, payload=payload
     )
 
 

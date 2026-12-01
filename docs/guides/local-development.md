@@ -20,7 +20,7 @@ POSTGRES_PORT=55432 docker compose up -d --wait db
 Update the port in `backend/.env` accordingly. For the default local-only credentials:
 
 ```dotenv
-DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:55432/hr_chan
+DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:55432/hr_chan
 ```
 
 An optional root `.env` can persist `POSTGRES_PORT=55432`. If you change
@@ -278,9 +278,15 @@ database before running from `backend/`. Adjust the port and local credentials
 to match your environment; these examples use only the default local password.
 
 ```sh
-DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:5432/hr_chan_test uv run alembic upgrade head
-TEST_DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:5432/hr_chan_test uv run pytest
+DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:5432/hr_chan_test uv run alembic upgrade head
+TEST_DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:5432/hr_chan_test uv run pytest
 ```
+
+Use `127.0.0.1`, not `localhost`, in database URLs. On Windows, `localhost` tries
+IPv6 `::1` first. Docker publishes the port only on IPv4, so every new connection
+waits about 2 seconds before falling back. That slows the app and the suite, and it
+makes deadline tests such as `test_screening_persistence_deadlines.py` fail
+intermittently.
 
 Do not point database tests at the application database. The test engine refuses
 to run when `TEST_DATABASE_URL` equals the configured application database.
@@ -292,7 +298,7 @@ for browser tests and start the stack yourself:
 
 ```sh
 cd backend
-DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:5432/hr_chan_e2e uv run alembic upgrade head
+DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:5432/hr_chan_e2e uv run alembic upgrade head
 DATABASE_URL=... JWT_SECRET=... LIMITER_SECRET=... \
   SMTP_HOST=localhost SMTP_PORT=1025 FRONTEND_URL=http://localhost:5173 \
   uv run uvicorn app.main:app --reload
