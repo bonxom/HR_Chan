@@ -601,17 +601,43 @@ describe("Gợi ý câu hỏi phỏng vấn bằng AI", () => {
     expect(put.body).toEqual({ notes: "Hỏi kỹ SQL", version: 1 });
   });
 
-  it("Tạo lại hỏi xác nhận; từ chối thì không gọi API", async () => {
+  it("Tạo lại mở hộp xác nhận riêng của app (không dùng hộp thoại trình duyệt); Hủy/Esc thì không gọi API", async () => {
+    const existing = prepJson({ questions, notes: "Giữ tôi", version: 2, model: "m", generated_at: "2026-12-02T01:00:00Z" });
     const { calls } = stubFetch(
-      routes({ [`GET ${PREP_PATH}`]: () => jsonResponse(prepJson({ questions, version: 1, model: "m", generated_at: "2026-12-02T01:00:00Z" })) }),
+      routes({
+        [`GET ${PREP_PATH}`]: () => jsonResponse(existing),
+        [`POST ${PREP_PATH}/generate`]: () =>
+          jsonResponse({ ...existing, questions: { ...questions, scenarios: [{ question: "Câu mới?", look_for: "Mới", related_criterion: null }] }, version: 3 }),
+      }),
     );
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.spyOn(window, "confirm");
     const dialog = await openProfile();
+    const generates = () => calls.filter((call) => call.method === "POST" && call.path.endsWith("/prep/generate"));
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Tạo lại" }));
+    // Hộp xác nhận là một hộp riêng (portal), không nằm trong modal hồ sơ.
+    const box = screen.getByRole("alertdialog", { name: "Tạo lại bộ câu hỏi?" });
+    expect(dialog).not.toContainElement(box);
+    expect(within(box).getByText(/Ghi chú của bạn vẫn được giữ nguyên/)).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Hủy" })).toHaveFocus();
+    await userEvent.click(within(box).getByRole("button", { name: "Hủy" }));
 
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(calls.some((call) => call.method === "POST" && call.path.endsWith("/prep/generate"))).toBe(false);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(generates()).toHaveLength(0);
+
+    // Esc chỉ đóng hộp xác nhận, modal hồ sơ vẫn mở.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Tạo lại" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Tạo lại" }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Tạo lại câu hỏi" }));
+
+    expect(await within(dialog).findByText("Câu mới?")).toBeInTheDocument();
+    expect(generates()).toHaveLength(1);
+    expect(within(dialog).getByLabelText("Ghi chú của tôi")).toHaveValue("Giữ tôi");
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("HR chỉ xem: không có nút tạo hay lưu ghi chú", async () => {

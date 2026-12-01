@@ -5,6 +5,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { formatCompanyDateTime } from "@/features/applications/format";
 import { ApiError } from "@/shared/services/client";
 import { Button } from "@/shared/components/ui/Button";
+import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { Textarea } from "@/shared/components/ui/Input";
 import { describePrepError, generateInterviewPrep, getInterviewPrep, saveInterviewPrepNotes } from "./api";
 import type { InterviewPrep, PrepQuestion } from "./types";
@@ -79,10 +80,11 @@ export function InterviewPrepPanel({ interviewId }: { interviewId: number }) {
     },
   });
 
+  // Hộp xác nhận riêng của ứng dụng thay cho hộp thoại của trình duyệt.
+  const [confirming, setConfirming] = useState(false);
   const regenerate = () => {
-    if (window.confirm("Tạo lại sẽ thay bộ câu hỏi hiện tại (ghi chú được giữ nguyên). Tiếp tục?")) {
-      generate.mutate();
-    }
+    setConfirming(false);
+    generate.mutate();
   };
 
   if (query.isPending) return <p className="text-sm text-slate-500">Đang tải gợi ý câu hỏi...</p>;
@@ -99,11 +101,20 @@ export function InterviewPrepPanel({ interviewId }: { interviewId: number }) {
           <Sparkles className="h-4 w-4 text-indigo-600" aria-hidden /> Gợi ý câu hỏi phỏng vấn
         </h3>
         {prep.canEdit && prep.questions && (
-          <Button variant="outline" size="sm" onClick={regenerate} disabled={busy}>
+          <Button variant="outline" size="sm" onClick={() => setConfirming(true)} disabled={busy}>
             {generate.isPending ? "Đang tạo..." : "Tạo lại"}
           </Button>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={confirming}
+        title="Tạo lại bộ câu hỏi?"
+        message="Bộ câu hỏi hiện tại sẽ được thay bằng bộ mới. Ghi chú của bạn vẫn được giữ nguyên."
+        confirmLabel="Tạo lại câu hỏi"
+        onConfirm={regenerate}
+        onCancel={() => setConfirming(false)}
+      />
 
       {message && (
         <p
