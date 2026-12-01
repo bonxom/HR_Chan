@@ -38,6 +38,7 @@ import {
   validationResponse,
   type FlowRequest,
 } from "@/test/publicFlowStub";
+import { recommendationJson } from "@/features/recommendations/testFixtures";
 import { ApplyModal } from "./ApplyModal";
 
 vi.mock("@/configs/env", () => ({
@@ -508,5 +509,101 @@ describe("ApplyModal — hoàn tất, đóng và đổi liên hệ", () => {
     );
     expect(screen.getAllByText(/email\.moi@example\.test/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/ung\.vien@example\.test/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ApplyModal — gợi ý việc làm từ CV (UC2.03)", () => {
+  const RECS = "POST /api/v1/recommendations";
+  const recs = (body: unknown, status = 200) => () => jsonResponse(body, status);
+
+  it("chưa chọn tin: gợi ý theo CV có điểm và lý do, chọn gợi ý rồi gửi mã cho đúng tin", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFlowFetch(
+      happyRoutes({
+        [RECS]: recs({
+          status: "ok",
+          threshold: 40,
+          items: [recommendationJson(), recommendationJson({ job_id: 22, title: "Data Engineer", score: 55, reasons: ["Khớp kỹ năng: SQL"] })],
+        }),
+      }),
+    );
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    const best = await screen.findByRole("radio", { name: /backend python developer/i });
+    expect(screen.getByText("72")).toBeInTheDocument();
+    expect(screen.getByText("Khớp kỹ năng: Python, FastAPI")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /xem chi tiết backend python developer/i })).toHaveAttribute(
+      "href",
+      "/jobs/21",
+    );
+    const request = byPath(calls, "POST", "/api/v1/recommendations")[0];
+    expect(request.json).toEqual({
+      submission_id: SUBMISSION_JSON.submission_id,
+      submission_token: SUBMISSION_JSON.submission_token,
+    });
+    // Danh sách đầy đủ chỉ tải khi ứng viên muốn xem.
+    expect(byPath(calls, "GET", "/api/v1/public/jobs")).toHaveLength(0);
+
+    await user.click(best);
+    await user.click(screen.getByRole("button", { name: /gửi mã xác thực/i }));
+
+    expect(await screen.findByLabelText(/mã xác thực/i)).toBeInTheDocument();
+    expect((byPath(calls, "POST", "/api/v1/applications/otp")[0].json as { job_id: number }).job_id).toBe(21);
+  });
+
+  it("Xem tất cả vị trí chuyển sang danh sách không điểm", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes({ [RECS]: recs({ status: "ok", threshold: 40, items: [recommendationJson()] }) }));
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    await user.click(await screen.findByRole("button", { name: /xem tất cả vị trí/i }));
+
+    expect(await screen.findByRole("radio", { name: /nhân viên kinh doanh/i })).toBeInTheDocument();
+    expect(screen.queryByText("Khớp kỹ năng: Python, FastAPI")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no_match", /chưa có vị trí đạt mức phù hợp/i],
+    ["unavailable", /chưa phân tích được cv/i],
+  ])("%s: báo nhẹ và hiện danh sách tất cả vị trí", async (status, message) => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes({ [RECS]: recs({ status, threshold: 40, items: [] }) }));
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: /nhân viên kinh doanh/i })).toBeInTheDocument();
+  });
+
+  it("phiên nộp hết hạn (403): yêu cầu tải CV lại", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(
+      happyRoutes({
+        [RECS]: () => appError(403, "invalid_submission", "Phiên nộp hồ sơ không hợp lệ hoặc đã hết hạn."),
+      }),
+    );
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    expect(await screen.findByText(/vui lòng tải cv lên lại/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /tải lại cv/i }));
+    expect(screen.getByRole("button", { name: /tải cv lên/i })).toBeInTheDocument();
+  });
+
+  it("đã chọn sẵn tin: không gọi gợi ý", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFlowFetch(happyRoutes());
+    renderApply(JOB);
+    await fillValid(user);
+    await submitUpload(user);
+
+    await screen.findByLabelText(/mã xác thực/i);
+    expect(byPath(calls, "POST", "/api/v1/recommendations")).toHaveLength(0);
   });
 });

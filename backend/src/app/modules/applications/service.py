@@ -135,6 +135,14 @@ class ApplicationService:
 
     # ---- shared checks -------------------------------------------------------------
 
+    async def verified_submission(self, submission_id: int, token: str) -> CvSubmission:
+        """Clean, unexpired submission proven by its capability, else 403 ``invalid_submission``.
+
+        Shared with job recommendations (UC2.03) so both use one capability check.
+        """
+        secret = self.settings.require_submission_token_secret()
+        return await self._verified_submission(submission_id, token, secret, clock.utcnow())
+
     async def _verified_submission(
         self, submission_id: int, token: str, secret: bytes, now: datetime
     ) -> CvSubmission:
