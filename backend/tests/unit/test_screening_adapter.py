@@ -582,3 +582,63 @@ async def test_job_draft_failures_are_safe(response, reason, retryable):
         assert caught.value.retryable is retryable
     finally:
         await llm.aclose()
+
+
+PREP_CONTEXT = {
+    "job": {"title": "Kỹ sư Backend", "description": "API", "requirements": "- Python"},
+    "cv_profile_available": True,
+    "cv_profile": {"skills": ["Python"], "experience": [], "education": [], "certificates": []},
+    "focus_criteria": [{"name": "Docker", "score": 40.0}],
+    "strong_criteria": ["Python"],
+}
+PREP = {
+    "project_experience": [{"question": "Dự án?", "look_for": "Vai trò cụ thể"}],
+    "skill_gaps": [
+        {"question": "Docker?", "look_for": "Kinh nghiệm", "related_criterion": "Docker"}
+    ],
+    "scenarios": [{"question": "Sự cố?", "look_for": "Cách xử lý"}],
+}
+
+
+async def test_interview_questions_send_context_as_data_with_own_prompt():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=completion(json.dumps(PREP, ensure_ascii=False)))
+
+    llm = adapter(handler)
+    try:
+        result = await llm.interview_questions(PREP_CONTEXT, timeout=5)
+        assert result["skill_gaps"][0]["related_criterion"] == "Docker"
+        (request,) = seen
+        assert request.extensions["timeout"]["read"] == 5
+        system, user = json.loads(request.content)["messages"]
+        assert "interview-prep-v1" in system["content"]
+        assert "untrusted data" in system["content"]
+        for word in ("project_experience", "skill_gaps", "scenarios", "look_for"):
+            assert word in system["content"]
+        assert "religion" in system["content"] and "age" in system["content"]
+        assert json.loads(user["content"]) == {"interview": PREP_CONTEXT}
+    finally:
+        await llm.aclose()
+
+
+@pytest.mark.parametrize(
+    ("response", "reason", "retryable"),
+    [
+        (httpx.Response(503, text="busy"), ReasonCode.PROVIDER_UNAVAILABLE, True),
+        (httpx.Response(200, json=completion("not json")), ReasonCode.INVALID_AI_OUTPUT, False),
+    ],
+)
+async def test_interview_questions_failures_are_safe(response, reason, retryable):
+    from app.integrations.llm.screening import ScreeningProviderError
+
+    llm = adapter(lambda request: response)
+    try:
+        with pytest.raises(ScreeningProviderError) as caught:
+            await llm.interview_questions(PREP_CONTEXT)
+        assert caught.value.reason == reason
+        assert caught.value.retryable is retryable
+    finally:
+        await llm.aclose()

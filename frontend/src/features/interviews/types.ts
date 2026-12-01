@@ -125,3 +125,41 @@ export interface Slot {
   startAt: string;
   endAt: string;
 }
+
+/** Interview prep (AI question set and the interviewer's notes) as the API returns it. */
+export interface PrepQuestionJson {
+  question: string;
+  look_for: string;
+  related_criterion: string | null;
+}
+
+export interface InterviewPrepJson {
+  interview_id: number;
+  questions: {
+    project_experience: PrepQuestionJson[];
+    skill_gaps: PrepQuestionJson[];
+    scenarios: PrepQuestionJson[];
+  } | null;
+  notes: string | null;
+  model: string | null;
+  generated_at: string | null;
+  version: number;
+  can_edit: boolean;
+}
+
+export interface PrepQuestion {
+  question: string;
+  lookFor: string;
+  relatedCriterion: string | null;
+}
+
+export interface InterviewPrep {
+  interviewId: number;
+  questions: { projectExperience: PrepQuestion[]; skillGaps: PrepQuestion[]; scenarios: PrepQuestion[] } | null;
+  notes: string | null;
+  model: string | null;
+  generatedAt: string | null;
+  /** 0 means nothing has been saved for this interview yet. */
+  version: number;
+  canEdit: boolean;
+}

@@ -107,6 +107,24 @@ class InterviewResult(Base):
     )
 
 
+class InterviewPrep(Base):
+    """Bộ câu hỏi AI gợi ý và ghi chú của người phỏng vấn (migration 0010), một buổi một bản."""
+
+    __tablename__ = "interview_preps"
+    interview_id: Mapped[int] = mapped_column(
+        ForeignKey("interviews.id", ondelete="CASCADE"), primary_key=True
+    )
+    questions: Mapped[dict | None] = mapped_column(JSONB)
+    notes: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(100))
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    generated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("accounts.id")
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+
+
 class ProbationOffer(Base):
     __tablename__ = "probation_offers"
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

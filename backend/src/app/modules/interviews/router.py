@@ -3,13 +3,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
-from app.core.adapters import get_cv_storage
+from app.core.adapters import get_cv_storage, get_llm
 from app.core.exceptions import AppError
 from app.core.security import CurrentPrincipal, HrPrincipal, SettingsDep, require_role
 from app.core.security import Principal as PrincipalType
 from app.db.session import SessionDep
 from app.modules.accounts.rules import AccountType, EmployeeRole
 from app.modules.interviews.manage_service import InterviewManageService
+from app.modules.interviews.prep_schemas import NotesIn, PrepOut
+from app.modules.interviews.prep_service import InterviewPrepService
 from app.modules.interviews.schemas import CancelIn, InterviewFilters, RescheduleIn, ResultIn
 from app.modules.interviews.service import InterviewService
 
@@ -134,4 +136,47 @@ async def cancel(
 ):
     return await _manage(session, settings, request).cancel(
         principal.account_id, interview_id, payload
+    )
+
+
+@router.get("/{interview_id}/prep", response_model=PrepOut)
+async def interview_prep(
+    interview_id: InterviewId,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewPrepService(session, settings).get(_employee(principal), interview_id)
+
+
+@router.post("/{interview_id}/prep/generate", response_model=PrepOut)
+async def generate_interview_prep(
+    interview_id: InterviewId,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Chỉ người phỏng vấn được giao; bộ câu hỏi là gợi ý, không đổi trạng thái hồ sơ.
+    _no_store(response)
+    return await InterviewPrepService(session, settings, llm).generate(
+        _employee(principal), interview_id
+    )
+
+
+@router.put("/{interview_id}/prep/notes", response_model=PrepOut)
+async def save_interview_prep_notes(
+    interview_id: InterviewId,
+    payload: NotesIn,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewPrepService(session, settings).save_notes(
+        _employee(principal), interview_id, payload
     )
