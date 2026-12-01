@@ -1,8 +1,8 @@
 # Tiến độ dự án HR_Chan
 
-> Tài liệu tổng hợp trạng thái triển khai thực tế sau khi hợp nhất `main` với
-> tính năng trích xuất CV & chấm điểm AI thật trên nhánh `feat/extract-cv-AI-analys`
-> (cập nhật ngày `2026-11-29`). Để xem đặc tả chi tiết, đối chiếu
+> Tài liệu tổng hợp trạng thái triển khai thực tế, đối chiếu với code trên nhánh
+> `feat/job-recommendations-main` (commit `223eda3`, gồm phỏng vấn từ `vinh-interviews`
+> và gợi ý việc làm `UC2.03`; cập nhật ngày `2026-12-01`). Để xem đặc tả chi tiết, đối chiếu
 > [business workflows](business/README.md) và [architecture overview](architecture/overview.md).
 
 ## Quy ước trạng thái
@@ -11,7 +11,7 @@
 | --- | --- |
 | **Hoàn thành (Real API)** | Đã có schema DB (Alembic), API backend, xử lý nghiệp vụ và UI nối API thật (nếu có giao diện). |
 | **Hoàn thành một phần / Giả lập** | Luồng chính đã chạy đầu cuối nhưng dùng adapter giả lập (`FakeAIAgent`, `SqliteFakeGoogleWorkspace`) hoặc mới hoàn thiện một phần thao tác (ví dụ chỉ đọc). |
-| **Mock UI** | Mới có giao diện minh họa dùng `mockStore`, chưa có API và lưu trữ backend. |
+| **Mock UI** | Mới có giao diện minh họa dùng `mockStore` hoặc dữ liệu tĩnh, chưa có API và lưu trữ backend. |
 | **Chưa làm** | Chưa triển khai cả backend lẫn frontend (hoặc mới chỉ có bảng/router khung rỗng). |
 
 ---
@@ -23,7 +23,7 @@
 | **Xác thực & Phân quyền (`auth`)** | Hoàn thành (Real API) | JWT in-memory, refresh rotation cookie, CSRF, đổi/quên mật khẩu qua link email, RBAC backend. |
 | **Nhóm 1 — Tuyển dụng & Xét duyệt** | Hoàn thành phần lớn | Tin tuyển dụng, tiêu chí (`min_score`), pipeline, chi tiết điểm, tải CV, mời/từ chối chạy thật; phần **Báo cáo** còn `Mock UI`. |
 | **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; gợi ý việc làm (`UC2.03`) chạy thật bằng so khớp từ khóa; thiếu tự động mời (`UC2.09`). |
-| **Nhóm 3 — Phỏng vấn** | Mới có phần xem lịch HR | HR xem lịch (`/app/hr/interviews`) chạy thật (chỉ đọc); chưa có đổi/hủy lịch và toàn bộ luồng của Người phỏng vấn (`Mock UI`). |
+| **Nhóm 3 — Phỏng vấn** | Hoàn thành phần lớn | Lịch HR, xếp lại/hủy lịch, lịch cá nhân và chấm kết quả của Người phỏng vấn, tự chuyển *Chờ kết quả*, nhắc quá hạn đều chạy thật; lịch/Meet vẫn qua `SqliteFakeGoogleWorkspace`. |
 | **Nhóm 4 — Thử việc & Onboarding** | Mock UI / Chưa làm | Giao diện Manager/Trainee dùng `mockStore`; mới có bảng `probation_offers` làm FK. |
 | **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản, role và nhật ký kiểm toán chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc, Export audit. |
 | **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google giả | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Workspace vẫn dùng `SqliteFakeGoogleWorkspace`. |
@@ -49,11 +49,12 @@
 | --- | --- | --- |
 | `UC1.01`–`UC1.04` Quản lý tin tuyển dụng (`DRAFT`, `OPEN`, `CLOSED`, xóa `DRAFT`, tự đóng/thanh lọc tin hết hạn) | Hoàn thành (Real API) | `/api/v1/jobs`, `/app/hr/jobs`, worker tự đóng tin quá hạn và dọn tin đã đóng sau 2 năm. Chưa có UI tạo/sửa `departments` (phải seed hoặc thêm DB). |
 | `UC1.05` Bộ tiêu chí chấm điểm theo phiên bản + điểm sàn (`min_score`) | Hoàn thành (Real API) | Bảng bất biến `criteria_sets` & `criteria`, trọng số tổng 100, bắt buộc `min_score` (0–100) với tiêu chí bắt buộc. |
+| Sinh nháp JD & bộ tiêu chí bằng AI | Hoàn thành (Real API) | `POST /api/v1/jobs/draft` (chỉ HR, 20 lượt/giờ, không lưu DB): HR nhập vị trí, cấp bậc, kỹ năng, phòng ban, hình thức → LLM OpenAI-compatible (dùng chung `BASE_URL`/`API_KEY`/`MODEL`) sinh mô tả, yêu cầu, quyền lợi và 3–8 tiêu chí; server chuẩn hóa trọng số về 100 và điểm sàn. Panel *Sinh nháp bằng AI* trong `JobFormModal` (chỉ khi tạo tin) điền sẵn form và `CriteriaEditor`, hỏi trước khi ghi đè; HR tự lưu/đăng. Xem [spec](superpowers/specs/2026-12-01-ai-job-draft-design.md). |
 | `UC1.06`–`UC1.08` Pipeline hồ sơ, đếm trạng thái, chi tiết điểm, xem trước & tải CV | Hoàn thành (Real API) | `/api/v1/applications` (`list`, `counts`, `detail`, `cv`, `cv/preview`), `/app/hr/applications`, `/app/hr`. Lưu ý CORS chưa expose `Content-Disposition` khi chạy khác origin. |
 | `UC1.09` Mời phỏng vấn thủ công & gợi ý khung giờ | Hoàn thành một phần / Giả lập | Luồng HR chọn slot, tạo lịch, ghi `response_links` & xếp hàng email hoạt động thật; phần kiểm tra lịch rảnh & tạo Google Meet dùng `SqliteFakeGoogleWorkspace`. |
 | `UC1.10` Từ chối hồ sơ & gửi thư cảm ơn | Hoàn thành (Real API) | `POST /api/v1/applications/{id}/reject`, lưu lý do nội bộ và gửi thư cảm ơn thuần túy (`REJECT_THANK_YOU`) qua `email_outbox` (không còn phát hành link hỏi lại). |
 | Kho ứng viên tiềm năng (HR) | Hoàn thành (Real API) | `/api/v1/talent-pool` (`list`, `cv`, `cv/preview`), trang `/app/hr/talent-pool` với thẻ thống kê, tìm kiếm, lọc hạn lưu trữ, xem trước/tải CV (chặn truy cập khi hết hạn lưu trữ). |
-| `UC1.11`–`UC1.15` Báo cáo, phễu tuyển dụng, thống kê AI/thử việc, xuất báo cáo | Mock UI | `/app/hr/reports` (`ReportsPage.tsx`) đang dùng `mockStore`, chưa có API backend. |
+| `UC1.11`–`UC1.15` Báo cáo, phễu tuyển dụng, thống kê AI/thử việc, xuất báo cáo | Mock UI | `/app/hr/reports` (`ReportsPage.tsx`) hiển thị số liệu tĩnh trong component (có `MockDataBanner`), chưa có API backend. |
 
 ---
 
@@ -68,7 +69,7 @@
 | `UC2.05`–`UC2.07` Tạo hồ sơ ứng tuyển & xác thực/gửi lại OTP email | Hoàn thành (Real API) | `POST /api/v1/applications/otp`, `POST /api/v1/applications`, `ApplyModal.tsx`, `OtpModal.tsx`. |
 | `UC2.08` Chấm điểm CV tự động trong worker | Hoàn thành (Real API) | Worker (`screening_service.py`) dùng `OpenAICompatibleScreeningLLM`, đối chiếu `evidence_quote`, durable claim/retry 3 lần, lưu `ai_result` + `application_scores` + `review_due_at` và nhắc HR quá hạn (`reminders.py`). Nếu chưa cấu hình `BASE_URL`/`API_KEY`/`MODEL`, chuyển HR duyệt tay với mã `llm_not_configured`. |
 | `UC2.09` Tự động mời phỏng vấn khi đạt ngưỡng | Chưa làm | Hiện hồ sơ đạt ngưỡng được gắn `hr_note = "Đạt ngưỡng – cần mời thủ công"` và chuyển vào `PENDING_HR_REVIEW` để HR mời thủ công. |
-| `UC2.10` Phản hồi lời mời phỏng vấn qua email | Hoàn thành (Real API) | Trang `/r/{token}` (`ResponsePage.tsx`) và `POST /api/v1/responses/resolve`, `/submit`; worker tự xử lý link hết hạn và thử lại hủy lịch trên fake Google Calendar. |
+| `UC2.10` Phản hồi lời mời phỏng vấn qua email | Hoàn thành (Real API) | Trang `/r/{token}` (`ResponsePage.tsx`) và `POST /api/v1/responses/resolve`, `/submit`: ứng viên xác nhận, từ chối hoặc yêu cầu đổi lịch (`RESCHEDULE_REQUESTED`); worker tự xử lý link hết hạn và thử lại hủy lịch trên fake Google Calendar. |
 | `UC2.13` Đồng ý lưu hồ sơ vào kho ứng viên tiềm năng | Hoàn thành (Real API) | Gộp vào 1 checkbox bắt buộc trên `ApplyModal` (lưu 12 tháng theo NĐ 13/2023/NĐ-CP), tự động ghi `talent_pool_consents` (`SUBMISSION_FORM`) khi xác thực OTP thành công; vẫn tương thích ngược `/r/{token}` cũ. Chưa có chức năng rút lại đồng ý và tự động xóa/ẩn danh khi hết hạn lưu trữ. |
 | `UC2.11`–`UC2.12` Phản hồi thư mời thử việc & tự động cấp tài khoản thử việc | Chưa làm | Migration `0007` mới tạo bảng `probation_offers` để làm FK cho `response_links`; chưa có API tạo offer, xử lý phản hồi offer hay cấp mailbox/tài khoản tự động. |
 
@@ -78,9 +79,11 @@
 
 | Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
-| HR xem lịch phỏng vấn & yêu cầu đổi lịch | Hoàn thành một phần (Chỉ đọc) | `GET /api/v1/interviews`, trang `/app/hr/interviews` (`InterviewCalendar.tsx`) và khung *Phỏng vấn sắp tới* trên `/app/hr`. |
-| HR đổi lịch hoặc hủy buổi phỏng vấn | Chưa làm | Đã tách khỏi phạm vi đợt `2026-11-29`. |
-| Người phỏng vấn xem lịch cá nhân (`/app/interviewer`) & chấm kết quả phỏng vấn (`/app/interviewer/evaluations`) | Mock UI | `InterviewerDashboard.tsx` và `MockApplicationReviewModal.tsx` dùng `mockStore`, chưa có API backend. |
+| HR xem lịch phỏng vấn & yêu cầu đổi lịch | Hoàn thành (Real API) | `GET /api/v1/interviews`, `GET /api/v1/interviews/{id}`, trang `/app/hr/interviews` (`InterviewCalendar.tsx`: lọc ngày/trạng thái/nhóm *sắp tới, chờ chấm, đã chấm, quá hạn*, xem hồ sơ, nhãn quá hạn) và khung *Phỏng vấn sắp tới* trên `/app/hr`. |
+| `UC3.04`–`UC3.05` HR xếp lại lịch hoặc hủy buổi phỏng vấn | Hoàn thành một phần / Giả lập | `GET /interviews/{id}/slots`, `POST /interviews/{id}/reschedule` (sự kiện lịch mới, link xác nhận mới, email `INTERVIEW_RESCHEDULED`) và `POST /interviews/{id}/cancel` (lý do nội bộ, hồ sơ về `PENDING_HR_REVIEW`, email `INTERVIEW_CANCELLED`); báo người phỏng vấn qua `INTERVIEW_UPDATE_INTERVIEWER` (`manage_service.py`, `ManageInterviewModals.tsx`). Lịch/Meet dùng `SqliteFakeGoogleWorkspace`. |
+| Người phỏng vấn xem lịch cá nhân (`/app/interviewer`) | Hoàn thành (Real API) | `GET /api/v1/interviews/mine`, `InterviewerDashboard.tsx`: link Meet, xem hồ sơ, tải CV (`/interviews/{id}/cv`) chỉ với buổi được giao, cảnh báo buổi quá hạn. |
+| Nhập kết quả phỏng vấn (`/app/interviewer/evaluations`) | Hoàn thành (Real API) | `POST /api/v1/interviews/{id}/result` (Đạt / Không đạt / Vắng mặt, phiếu chấm theo tiêu chí; bảng `interview_results`, migration `0009`); hồ sơ sang `INTERVIEW_PASSED`/`INTERVIEW_FAILED`, gửi `THANK_YOU` khi không đạt. UI `InterviewerEvaluations.tsx` + `InterviewerEvaluationModal.tsx`; HR cũng chấm được từ lịch HR. |
+| Tự chuyển *Chờ kết quả phỏng vấn* & nhắc quá hạn | Hoàn thành (Real API) | Worker `advance_started_interviews` chuyển buổi đã xác nhận qua giờ bắt đầu sang `AWAITING_INTERVIEW_RESULT`; `interviews/reminders.py` gửi email tổng hợp hằng ngày (`INTERVIEW_OVERDUE_DIGEST`) cho HR và người phỏng vấn khi quá hạn xử lý yêu cầu đổi lịch hoặc nhập kết quả. |
 
 ---
 
@@ -110,7 +113,6 @@
 
 ## Các đầu việc ưu tiên tiếp theo (Gợi ý lộ trình)
 
-1. **Hoàn thiện Nhóm 3 (Phỏng vấn)**: API & UI đổi lịch / hủy lịch cho HR; màn hình lịch cá nhân và chấm kết quả phỏng vấn cho `INTERVIEWER`.
-2. **Hoàn thiện Nhóm 4 & kết nối cuối Nhóm 2**: tạo `probation_offers`, phản hồi offer qua `/r/{token}`, cấp tài khoản thử việc (`UC2.11`–`UC2.12`), giao task & kết luận thử việc.
-3. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; nâng `UC2.03` từ so khớp từ khóa lên LLM/embedding.
-4. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
+1. **Hoàn thiện Nhóm 4 & kết nối cuối Nhóm 2** (đầu vào là hồ sơ `INTERVIEW_PASSED` đã có từ Nhóm 3): tạo `probation_offers`, phản hồi offer qua `/r/{token}`, cấp tài khoản thử việc (`UC2.11`–`UC2.12`), giao task & kết luận thử việc.
+2. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; nâng `UC2.03` từ so khớp từ khóa lên LLM/embedding.
+3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
