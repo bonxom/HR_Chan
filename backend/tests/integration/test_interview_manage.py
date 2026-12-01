@@ -471,10 +471,12 @@ async def test_google_failures(world, api, google, session_factory, monkeypatch)
     async def boom(*args, **kwargs):
         raise RuntimeError("audit down")
 
+    original_record_event = interview_service.record_event
     monkeypatch.setattr(interview_service, "record_event", boom)
     with pytest.raises(RuntimeError):
         await api(hr(world), "POST", path, json=body)
-    monkeypatch.undo()
+    # Chỉ khôi phục record_event: monkeypatch.undo() còn gỡ cả đồng hồ cố định của world.
+    monkeypatch.setattr(interview_service, "record_event", original_record_event)
     assert set(google.events) == events_before
     assert (
         await scalar(
