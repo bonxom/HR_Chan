@@ -16,6 +16,7 @@ from app.integrations.llm.screening import (
     INTERVIEW_PREP_PROMPT_VERSION,
     JOB_DRAFT_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
+    RESCHEDULE_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
     ScreeningProviderError,
 )
@@ -28,6 +29,7 @@ from app.modules.applications.screening_contracts import (
 )
 from app.modules.applications.screening_rules import canonical_cv_text
 from app.modules.interviews.prep_schemas import LlmPrepQuestions
+from app.modules.interviews.reschedule_schemas import LlmRescheduleParse
 from app.modules.recruitment.draft_schemas import LlmJobDraft
 
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -241,6 +243,27 @@ class OpenAICompatibleScreeningLLM:
                 LlmPrepQuestions.model_json_schema(),
             ),
             {"interview": context},
+            timeout=timeout,
+        )
+
+    async def extract_reschedule(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Dated windows and a draft message from a reschedule note; validated by the caller."""
+        return await self._complete(
+            _prompt(
+                RESCHEDULE_PROMPT_VERSION,
+                "Read the candidate's reschedule note and return the time windows it states. "
+                "Use today (and today_weekday) to turn relative words into dates: T2..T7 and CN "
+                "are Monday..Sunday, 'mai' is tomorrow, 'tuần sau' is next week; pick the next "
+                "matching date on or after today. Morning (sáng) is 08:00-12:00, afternoon "
+                "(chiều) is 13:00-17:30; use null start and end for a whole day. Mark times the "
+                "candidate can attend as kind 'available' and times they cannot as "
+                "'unavailable'. Never add windows the note does not state; return an empty "
+                "windows list if it states none. summary: one Vietnamese sentence describing "
+                "the request. message: 1 to 3 polite Vietnamese sentences from HR to the "
+                "candidate acknowledging the request, without any concrete date or time.",
+                LlmRescheduleParse.model_json_schema(),
+            ),
+            {"reschedule": context},
             timeout=timeout,
         )
 

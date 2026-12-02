@@ -103,7 +103,7 @@ export interface InterviewPage {
 
 export type InterviewScope = "all" | "mine";
 /** Server-side view: upcoming, ready to grade, or graded; omitted = all. */
-export type InterviewView = "upcoming" | "to_grade" | "graded" | "overdue";
+export type InterviewView = "upcoming" | "to_grade" | "graded" | "overdue" | "reschedule";
 
 export interface InterviewFilters {
   page: number;
@@ -162,4 +162,34 @@ export interface InterviewPrep {
   /** 0 means nothing has been saved for this interview yet. */
   version: number;
   canEdit: boolean;
+}
+
+export type SlotMatch = "preferred" | "neutral" | "fallback";
+
+export interface RescheduleWindow {
+  date: string;
+  start: string | null;
+  end: string | null;
+  kind: "available" | "unavailable";
+}
+
+export interface RescheduleSuggestionJson {
+  interview_id: number;
+  note: string;
+  summary: string;
+  message: string;
+  model: string;
+  windows: RescheduleWindow[];
+  slots: { start_at: string; end_at: string; match: SlotMatch; reason: string }[];
+}
+
+/** AI reading of a reschedule note plus up to 3 ranked free slots; nothing is stored. */
+export interface RescheduleSuggestion {
+  interviewId: number;
+  note: string;
+  summary: string;
+  message: string;
+  model: string;
+  windows: RescheduleWindow[];
+  slots: { startAt: string; endAt: string; match: SlotMatch; reason: string }[];
 }

@@ -12,6 +12,8 @@ from app.modules.accounts.rules import AccountType, EmployeeRole
 from app.modules.interviews.manage_service import InterviewManageService
 from app.modules.interviews.prep_schemas import NotesIn, PrepOut
 from app.modules.interviews.prep_service import InterviewPrepService
+from app.modules.interviews.reschedule_assist import RescheduleAssistService
+from app.modules.interviews.reschedule_schemas import SuggestionOut
 from app.modules.interviews.schemas import CancelIn, InterviewFilters, RescheduleIn, ResultIn
 from app.modules.interviews.service import InterviewService
 
@@ -180,3 +182,20 @@ async def save_interview_prep_notes(
     return await InterviewPrepService(session, settings).save_notes(
         _employee(principal), interview_id, payload
     )
+
+
+@router.post("/{interview_id}/reschedule-suggestions", response_model=SuggestionOut)
+async def reschedule_suggestions(
+    interview_id: InterviewId,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Chỉ gợi ý; HR xác nhận đổi lịch qua POST /{interview_id}/reschedule như cũ.
+    _no_store(response)
+    return await RescheduleAssistService(
+        session, settings, request.app.state.google_workspace, llm
+    ).suggest(principal.account_id, interview_id)

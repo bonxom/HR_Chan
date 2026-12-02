@@ -691,3 +691,55 @@ async def test_compare_candidates_failures_are_safe():
         assert caught.value.reason == ReasonCode.INVALID_AI_OUTPUT
     finally:
         await llm.aclose()
+
+
+RESCHEDULE_CONTEXT = {
+    "note": "bận sáng T3, rảnh chiều T4-T5",
+    "today": "2026-12-02",
+    "today_weekday": "T4",
+    "working_hours": {"start": "08:00", "end": "17:30"},
+    "earliest_date": "2026-12-04",
+    "job_title": "Kỹ sư Backend",
+}
+RESCHEDULE_PARSE = {
+    "windows": [{"date": "2026-12-03", "start": "13:00", "end": "17:30", "kind": "available"}],
+    "summary": "Ứng viên rảnh chiều thứ Năm.",
+    "message": "Cảm ơn bạn đã báo lịch, chúng tôi đã sắp xếp lại buổi phỏng vấn.",
+}
+
+
+async def test_extract_reschedule_sends_note_as_data_with_own_prompt():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(
+            200, json=completion(json.dumps(RESCHEDULE_PARSE, ensure_ascii=False))
+        )
+
+    llm = adapter(handler)
+    try:
+        result = await llm.extract_reschedule(RESCHEDULE_CONTEXT, timeout=4)
+        assert result["windows"][0]["kind"] == "available"
+        (request,) = seen
+        assert request.extensions["timeout"]["read"] == 4
+        system, user = json.loads(request.content)["messages"]
+        assert "reschedule-parse-v1" in system["content"]
+        assert "untrusted data" in system["content"]
+        for word in ("today", "windows", "unavailable", "message"):
+            assert word in system["content"]
+        assert json.loads(user["content"]) == {"reschedule": RESCHEDULE_CONTEXT}
+    finally:
+        await llm.aclose()
+
+
+async def test_extract_reschedule_failures_are_safe():
+    from app.integrations.llm.screening import ScreeningProviderError
+
+    llm = adapter(lambda request: httpx.Response(503, text="busy"))
+    try:
+        with pytest.raises(ScreeningProviderError) as caught:
+            await llm.extract_reschedule(RESCHEDULE_CONTEXT)
+        assert caught.value.retryable is True
+    finally:
+        await llm.aclose()

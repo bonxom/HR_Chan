@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -67,6 +67,8 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
   const [range, setRange] = useState<{ dateFrom: string; dateTo: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const messageId = useId();
   const rangeValid = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
 
   const slotsQuery = useQuery({
@@ -78,7 +80,7 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
 
   const mutation = useMutation({
     mutationFn: (startAt: string) =>
-      authorized((token) => rescheduleInterview(token, item.id, { startAt, version: item.applicationVersion })),
+      authorized((token) => rescheduleInterview(token, item.id, { startAt, version: item.applicationVersion, message })),
     retry: false,
     onSuccess: () => {
       showToast({ type: "success", message: "Đã xếp lại lịch phỏng vấn." });
@@ -194,6 +196,19 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
           </div>
         )}
 
+        <div className="space-y-1">
+          <label htmlFor={messageId} className="block font-semibold text-slate-700">
+            Lời nhắn gửi ứng viên (tuỳ chọn)
+          </label>
+          <textarea
+            id={messageId}
+            rows={2}
+            maxLength={REASON_MAX}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            className="w-full bg-white border border-slate-300 rounded-lg p-2"
+          />
+        </div>
         <p className="text-slate-500">
           Ứng viên sẽ nhận email lịch mới kèm link xác nhận mới; link cũ hết hiệu lực.
         </p>

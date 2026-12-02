@@ -294,6 +294,7 @@ class InterviewManageService:
                     "full_name": candidate.full_name,
                     "job_title": job.title,
                     "interview_time": _display(start_at),
+                    "hr_message": f"\n{payload.message}\n" if payload.message else "",
                     "meet_link": event.meet_link,
                     "confirm_url": link.url,
                     "response_deadline": _display(expires_at),
@@ -317,7 +318,11 @@ class InterviewManageService:
                 actor_id,
                 application,
                 interview_id,
-                {"from": old_start.isoformat(), "to": start_at.isoformat()},
+                {
+                    "from": old_start.isoformat(),
+                    "to": start_at.isoformat(),
+                    "message": bool(payload.message),
+                },
             )
             body = self._body(interview, application)
             committing = True
