@@ -29,6 +29,8 @@ EXPECTED_PATHS = {
     "/api/v1/applications/otp",
     "/api/v1/interviews",
     "/api/v1/interviews/mine",
+    "/api/v1/interviews/schedule/month",
+    "/api/v1/interviews/schedule/day",
     "/api/v1/interviews/{interview_id}",
     "/api/v1/interviews/{interview_id}/cv",
     "/api/v1/interviews/{interview_id}/result",

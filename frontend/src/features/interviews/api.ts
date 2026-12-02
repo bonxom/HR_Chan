@@ -11,6 +11,10 @@ import type {
   InterviewSummaryJson,
   PrepQuestionJson,
   RescheduleSuggestion,
+  ScheduleDay,
+  ScheduleDayJson,
+  ScheduleMonth,
+  ScheduleMonthJson,
   RescheduleSuggestionJson,
   ResultInput,
   ResultJson,
@@ -38,6 +42,7 @@ function mapSummary(data: InterviewSummaryJson): InterviewSummary {
   return {
     id: data.id,
     applicationId: data.application_id,
+    interviewerId: data.interviewer_id,
     startAt: data.start_at,
     endAt: data.end_at,
     status: data.status,
@@ -250,5 +255,33 @@ export async function suggestReschedule(accessToken: string, interviewId: number
       match: slot.match,
       reason: slot.reason,
     })),
+  };
+}
+
+export async function getScheduleMonth(accessToken: string, interviewerId: string, month: string): Promise<ScheduleMonth> {
+  const data = await apiRequest<ScheduleMonthJson>(
+    `/api/v1/interviews/schedule/month${queryString({ interviewer_id: interviewerId, month })}`,
+    { accessToken },
+  );
+  return { month: data.month, earliestDate: data.earliest_date, days: data.days };
+}
+
+export async function getScheduleDay(accessToken: string, interviewerId: string, date: string): Promise<ScheduleDay> {
+  const data = await apiRequest<ScheduleDayJson>(
+    `/api/v1/interviews/schedule/day${queryString({ interviewer_id: interviewerId, date })}`,
+    { accessToken },
+  );
+  return {
+    date: data.date,
+    working: data.working,
+    selectable: data.selectable,
+    events: data.events.map((event) => ({
+      startAt: event.start_at,
+      endAt: event.end_at,
+      kind: event.kind,
+      title: event.title,
+      status: event.status,
+    })),
+    slots: data.slots.map((slot) => ({ startAt: slot.start_at, endAt: slot.end_at })),
   };
 }

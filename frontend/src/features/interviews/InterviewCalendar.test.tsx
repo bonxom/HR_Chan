@@ -73,6 +73,51 @@ async function openGrading() {
   return screen.findByRole("dialog");
 }
 
+/** Month and day schedule of the interviewer for the calendar picker (December 2026). */
+function scheduleRoutes(): Record<string, RouteHandler> {
+  const days = Array.from({ length: 31 }, (_, index) => {
+    const day = index + 1;
+    const weekday = new Date(Date.UTC(2026, 11, day)).getUTCDay();
+    const working = weekday !== 0 && weekday !== 6;
+    return {
+      date: `2026-12-${String(day).padStart(2, "0")}`,
+      working,
+      selectable: working && day >= 3,
+      events: day === 4 ? 1 : 0,
+    };
+  });
+  return {
+    "GET /api/v1/interviews/schedule/month": () => jsonResponse({ month: "2026-12", earliest_date: "2026-12-03", days }),
+    "GET /api/v1/interviews/schedule/day": (request) => {
+      const date = params(request).get("date")!;
+      const meta = days.find((day) => day.date === date)!;
+      return jsonResponse({
+        date,
+        working: meta.working,
+        selectable: meta.selectable,
+        events:
+          date === "2026-12-04"
+            ? [
+                {
+                  start_at: "2026-12-04T09:00:00+07:00",
+                  end_at: "2026-12-04T10:00:00+07:00",
+                  kind: "interview",
+                  title: "Phỏng vấn Lê Văn B – Backend",
+                  status: "CONFIRMED",
+                },
+              ]
+            : [],
+        slots: meta.selectable
+          ? [
+              { start_at: `${date}T08:00:00+07:00`, end_at: `${date}T09:00:00+07:00` },
+              { start_at: `${date}T08:30:00+07:00`, end_at: `${date}T09:30:00+07:00` },
+            ]
+          : [],
+      });
+    },
+  };
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("Lịch phỏng vấn của tôi (interviewer)", () => {
@@ -379,10 +424,6 @@ describe("Xếp lại và hủy lịch (HR)", () => {
       application_version: 3,
       ...overrides,
     });
-  const slotsJson = [
-    { start_at: "2026-12-03T08:00:00+07:00", end_at: "2026-12-03T09:00:00+07:00" },
-    { start_at: "2026-12-03T08:30:00+07:00", end_at: "2026-12-03T09:30:00+07:00" },
-  ];
   const posts = (calls: RecordedRequest[], action: string) =>
     calls.filter((call) => call.method === "POST" && pathOf(call) === `/api/v1/interviews/7/${action}`);
 
@@ -403,11 +444,11 @@ describe("Xếp lại và hủy lịch (HR)", () => {
     expect(within(other).queryByRole("button", { name: /Xếp lại lịch|Hủy lịch/ })).not.toBeInTheDocument();
   });
 
-  it("xếp lại: tìm khung giờ cùng người phỏng vấn, chọn, gửi đúng body rồi tải lại danh sách", async () => {
+  it("xếp lại: chọn ngày trên lịch tháng, chọn giờ trống, gửi đúng body rồi tải lại danh sách", async () => {
     const { calls } = stubFetch(
       routes({
         "GET /api/v1/interviews": () => page([manageable()]),
-        "GET /api/v1/interviews/7/slots": () => jsonResponse(slotsJson),
+        ...scheduleRoutes(),
         "POST /api/v1/interviews/7/reschedule": () =>
           jsonResponse({ interview_id: 7, interview_status: "SCHEDULED", application_status: "INTERVIEW_INVITED", application_version: 4 }),
       }),
@@ -418,9 +459,10 @@ describe("Xếp lại và hủy lịch (HR)", () => {
     expect(within(dialog).getByText(/Xin chuyển sang buổi chiều/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Xác nhận xếp lại" })).toBeDisabled();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    const slotCall = await waitFor(() => listCalls(calls, "/api/v1/interviews/7/slots").at(-1)!);
-    expect(params(slotCall).get("date_from")).toBeTruthy();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "03/12/2026" }));
+    const dayCall = await waitFor(() => listCalls(calls, "/api/v1/interviews/schedule/day").at(-1)!);
+    expect(params(dayCall).get("interviewer_id")).toBe("iv-1");
+    expect(params(dayCall).get("date")).toBe("2026-12-03");
     await userEvent.click(await within(dialog).findByRole("radio", { name: /08:30/ }));
     const listsBefore = listCalls(calls, "/api/v1/interviews").length;
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận xếp lại" }));
@@ -431,24 +473,46 @@ describe("Xếp lại và hủy lịch (HR)", () => {
     await waitFor(() => expect(listCalls(calls, "/api/v1/interviews").length).toBeGreaterThan(listsBefore));
   });
 
-  it("xếp lại trùng khung giờ thì báo lỗi và tìm lại khung giờ", async () => {
+  it("lịch tháng: ngày bận có chấm đỏ, bấm vào xem lịch cụ thể; ngày không đặt được thì không có giờ", async () => {
+    const { calls } = stubFetch(routes({ "GET /api/v1/interviews": () => page([manageable()]), ...scheduleRoutes() }));
+    renderScreen(<InterviewCalendar />);
+    await userEvent.click(await screen.findByRole("button", { name: `Xếp lại lịch ${NAME}` }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(await within(dialog).findByText("Tháng 12/2026")).toBeInTheDocument();
+    const monthCall = listCalls(calls, "/api/v1/interviews/schedule/month").at(-1)!;
+    expect(params(monthCall).get("interviewer_id")).toBe("iv-1");
+    const busy = within(dialog).getByRole("button", { name: "04/12/2026, 1 lịch" });
+    expect(within(busy).getByTestId("busy-dot")).toBeInTheDocument();
+    expect(within(within(dialog).getByRole("button", { name: "03/12/2026" })).queryByTestId("busy-dot")).toBeNull();
+
+    await userEvent.click(busy);
+    expect(await within(dialog).findByText(/Phỏng vấn Lê Văn B – Backend/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/09:00–10:00/)).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: /^05\/12\/2026/ }));
+    expect(await within(dialog).findByText(/không đặt lịch được/)).toBeInTheDocument();
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
+  });
+
+  it("xếp lại trùng khung giờ thì báo lỗi và tải lại lịch của ngày", async () => {
     const { calls } = stubFetch(
       routes({
         "GET /api/v1/interviews": () => page([manageable()]),
-        "GET /api/v1/interviews/7/slots": () => jsonResponse(slotsJson),
+        ...scheduleRoutes(),
         "POST /api/v1/interviews/7/reschedule": () => errorResponse(409, "slot_conflict", "Khung giờ vừa có người đặt"),
       }),
     );
     renderScreen(<InterviewCalendar />);
     await userEvent.click(await screen.findByRole("button", { name: `Xếp lại lịch ${NAME}` }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "03/12/2026" }));
     await userEvent.click(await within(dialog).findByRole("radio", { name: /08:00/ }));
-    const slotCalls = listCalls(calls, "/api/v1/interviews/7/slots").length;
+    const dayCalls = listCalls(calls, "/api/v1/interviews/schedule/day").length;
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận xếp lại" }));
 
     expect(await within(dialog).findByText("Khung giờ vừa có người đặt")).toBeInTheDocument();
-    await waitFor(() => expect(listCalls(calls, "/api/v1/interviews/7/slots").length).toBeGreaterThan(slotCalls));
+    await waitFor(() => expect(listCalls(calls, "/api/v1/interviews/schedule/day").length).toBeGreaterThan(dayCalls));
   });
 
   it("hủy lịch bắt buộc nhập lý do; gửi lý do và version; 409 đóng cửa sổ, báo lỗi và tải lại", async () => {

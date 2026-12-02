@@ -1,19 +1,17 @@
 import { useId, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { describeApplicationError } from "@/features/applications/api";
-import { addDays, companyToday, formatCompanyDateTime } from "@/features/applications/format";
-import { slotLabel } from "@/features/applications/InvitePanel";
+import { formatCompanyDateTime } from "@/features/applications/format";
 import { ApiError } from "@/shared/services/client";
 import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
-import { cancelInterview, getRescheduleSlots, rescheduleInterview } from "./api";
+import { cancelInterview, rescheduleInterview } from "./api";
+import { SchedulePicker } from "./SchedulePicker";
 import type { InterviewSummary } from "./types";
 
 const REASON_MAX = 500;
-const DEFAULT_RANGE_DAYS = 7;
 
 /** After a change (or a 409 meaning the data is stale) every view of this interview reloads. */
 function useRefreshAll(item: InterviewSummary) {
@@ -57,26 +55,16 @@ function RequestNote({ item }: { item: InterviewSummary }) {
   );
 }
 
-// Xếp lại lịch: cùng người phỏng vấn, chọn trong khung giờ backend gợi ý; ứng viên xác nhận lại qua link mới.
+// Xếp lại lịch: cùng người phỏng vấn, chọn ngày trên lịch tháng rồi chọn giờ trống; ứng viên
+// xác nhận lại qua link mới.
 export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onClose: () => void }) {
   const { authorized } = useAuth();
   const refreshAll = useRefreshAll(item);
-  const today = companyToday();
-  const [dateFrom, setDateFrom] = useState(today);
-  const [dateTo, setDateTo] = useState(addDays(today, DEFAULT_RANGE_DAYS));
-  const [range, setRange] = useState<{ dateFrom: string; dateTo: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const messageId = useId();
-  const rangeValid = Boolean(dateFrom && dateTo && dateFrom <= dateTo);
-
-  const slotsQuery = useQuery({
-    queryKey: ["interview", item.id, "slots", range],
-    queryFn: () => authorized((token) => getRescheduleSlots(token, item.id, range!)),
-    enabled: range !== null,
-    staleTime: 0,
-  });
 
   const mutation = useMutation({
     mutationFn: (startAt: string) =>
@@ -97,24 +85,10 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
       setNotice(describeApplicationError(error));
       if (error instanceof ApiError && error.code === "slot_conflict") {
         setSelected(null);
-        void slotsQuery.refetch();
+        setRefreshKey((key) => key + 1);
       }
     },
   });
-
-  const findSlots = () => {
-    setSelected(null);
-    setNotice(null);
-    if (range && range.dateFrom === dateFrom && range.dateTo === dateTo) void slotsQuery.refetch();
-    else setRange({ dateFrom, dateTo });
-  };
-  const resetSlots = () => {
-    setRange(null);
-    setSelected(null);
-  };
-  const refreshing = slotsQuery.isFetching;
-  const canConfirm =
-    selected !== null && slotsQuery.isSuccess && !refreshing && slotsQuery.data.some((slot) => slot.startAt === selected);
 
   return (
     <Modal
@@ -122,80 +96,22 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
       onClose={() => !mutation.isPending && onClose()}
       title={`Xếp lại lịch: ${item.candidateName}`}
       subtitle={item.jobTitle}
-      maxWidth="lg"
+      maxWidth="xl"
     >
       <div className="space-y-3 text-xs">
         <Notice text={notice} />
         <RequestNote item={item} />
-        <div className="grid grid-cols-2 gap-3">
-          <label className="space-y-1">
-            <span className="block font-semibold text-slate-700">Từ ngày</span>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(event) => {
-                setDateFrom(event.target.value);
-                resetSlots();
-              }}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="block font-semibold text-slate-700">Đến ngày</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(event) => {
-                setDateTo(event.target.value);
-                resetSlots();
-              }}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-            />
-          </label>
-        </div>
-        {!rangeValid && <p className="text-rose-600">Khoảng ngày không hợp lệ.</p>}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={findSlots}
-          disabled={!rangeValid || mutation.isPending}
-          leftIcon={<Search className="w-3.5 h-3.5" />}
-        >
-          Tìm khung giờ
-        </Button>
-
-        {range && (
-          <div className="space-y-2">
-            {slotsQuery.isPending ? (
-              <p className="text-slate-500">Đang tìm khung giờ trống...</p>
-            ) : slotsQuery.isError ? (
-              <p role="alert" className="text-rose-600">
-                {describeApplicationError(slotsQuery.error)}
-              </p>
-            ) : slotsQuery.data.length === 0 ? (
-              <p className="text-slate-600">Không có khung giờ trống</p>
-            ) : (
-              <fieldset className="space-y-1.5">
-                <legend className="font-semibold text-slate-700 mb-1">Khung giờ gợi ý (giờ Việt Nam)</legend>
-                {refreshing && <p className="text-slate-500">Đang tải lại khung giờ...</p>}
-                {slotsQuery.data.map((slot) => (
-                  <label key={slot.startAt} className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name={`reschedule-${item.id}`}
-                      value={slot.startAt}
-                      checked={selected === slot.startAt}
-                      disabled={refreshing || mutation.isPending}
-                      onChange={() => setSelected(slot.startAt)}
-                    />
-                    <span>{slotLabel(slot.startAt, slot.endAt)}</span>
-                  </label>
-                ))}
-              </fieldset>
-            )}
-          </div>
-        )}
-
+        <SchedulePicker
+          interviewerId={item.interviewerId}
+          selected={selected}
+          onSelect={(startAt) => {
+            setSelected(startAt);
+            setNotice(null);
+          }}
+          disabled={mutation.isPending}
+          refreshKey={refreshKey}
+          name={`reschedule-${item.id}`}
+        />
         <div className="space-y-1">
           <label htmlFor={messageId} className="block font-semibold text-slate-700">
             Lời nhắn gửi ứng viên (tuỳ chọn)
@@ -218,8 +134,8 @@ export function RescheduleModal({ item, onClose }: { item: InterviewSummary; onC
           </Button>
           <Button
             size="sm"
-            onClick={() => canConfirm && selected && mutation.mutate(selected)}
-            disabled={!canConfirm || mutation.isPending}
+            onClick={() => selected && mutation.mutate(selected)}
+            disabled={!selected || mutation.isPending}
             isLoading={mutation.isPending}
           >
             Xác nhận xếp lại
