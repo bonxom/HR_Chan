@@ -49,6 +49,18 @@ class Api:
                 return await client.request(method, "/api/v1" + path, **kwargs)
 
 
+@pytest.fixture(autouse=True)
+def response_clock(monkeypatch):
+    """Candidate responses read the database clock; follow the frozen test clock instead,
+    otherwise links issued at NOW expire once the real date passes NOW + 2 days."""
+    from app.core import clock
+
+    async def decision_time(session):
+        return clock.utcnow()
+
+    monkeypatch.setattr("app.modules.responses.repository.decision_time", decision_time)
+
+
 @pytest.fixture
 def google():
     return FakeGoogleWorkspace()
