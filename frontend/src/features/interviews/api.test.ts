@@ -7,6 +7,8 @@ import {
   generateInterviewPrep,
   getInterview,
   getInterviewPrep,
+  getScheduleDay,
+  getScheduleMonth,
   listInterviews,
   rescheduleInterview,
   suggestReschedule,
@@ -142,5 +144,29 @@ describe("interviews api", () => {
     expect(result.windows[0]).toEqual({ date: "2026-12-03", start: "13:00", end: "17:30", kind: "available" });
     expect(calls[1].body).toEqual({ start_at: "2026-12-03T14:00:00+07:00", version: 3, message: "Hẹn gặp" });
     expect(calls[2].body).toEqual({ start_at: "2026-12-03T14:00:00+07:00", version: 3 });
+  });
+
+  it("lịch người phỏng vấn: tháng và ngày gửi đúng tham số, đổi camelCase", async () => {
+    const { calls } = stubFetch({
+      "GET /api/v1/interviews/schedule/month": () =>
+        jsonResponse({ month: "2026-12", earliest_date: "2026-12-03", days: [{ date: "2026-12-03", working: true, selectable: true, events: 2 }] }),
+      "GET /api/v1/interviews/schedule/day": () =>
+        jsonResponse({
+          date: "2026-12-03",
+          working: true,
+          selectable: true,
+          events: [{ start_at: "a", end_at: "b", kind: "busy", title: "Bận (lịch Google)", status: null }],
+          slots: [{ start_at: "c", end_at: "d" }],
+        }),
+    });
+
+    const month = await getScheduleMonth(TOKEN, "iv-1", "2026-12");
+    const day = await getScheduleDay(TOKEN, "iv-1", "2026-12-03");
+
+    expect(calls[0].path).toBe("/api/v1/interviews/schedule/month?interviewer_id=iv-1&month=2026-12");
+    expect(calls[1].path).toBe("/api/v1/interviews/schedule/day?interviewer_id=iv-1&date=2026-12-03");
+    expect(month).toEqual({ month: "2026-12", earliestDate: "2026-12-03", days: [{ date: "2026-12-03", working: true, selectable: true, events: 2 }] });
+    expect(day.events[0]).toEqual({ startAt: "a", endAt: "b", kind: "busy", title: "Bận (lịch Google)", status: null });
+    expect(day.slots).toEqual([{ startAt: "c", endAt: "d" }]);
   });
 });

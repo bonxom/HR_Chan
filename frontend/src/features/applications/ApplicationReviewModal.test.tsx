@@ -6,10 +6,17 @@ import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedReques
 import { accountJson, applicationDetailJson, applicationSummaryJson, jobDetailJson } from "@/test/fixtures";
 import { BY_STATUS, COUNTS_ROUTE, applicationsRoute, countsJson, countsRoute, renderPipeline } from "./testUtils";
 
+const DAY = "2026-12-02";
 const SLOTS = [
-  { start_at: "2026-12-02T08:00:00+07:00", end_at: "2026-12-02T09:00:00+07:00" },
-  { start_at: "2026-12-02T09:30:00+07:00", end_at: "2026-12-02T10:30:00+07:00" },
+  { start_at: `${DAY}T08:00:00+07:00`, end_at: `${DAY}T09:00:00+07:00` },
+  { start_at: `${DAY}T09:30:00+07:00`, end_at: `${DAY}T10:30:00+07:00` },
 ];
+const MONTH_DAYS = Array.from({ length: 31 }, (_, index) => {
+  const weekday = new Date(Date.UTC(2026, 11, index + 1)).getUTCDay();
+  const working = weekday !== 0 && weekday !== 6;
+  return { date: `2026-12-${String(index + 1).padStart(2, "0")}`, working, selectable: working, events: 0 };
+});
+const dayJson = (slots: unknown[] = SLOTS) => ({ date: DAY, working: true, selectable: true, events: [], slots });
 
 interface State {
   detail: ReturnType<typeof applicationDetailJson>;
@@ -33,7 +40,9 @@ function routes(state: State, extra: Record<string, RouteHandler> = {}): Record<
     [COUNTS_ROUTE]: countsRoute(),
     "GET /api/v1/applications/1": () => jsonResponse(state.detail),
     "GET /api/v1/jobs/1": () => jsonResponse(jobDetailJson()),
-    "GET /api/v1/applications/1/interview-slots": () => jsonResponse(SLOTS),
+    "GET /api/v1/interviews/schedule/month": () =>
+      jsonResponse({ month: "2026-12", earliest_date: DAY, days: MONTH_DAYS }),
+    "GET /api/v1/interviews/schedule/day": () => jsonResponse(dayJson()),
     ...extra,
   };
 }
@@ -50,6 +59,11 @@ async function openDetail(options: { gcTime?: number } = {}) {
 
 const callsTo = (calls: RecordedRequest[], method: string, path: string) =>
   calls.filter((call) => call.method === method && call.path.split("?")[0] === path);
+
+/** Opens the invite panel, picks 02/12/2026 on the calendar and returns the dialog. */
+async function pickDay(dialog: HTMLElement) {
+  await userEvent.click(await within(dialog).findByRole("button", { name: "02/12/2026" }));
+}
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -556,7 +570,7 @@ describe("Từ chối hồ sơ", () => {
 });
 
 describe("Mời phỏng vấn", () => {
-  it("một người phỏng vấn: không gửi interviewer_id, chọn khung giờ và gửi nguyên start_at", async () => {
+  it("một người phỏng vấn: xem lịch của người đó, chọn ngày và giờ trống, gửi nguyên start_at", async () => {
     const { calls } = stubFetch(
       routes(freshState(), { "POST /api/v1/applications/1/invite": () => jsonResponse({}) }),
     );
@@ -565,23 +579,25 @@ describe("Mời phỏng vấn", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
     expect(await within(dialog).findByText("Người Phỏng Vấn")).toBeInTheDocument();
     expect(within(dialog).queryByRole("combobox", { name: "Người phỏng vấn" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
     expect(
       await screen.findByText("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên."),
     ).toBeInTheDocument();
-    const slotCall = callsTo(calls, "GET", "/api/v1/applications/1/interview-slots")[0];
-    expect(slotCall.path).not.toContain("interviewer_id");
+    const dayCall = callsTo(calls, "GET", "/api/v1/interviews/schedule/day")[0];
+    expect(dayCall.path).toContain("interviewer_id=iv-1");
+    expect(dayCall.path).toContain(`date=${DAY}`);
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")[0].body).toEqual({
-      start_at: "2026-12-02T08:00:00+07:00",
+      start_at: `${DAY}T08:00:00+07:00`,
       version: 2,
     });
   });
 
-  it("nhiều người phỏng vấn: bắt buộc chọn, đổi người hoặc ngày thì bỏ khung giờ đã chọn", async () => {
+  it("nhiều người phỏng vấn: bắt buộc chọn; đổi người thì bỏ ngày và giờ đã chọn", async () => {
     const { calls } = stubFetch(
       routes(freshState(), {
         "GET /api/v1/jobs/1": () =>
@@ -600,60 +616,55 @@ describe("Mời phỏng vấn", () => {
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
     const interviewer = await within(dialog).findByRole("combobox", { name: "Người phỏng vấn" });
-    expect(within(dialog).getByRole("button", { name: "Tìm khung giờ" })).toBeDisabled();
+    expect(within(dialog).getByText("Chọn người phỏng vấn để xem lịch.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "02/12/2026" })).not.toBeInTheDocument();
 
     await userEvent.selectOptions(interviewer, "iv-2");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
     expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeEnabled();
 
     await userEvent.selectOptions(interviewer, "iv-1");
-    expect(within(dialog).queryByRole("radio", { name: "08:00 – 09:00, 02/12/2026" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio", { name: "08:00 – 09:00" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "09:30 – 10:30, 02/12/2026" }));
-    const from = within(dialog).getByLabelText("Từ ngày");
-    await userEvent.clear(from);
-    await userEvent.type(from, "2026-12-03");
-    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
-
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "09:30 – 10:30, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "09:30 – 10:30" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
     await screen.findByText("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.");
-    const slotPaths = callsTo(calls, "GET", "/api/v1/applications/1/interview-slots").map((call) => call.path);
-    expect(slotPaths[0]).toContain("interviewer_id=iv-2");
-    expect(slotPaths.at(-1)).toContain("date_from=2026-12-03");
+    const monthPaths = callsTo(calls, "GET", "/api/v1/interviews/schedule/month").map((call) => call.path);
+    expect(monthPaths[0]).toContain("interviewer_id=iv-2");
+    expect(monthPaths.at(-1)).toContain("interviewer_id=iv-1");
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")[0].body).toEqual({
-      start_at: "2026-12-02T09:30:00+07:00",
+      start_at: `${DAY}T09:30:00+07:00`,
       version: 2,
       interviewer_id: "iv-1",
     });
   });
 
-  it("tin không có người phỏng vấn thì không cho mời", async () => {
+  it("tin không có người phỏng vấn thì không hiện lịch và không cho mời", async () => {
     stubFetch(routes(freshState(), { "GET /api/v1/jobs/1": () => jsonResponse(jobDetailJson({ interviewers: [] })) }));
     const dialog = await openDetail();
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
 
     expect(await within(dialog).findByText(/chưa có người phỏng vấn/i)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Tìm khung giờ" })).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "02/12/2026" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
   });
 
-  it("không có khung giờ trống thì báo rõ", async () => {
-    stubFetch(routes(freshState(), { "GET /api/v1/applications/1/interview-slots": () => jsonResponse([]) }));
+  it("ngày không còn giờ trống thì báo rõ", async () => {
+    stubFetch(routes(freshState(), { "GET /api/v1/interviews/schedule/day": () => jsonResponse(dayJson([])) }));
     const dialog = await openDetail();
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
+    await pickDay(dialog);
 
-    expect(await within(dialog).findByText("Không có khung giờ trống")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Không còn khung giờ trống trong ngày này.")).toBeInTheDocument();
   });
 
-  it("slot_conflict: báo lỗi, bỏ khung giờ đã chọn và tải lại khung giờ; không tự gửi lại", async () => {
+  it("slot_conflict: báo lỗi, bỏ giờ đã chọn và tải lại lịch ngày; không tự gửi lại", async () => {
     const { calls } = stubFetch(
       routes(freshState(), {
         "POST /api/v1/applications/1/invite": () => errorResponse(409, "slot_conflict", "Khung giờ vừa có người đặt"),
@@ -662,13 +673,13 @@ describe("Mời phỏng vấn", () => {
     const dialog = await openDetail();
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
     expect(await within(dialog).findByText("Khung giờ vừa có người đặt")).toBeInTheDocument();
-    await waitFor(() => expect(callsTo(calls, "GET", "/api/v1/applications/1/interview-slots")).toHaveLength(2));
-    expect(within(dialog).getByRole("radio", { name: "08:00 – 09:00, 02/12/2026" })).not.toBeChecked();
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/v1/interviews/schedule/day")).toHaveLength(2));
+    expect(within(dialog).getByRole("radio", { name: "08:00 – 09:00" })).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")).toHaveLength(1);
   });
@@ -683,8 +694,8 @@ describe("Mời phỏng vấn", () => {
     const dialog = await openDetail();
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
     const jobCallsBefore = callsTo(calls, "GET", "/api/v1/jobs/1").length;
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
@@ -692,81 +703,18 @@ describe("Mời phỏng vấn", () => {
     await waitFor(() => expect(callsTo(calls, "GET", "/api/v1/jobs/1").length).toBeGreaterThan(jobCallsBefore));
   });
 
-  it("lỗi lịch (503) khi tìm khung giờ hiển thị thông điệp backend", async () => {
+  it("lỗi lịch (503) khi tải lịch tháng hiển thị thông điệp backend", async () => {
     stubFetch(
       routes(freshState(), {
-        "GET /api/v1/applications/1/interview-slots": () =>
+        "GET /api/v1/interviews/schedule/month": () =>
           errorResponse(503, "calendar_unavailable", "Không truy cập được lịch phỏng vấn"),
       }),
     );
     const dialog = await openDetail();
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
 
     expect(await within(dialog).findByText("Không truy cập được lịch phỏng vấn")).toBeInTheDocument();
-  });
-
-  it("bấm lại Tìm khung giờ với cùng đầu vào vẫn gọi lại API (thử lại sau lỗi)", async () => {
-    let slotCalls = 0;
-    const { calls } = stubFetch(
-      routes(freshState(), {
-        "GET /api/v1/applications/1/interview-slots": () => {
-          slotCalls += 1;
-          return slotCalls === 1
-            ? errorResponse(503, "calendar_unavailable", "Không truy cập được lịch phỏng vấn")
-            : jsonResponse(SLOTS);
-        },
-      }),
-    );
-    const dialog = await openDetail();
-
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
-    expect(await within(dialog).findByText("Không truy cập được lịch phỏng vấn")).toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-
-    expect(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" })).toBeInTheDocument();
-    expect(callsTo(calls, "GET", "/api/v1/applications/1/interview-slots")).toHaveLength(2);
-  });
-
-  it("tìm lại khung giờ: khóa chọn khi đang tải, không xác nhận giờ không còn trong kết quả mới", async () => {
-    let slotCalls = 0;
-    let release: (() => void) | null = null;
-    const { calls } = stubFetch(
-      routes(freshState(), {
-        "GET /api/v1/applications/1/interview-slots": () => {
-          slotCalls += 1;
-          if (slotCalls === 1) return jsonResponse(SLOTS);
-          // Lần tìm lại đến chậm và khung 08:00 đã bị đặt.
-          return new Promise<Response>((resolve) => {
-            release = () => resolve(jsonResponse([SLOTS[1]]));
-          });
-        },
-        "POST /api/v1/applications/1/invite": () => jsonResponse({}),
-      }),
-    );
-    const dialog = await openDetail();
-
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-
-    await waitFor(() => expect(release).not.toBeNull());
-    // Đang tải lại: không chọn được giờ cũ, không xác nhận được.
-    for (const radio of within(dialog).queryAllByRole("radio")) expect(radio).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
-
-    release!();
-    // 09:30 đã có trong kết quả cũ, nên chờ đến khi 08:00 biến mất (kết quả mới đã về).
-    await waitFor(() =>
-      expect(within(dialog).queryByRole("radio", { name: "08:00 – 09:00, 02/12/2026" })).not.toBeInTheDocument(),
-    );
-    expect(within(dialog).getByRole("radio", { name: "09:30 – 10:30, 02/12/2026" })).toBeEnabled();
-    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
-    expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")).toHaveLength(0);
   });
 
   it("mời: lỗi mạng và 503 không tự gửi lại; 401 được gửi lại đúng một lần", async () => {
@@ -786,8 +734,8 @@ describe("Mời phỏng vấn", () => {
     const confirm = () => userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
 
     await confirm();
     expect(await within(dialog).findByText("Không thể hoàn tất thao tác. Vui lòng thử lại.")).toBeInTheDocument();
@@ -802,7 +750,7 @@ describe("Mời phỏng vấn", () => {
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")).toHaveLength(4);
   });
 
-  it("danh sách người phỏng vấn đổi sau 422 thì bỏ người và khung giờ đã chọn, không gửi lại", async () => {
+  it("danh sách người phỏng vấn đổi sau 422 thì bỏ người và giờ đã chọn, không gửi lại", async () => {
     let interviewers = [
       { id: "iv-1", full_name: "Người Phỏng Vấn" },
       { id: "iv-2", full_name: "Trưởng Nhóm" },
@@ -821,13 +769,13 @@ describe("Mời phỏng vấn", () => {
 
     await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
     await userEvent.selectOptions(await within(dialog).findByRole("combobox", { name: "Người phỏng vấn" }), "iv-1");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Tìm khung giờ" }));
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00, 02/12/2026" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
 
     expect(await within(dialog).findByText("Người phỏng vấn không thuộc tin")).toBeInTheDocument();
     expect(await within(dialog).findByText("Người Mới")).toBeInTheDocument();
-    // Khung giờ tìm cho người cũ không còn được dùng.
+    // Giờ đã chọn cho người cũ không còn được dùng.
     expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeDisabled();
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")).toHaveLength(1);

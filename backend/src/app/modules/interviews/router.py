@@ -1,3 +1,4 @@
+import uuid
 from datetime import date
 from typing import Annotated
 
@@ -14,6 +15,11 @@ from app.modules.interviews.prep_schemas import NotesIn, PrepOut
 from app.modules.interviews.prep_service import InterviewPrepService
 from app.modules.interviews.reschedule_assist import RescheduleAssistService
 from app.modules.interviews.reschedule_schemas import SuggestionOut
+from app.modules.interviews.schedule_service import (
+    InterviewScheduleService,
+    ScheduleDetailOut,
+    ScheduleMonthOut,
+)
 from app.modules.interviews.schemas import CancelIn, InterviewFilters, RescheduleIn, ResultIn
 from app.modules.interviews.service import InterviewService
 
@@ -55,6 +61,50 @@ async def list_my_interviews(
 ):
     _no_store(response)
     return await InterviewService(session).list(filters, interviewer_id=principal.account_id)
+
+
+Month = Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+def _schedule(session, settings, request):
+    return InterviewScheduleService(session, settings, request.app.state.google_workspace)
+
+
+@router.get("/schedule/month", response_model=ScheduleMonthOut)
+async def schedule_month(
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    interviewer_id: uuid.UUID,
+    month: Month,
+):
+    """Ngày nào người phỏng vấn đã có lịch (chấm đỏ) và ngày nào còn đặt được."""
+    _no_store(response)
+    year, month_no = (int(part) for part in month.split("-"))
+    try:
+        return await _schedule(session, settings, request).month(interviewer_id, year, month_no)
+    finally:
+        await session.rollback()
+
+
+@router.get("/schedule/day", response_model=ScheduleDetailOut)
+async def schedule_day(
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    interviewer_id: uuid.UUID,
+    date: date,
+):
+    """Lịch cụ thể của một ngày và các khung giờ còn trống để HR chọn."""
+    _no_store(response)
+    try:
+        return await _schedule(session, settings, request).day(interviewer_id, date)
+    finally:
+        await session.rollback()
 
 
 @router.get("/{interview_id}")

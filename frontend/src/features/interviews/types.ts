@@ -58,6 +58,7 @@ export interface InterviewResult {
 }
 
 export interface InterviewSummary {
+  interviewerId: string;
   id: number;
   applicationId: number;
   startAt: string;
@@ -192,4 +193,33 @@ export interface RescheduleSuggestion {
   model: string;
   windows: RescheduleWindow[];
   slots: { startAt: string; endAt: string; match: SlotMatch; reason: string }[];
+}
+
+/** Month overview of an interviewer's calendar for the schedule picker. */
+export interface ScheduleMonthJson {
+  month: string;
+  earliest_date: string;
+  days: { date: string; working: boolean; selectable: boolean; events: number }[];
+}
+
+export interface ScheduleMonth {
+  month: string;
+  earliestDate: string;
+  days: { date: string; working: boolean; selectable: boolean; events: number }[];
+}
+
+export interface ScheduleDayJson {
+  date: string;
+  working: boolean;
+  selectable: boolean;
+  events: { start_at: string; end_at: string; kind: "interview" | "busy"; title: string; status: string | null }[];
+  slots: { start_at: string; end_at: string }[];
+}
+
+export interface ScheduleDay {
+  date: string;
+  working: boolean;
+  selectable: boolean;
+  events: { startAt: string; endAt: string; kind: "interview" | "busy"; title: string; status: string | null }[];
+  slots: { startAt: string; endAt: string }[];
 }
