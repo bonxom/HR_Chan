@@ -1,20 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Clock, Eye, MailWarning, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Eye, MailWarning, RefreshCw, Scale, Search, Users } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { STATUS_CONFIG, StatusBadge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
+import { listJobs } from "@/features/jobs/api";
 import { describeApplicationError, listApplications } from "./api";
 import { ApplicationReviewModal } from "./ApplicationReviewModal";
+import { CandidateComparisonModal } from "./CandidateComparisonModal";
 import { SCORING_POLL_MS, ScoreCell, countOf, interviewingCount, isOverdue, useApplicationCounts } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
 import { RecommendationBadge } from "./RecommendationBadge";
-import type { ApplicationStatus } from "./types";
+import type { ApplicationStatus, ApplicationSummary } from "./types";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 400;
 const SEARCH_MAX = 200;
+const COMPARE_MIN = 2;
+const COMPARE_MAX = 5;
+
+interface Picked {
+  jobId: number;
+  jobTitle: string;
+}
 
 const APPLICATION_STATUSES: ApplicationStatus[] = [
   "SCORING",
@@ -37,6 +46,7 @@ interface Filters {
   page: number;
   q: string;
   status: ApplicationStatus | "";
+  jobId: string;
 }
 
 function CountCard({
@@ -114,9 +124,35 @@ function CountCards() {
 export function ApplicationPipeline() {
   const { authorized } = useAuth();
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<Filters>({ page: 1, q: "", status: "" });
+  const [filters, setFilters] = useState<Filters>({ page: 1, q: "", status: "", jobId: "" });
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+  // Hồ sơ đã chọn để so sánh, giữ khi chuyển trang; luôn cùng một tin tuyển dụng.
+  const [picked, setPicked] = useState<Map<number, Picked>>(new Map());
+  const [comparing, setComparing] = useState<number[] | null>(null);
+  const pickedJob = picked.size ? [...picked.values()][0] : null;
+
+  const jobsQuery = useQuery({
+    queryKey: ["jobs", "filter-options"],
+    queryFn: () => authorized((token) => listJobs(token, { page: 1, pageSize: 100 })),
+  });
+
+  const pickReason = (application: ApplicationSummary): string | null => {
+    if (application.status !== "PENDING_HR_REVIEW") return "Chỉ so sánh hồ sơ đang chờ HR duyệt";
+    if (application.aiStatus === "PENDING") return "Hồ sơ chưa có điểm AI";
+    if (picked.has(application.id)) return null;
+    if (pickedJob && pickedJob.jobId !== application.jobId) return `Chỉ so sánh trong cùng tin \"${pickedJob.jobTitle}\"`;
+    if (picked.size >= COMPARE_MAX) return `Tối đa ${COMPARE_MAX} hồ sơ`;
+    return null;
+  };
+
+  const togglePick = (application: ApplicationSummary) =>
+    setPicked((current) => {
+      const next = new Map(current);
+      if (next.has(application.id)) next.delete(application.id);
+      else next.set(application.id, { jobId: application.jobId, jobTitle: application.jobTitle });
+      return next;
+    });
 
   // Debounce: chỉ gửi khi ngừng gõ; trim trước khi so sánh để khoảng trắng không gọi API.
   useEffect(() => {
@@ -136,6 +172,7 @@ export function ApplicationPipeline() {
           pageSize: PAGE_SIZE,
           q: filters.q,
           status: filters.status || undefined,
+          jobId: filters.jobId ? Number(filters.jobId) : undefined,
         }),
       ),
     refetchInterval: (query) =>
@@ -208,7 +245,42 @@ export function ApplicationPipeline() {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Lọc tin tuyển dụng"
+          value={filters.jobId}
+          onChange={(event) => setFilters((current) => ({ ...current, jobId: event.target.value, page: 1 }))}
+          className="w-full md:w-auto md:max-w-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs"
+        >
+          <option value="">Tất cả tin tuyển dụng</option>
+          {(jobsQuery.data?.items ?? []).map((job) => (
+            <option key={job.id} value={String(job.id)}>
+              {job.title}
+            </option>
+          ))}
+        </select>
       </div>
+
+      {picked.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 px-4 py-3 text-xs">
+          <span className="text-slate-700">
+            Đã chọn {picked.size}/{COMPARE_MAX} hồ sơ (tin &quot;{pickedJob?.jobTitle}&quot;).{" "}
+            {picked.size < COMPARE_MIN && <span className="text-slate-500">Chọn thêm ít nhất 1 hồ sơ để so sánh.</span>}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPicked(new Map())}>
+              Bỏ chọn
+            </Button>
+            <Button
+              size="sm"
+              disabled={picked.size < COMPARE_MIN}
+              onClick={() => setComparing([...picked.keys()])}
+              leftIcon={<Scale className="w-3.5 h-3.5" />}
+            >
+              So sánh
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
         {listQuery.isPending ? (
@@ -230,6 +302,9 @@ export function ApplicationPipeline() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                 <tr>
+                  <th className="py-3.5 pl-4 w-8">
+                    <span className="sr-only">Chọn để so sánh</span>
+                  </th>
                   <th className="py-3.5 px-6">Ứng viên</th>
                   <th className="py-3.5 px-4">Vị trí ứng tuyển</th>
                   <th className="py-3.5 px-4">Điểm AI</th>
@@ -242,6 +317,17 @@ export function ApplicationPipeline() {
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {data.items.map((application) => (
                   <tr key={application.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-4 pl-4">
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn ${application.fullName} để so sánh`}
+                        checked={picked.has(application.id)}
+                        disabled={pickReason(application) !== null}
+                        title={pickReason(application) ?? undefined}
+                        onChange={() => togglePick(application)}
+                        className="h-4 w-4 accent-indigo-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      />
+                    </td>
                     <td className="py-4 px-6">
                       <div className="font-bold text-slate-900 text-sm">{application.fullName}</div>
                       <div className="text-xs text-slate-400 mt-0.5">{application.email}</div>
@@ -313,6 +399,16 @@ export function ApplicationPipeline() {
         </Button>
       </div>
 
+      {comparing && (
+        <CandidateComparisonModal
+          applicationIds={comparing}
+          onClose={() => setComparing(null)}
+          onOpenApplication={(applicationId) => {
+            setComparing(null);
+            setOpenId(applicationId);
+          }}
+        />
+      )}
       {openId !== null && <ApplicationReviewModal applicationId={openId} onClose={() => setOpenId(null)} />}
     </div>
   );

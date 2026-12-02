@@ -5,9 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.adapters import get_cv_storage
+from app.core.adapters import get_cv_storage, get_llm
 from app.core.security import HrPrincipal, SettingsDep
 from app.db.session import SessionDep
+from app.modules.applications.compare_schemas import CompareIn, CompareOut
+from app.modules.applications.compare_service import ApplicationCompareService
 from app.modules.applications.review_schemas import (
     ApplicationCountsOut,
     ApplicationFilters,
@@ -50,6 +52,22 @@ async def list_applications(
 async def counts(principal: HrPrincipal, session: SessionDep, response: Response):
     response.headers["Cache-Control"] = "private, no-store"
     return await ApplicationReviewService(session).counts(principal.account_id)
+
+
+@router.post("/compare", response_model=CompareOut)
+async def compare_applications(
+    payload: CompareIn,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Chỉ gợi ý thứ tự ưu tiên; HR vẫn tự mời hoặc từ chối từng hồ sơ.
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ApplicationCompareService(session, settings, llm).compare(
+        principal.account_id, payload
+    )
 
 
 @router.get("/{application_id}")
