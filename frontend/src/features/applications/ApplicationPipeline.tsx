@@ -276,7 +276,7 @@ export function ApplicationPipeline() {
               onClick={() => setComparing([...picked.keys()])}
               leftIcon={<Scale className="w-3.5 h-3.5" />}
             >
-              So sánh bằng AI
+              So sánh
             </Button>
           </div>
         </div>

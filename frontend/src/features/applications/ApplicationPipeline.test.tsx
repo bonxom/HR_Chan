@@ -382,7 +382,7 @@ describe("ApplicationPipeline — so sánh ứng viên bằng AI", () => {
     await screen.findByText("An Một");
 
     expect(box("Em Đã Mời")).toBeDisabled();
-    const compare = () => screen.getByRole("button", { name: "So sánh bằng AI" });
+    const compare = () => screen.getByRole("button", { name: "So sánh" });
 
     await userEvent.click(box("An Một"));
     expect(screen.getByText(/Đã chọn 1\/5/)).toBeInTheDocument();
@@ -394,7 +394,7 @@ describe("ApplicationPipeline — so sánh ứng viên bằng AI", () => {
     expect(compare()).toBeEnabled();
 
     await userEvent.click(screen.getByRole("button", { name: "Bỏ chọn" }));
-    expect(screen.queryByRole("button", { name: "So sánh bằng AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "So sánh" })).not.toBeInTheDocument();
     expect(box("Dũng Khác Tin")).toBeEnabled();
   });
 
@@ -405,7 +405,7 @@ describe("ApplicationPipeline — so sánh ứng viên bằng AI", () => {
 
     await userEvent.click(box("An Một"));
     await userEvent.click(box("Bình Hai"));
-    await userEvent.click(screen.getByRole("button", { name: "So sánh bằng AI" }));
+    await userEvent.click(screen.getByRole("button", { name: "So sánh" }));
 
     const dialog = await screen.findByRole("dialog", { name: /So sánh ứng viên/ });
     expect(calls.find((call) => call.path === "/api/v1/applications/compare")!.body).toEqual({ application_ids: [11, 12] });
@@ -430,7 +430,7 @@ describe("ApplicationPipeline — so sánh ứng viên bằng AI", () => {
 
     await userEvent.click(box("An Một"));
     await userEvent.click(box("Bình Hai"));
-    await userEvent.click(screen.getByRole("button", { name: "So sánh bằng AI" }));
+    await userEvent.click(screen.getByRole("button", { name: "So sánh" }));
 
     const dialog = await screen.findByRole("dialog", { name: /So sánh ứng viên/ });
     expect(await within(dialog).findByText(/chưa được cấu hình/)).toBeInTheDocument();
