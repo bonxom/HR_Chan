@@ -9,6 +9,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
 import { downloadInterviewCv, enterInterviewResult, getInterview } from "./api";
+import { InterviewPrepPanel } from "./InterviewPrepPanel";
 import type { InterviewDetail, Outcome } from "./types";
 
 export const OUTCOME_LABELS: Record<Outcome, string> = { PASS: "Đạt", FAIL: "Không đạt", NO_SHOW: "Vắng mặt" };
@@ -123,6 +124,7 @@ export function InterviewProfileModal({ interviewId, onClose }: { interviewId: n
                   </div>
                 ))}
               </div>
+              <InterviewPrepPanel interviewId={data.id} />
             </>
           )}
         </DetailBody>

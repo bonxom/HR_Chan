@@ -46,6 +46,8 @@ def _view_conditions(view, now):
         ]
     if view == InterviewView.GRADED:
         return [InterviewResult.interview_id.is_not(None)]
+    if view == InterviewView.RESCHEDULE:
+        return [no_result, Interview.status == InterviewStatus.RESCHEDULE_REQUESTED]
     return []
 
 

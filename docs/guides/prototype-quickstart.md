@@ -56,7 +56,7 @@ printf 'CV_STORAGE_DIR=%s\n' "$(cd .local/cv && (pwd -W 2>/dev/null || pwd))" >>
 Các cờ phục vụ prototype (giữ `false` khi có dữ liệu thật):
 
 ```dotenv
-DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:55432/hr_chan
+DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:55432/hr_chan
 FRONTEND_URL=http://localhost:5173
 TRUSTED_ORIGINS=["http://localhost:5173"]
 CORS_ORIGINS=["http://localhost:5173"]
@@ -180,7 +180,7 @@ verified CV quotes. Real decision controls show the deferred-workflow message.
 cd backend
 uv run ruff check .
 uv run ruff format --check .
-TEST_DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@localhost:55432/hr_chan_test uv run pytest
+TEST_DATABASE_URL=postgresql+asyncpg://hr_chan:local_dev_only@127.0.0.1:55432/hr_chan_test uv run pytest
 
 cd ../frontend
 pnpm run typecheck

@@ -1,15 +1,25 @@
+import uuid
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
-from app.core.adapters import get_cv_storage
+from app.core.adapters import get_cv_storage, get_llm
 from app.core.exceptions import AppError
 from app.core.security import CurrentPrincipal, HrPrincipal, SettingsDep, require_role
 from app.core.security import Principal as PrincipalType
 from app.db.session import SessionDep
 from app.modules.accounts.rules import AccountType, EmployeeRole
 from app.modules.interviews.manage_service import InterviewManageService
+from app.modules.interviews.prep_schemas import NotesIn, PrepOut
+from app.modules.interviews.prep_service import InterviewPrepService
+from app.modules.interviews.reschedule_assist import RescheduleAssistService
+from app.modules.interviews.reschedule_schemas import SuggestionOut
+from app.modules.interviews.schedule_service import (
+    InterviewScheduleService,
+    ScheduleDetailOut,
+    ScheduleMonthOut,
+)
 from app.modules.interviews.schemas import CancelIn, InterviewFilters, RescheduleIn, ResultIn
 from app.modules.interviews.service import InterviewService
 
@@ -51,6 +61,50 @@ async def list_my_interviews(
 ):
     _no_store(response)
     return await InterviewService(session).list(filters, interviewer_id=principal.account_id)
+
+
+Month = Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+def _schedule(session, settings, request):
+    return InterviewScheduleService(session, settings, request.app.state.google_workspace)
+
+
+@router.get("/schedule/month", response_model=ScheduleMonthOut)
+async def schedule_month(
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    interviewer_id: uuid.UUID,
+    month: Month,
+):
+    """Ngày nào người phỏng vấn đã có lịch (chấm đỏ) và ngày nào còn đặt được."""
+    _no_store(response)
+    year, month_no = (int(part) for part in month.split("-"))
+    try:
+        return await _schedule(session, settings, request).month(interviewer_id, year, month_no)
+    finally:
+        await session.rollback()
+
+
+@router.get("/schedule/day", response_model=ScheduleDetailOut)
+async def schedule_day(
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    interviewer_id: uuid.UUID,
+    date: date,
+):
+    """Lịch cụ thể của một ngày và các khung giờ còn trống để HR chọn."""
+    _no_store(response)
+    try:
+        return await _schedule(session, settings, request).day(interviewer_id, date)
+    finally:
+        await session.rollback()
 
 
 @router.get("/{interview_id}")
@@ -135,3 +189,63 @@ async def cancel(
     return await _manage(session, settings, request).cancel(
         principal.account_id, interview_id, payload
     )
+
+
+@router.get("/{interview_id}/prep", response_model=PrepOut)
+async def interview_prep(
+    interview_id: InterviewId,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewPrepService(session, settings).get(_employee(principal), interview_id)
+
+
+@router.post("/{interview_id}/prep/generate", response_model=PrepOut)
+async def generate_interview_prep(
+    interview_id: InterviewId,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Chỉ người phỏng vấn được giao; bộ câu hỏi là gợi ý, không đổi trạng thái hồ sơ.
+    _no_store(response)
+    return await InterviewPrepService(session, settings, llm).generate(
+        _employee(principal), interview_id
+    )
+
+
+@router.put("/{interview_id}/prep/notes", response_model=PrepOut)
+async def save_interview_prep_notes(
+    interview_id: InterviewId,
+    payload: NotesIn,
+    principal: CurrentPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+):
+    _no_store(response)
+    return await InterviewPrepService(session, settings).save_notes(
+        _employee(principal), interview_id, payload
+    )
+
+
+@router.post("/{interview_id}/reschedule-suggestions", response_model=SuggestionOut)
+async def reschedule_suggestions(
+    interview_id: InterviewId,
+    principal: HrPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Chỉ gợi ý; HR xác nhận đổi lịch qua POST /{interview_id}/reschedule như cũ.
+    _no_store(response)
+    return await RescheduleAssistService(
+        session, settings, request.app.state.google_workspace, llm
+    ).suggest(principal.account_id, interview_id)

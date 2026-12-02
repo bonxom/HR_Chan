@@ -17,8 +17,11 @@ from app.integrations.factories import (
     build_cv_storage,
     build_google_workspace,
     build_scanner,
+    build_screening_llm,
 )
 from app.modules.notifications.seeds import ensure_email_templates
+
+_UNSET = object()
 
 
 def create_app(
@@ -30,6 +33,7 @@ def create_app(
     scanner=None,
     captcha=None,
     google_workspace=None,
+    screening_llm=_UNSET,
 ) -> FastAPI:
     """Build the API. The keyword adapters are injection points used by tests only."""
     config = settings or get_settings()
@@ -51,11 +55,17 @@ def create_app(
         app.state.google_workspace = (
             google_workspace if google_workspace is not None else build_google_workspace(config)
         )
+        # LLM chỉ dùng cho sinh nháp JD trong API; None nghĩa là chưa cấu hình AI.
+        app.state.screening_llm = (
+            build_screening_llm(config) if screening_llm is _UNSET else screening_llm
+        )
         # Thêm mẫu email còn thiếu sau khi triển khai bản mới (không ghi đè mẫu đã sửa).
         await ensure_email_templates(app.state.session_factory)
         try:
             yield
         finally:
+            if app.state.screening_llm is not None:
+                await app.state.screening_llm.aclose()
             await engine.dispose()
 
     app = FastAPI(title=config.app_name, version="0.1.0", lifespan=lifespan)

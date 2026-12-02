@@ -77,12 +77,14 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         TemplateCode.INTERVIEW_RESCHEDULED,
         "Lịch phỏng vấn mới – {job_title}",
         "Xin chào {full_name},\nLịch phỏng vấn vị trí {job_title} đã được đổi sang"
-        " {interview_time}.\nTham gia qua {meet_link}\nXác nhận lịch mới tại {confirm_url}\n"
+        " {interview_time}.\n{hr_message}Tham gia qua {meet_link}\n"
+        "Xác nhận lịch mới tại {confirm_url}\n"
         "Vui lòng phản hồi trước {response_deadline} (giờ Việt Nam). Link cũ không còn dùng được.",
         (
             "full_name",
             "job_title",
             "interview_time",
+            "hr_message",
             "meet_link",
             "confirm_url",
             "response_deadline",

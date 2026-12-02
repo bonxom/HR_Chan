@@ -9,6 +9,7 @@ import {
   createJob,
   deleteDraftJob,
   describeJobError,
+  generateJobDraft,
   getJob,
   listCriteriaVersions,
   listDepartments,
@@ -239,5 +240,51 @@ describe("jobs api — xóa bản nháp và ngày đủ hạn xóa", () => {
 
     const detail = await getJob("token", 2);
     expect(detail.deletionDueDate).toBe("2028-11-17");
+  });
+
+  it("generates a job draft from the brief and maps it to camelCase", async () => {
+    const { calls } = stubFetch({
+      "POST /api/v1/jobs/draft": () =>
+        jsonResponse({
+          description: "Phát triển API",
+          requirements: "- Python",
+          benefits: "- Bảo hiểm",
+          model: "m1",
+          criteria: [
+            { name: "Python", description: "3 năm", is_mandatory: true, weight: "60.00", min_score: "70.00" },
+            { name: "SQL", description: "PostgreSQL", is_mandatory: false, weight: "40", min_score: null },
+          ],
+        }),
+    });
+
+    const draft = await generateJobDraft("token", {
+      title: " Kỹ sư Backend ",
+      level: "Senior",
+      keySkills: "Python",
+      departmentId: 1,
+      workMode: "Hybrid",
+      notes: "  ",
+    });
+
+    expect(calls[0].body).toEqual({
+      title: "Kỹ sư Backend",
+      level: "Senior",
+      key_skills: "Python",
+      department_id: 1,
+      work_mode: "Hybrid",
+      notes: null,
+    });
+    expect(draft.criteria).toEqual([
+      { name: "Python", description: "3 năm", isMandatory: true, weight: 60, minScore: 70 },
+      { name: "SQL", description: "PostgreSQL", isMandatory: false, weight: 40, minScore: undefined },
+    ]);
+    expect(draft.description).toBe("Phát triển API");
+  });
+
+  it("describes AI draft failures", () => {
+    const error = (status: number, code: string) => new ApiError(status, code, "msg");
+    expect(describeJobError(error(503, "ai_not_configured"))).toMatch(/chưa được cấu hình/);
+    expect(describeJobError(error(503, "ai_unavailable"))).toMatch(/không phản hồi/);
+    expect(describeJobError(error(502, "ai_invalid_output"))).toMatch(/không hợp lệ/);
   });
 });

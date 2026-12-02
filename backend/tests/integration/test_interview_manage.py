@@ -49,6 +49,18 @@ class Api:
                 return await client.request(method, "/api/v1" + path, **kwargs)
 
 
+@pytest.fixture(autouse=True)
+def response_clock(monkeypatch):
+    """Candidate responses read the database clock; follow the frozen test clock instead,
+    otherwise links issued at NOW expire once the real date passes NOW + 2 days."""
+    from app.core import clock
+
+    async def decision_time(session):
+        return clock.utcnow()
+
+    monkeypatch.setattr("app.modules.responses.repository.decision_time", decision_time)
+
+
 @pytest.fixture
 def google():
     return FakeGoogleWorkspace()
@@ -391,7 +403,8 @@ async def test_reschedule_confirmed_interview(world, api, google, session_factor
         session_factory, "SELECT metadata FROM audit_events WHERE action='interview.rescheduled'"
     )
     assert audit["interview_id"] == item["interview"]
-    assert set(audit["changes"]) == {"from", "to"}
+    assert set(audit["changes"]) == {"from", "to", "message"}
+    assert audit["changes"]["message"] is False
     # Link cũ bị vô hiệu; link mới xác nhận được.
     assert (await submit(api, item["token"], "ACCEPTED")).status_code == 422
     accepted = await submit(api, tokens[-1], "ACCEPTED")
@@ -471,10 +484,12 @@ async def test_google_failures(world, api, google, session_factory, monkeypatch)
     async def boom(*args, **kwargs):
         raise RuntimeError("audit down")
 
+    original_record_event = interview_service.record_event
     monkeypatch.setattr(interview_service, "record_event", boom)
     with pytest.raises(RuntimeError):
         await api(hr(world), "POST", path, json=body)
-    monkeypatch.undo()
+    # Chỉ khôi phục record_event: monkeypatch.undo() còn gỡ cả đồng hồ cố định của world.
+    monkeypatch.setattr(interview_service, "record_event", original_record_event)
     assert set(google.events) == events_before
     assert (
         await scalar(

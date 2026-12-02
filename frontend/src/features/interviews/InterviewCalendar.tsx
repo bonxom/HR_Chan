@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, CalendarX, ClipboardCheck, Eye } from "lucide-react";
+import { CalendarClock, CalendarX, ClipboardCheck, Eye, Sparkles } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { describeApplicationError } from "@/features/applications/api";
 import { formatCompanyDateTime } from "@/features/applications/format";
@@ -9,6 +9,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { listInterviews } from "./api";
 import { InterviewGradingModal, InterviewProfileModal, OUTCOME_LABELS } from "./InterviewerEvaluationModal";
 import { CancelModal, RescheduleModal } from "./ManageInterviewModals";
+import { RescheduleAssistModal } from "./RescheduleAssistModal";
 import type { InterviewPage, InterviewStatus, InterviewSummary, InterviewView } from "./types";
 
 export const PAGE_SIZE = 20;
@@ -29,6 +30,7 @@ const VIEW_LABELS: Record<InterviewView, string> = {
   to_grade: "Chờ chấm",
   graded: "Đã chấm",
   overdue: "Quá hạn",
+  reschedule: "Cần xử lý đổi lịch",
 };
 
 /** Red label for an overdue reschedule request or result, with the due time (company time). */
@@ -125,7 +127,10 @@ interface Filters {
   view: InterviewView | "";
 }
 
-type Open = { item: InterviewSummary; kind: "profile" | "grading" | "reschedule" | "cancel" } | null;
+type Open = {
+  item: InterviewSummary;
+  kind: "profile" | "grading" | "reschedule" | "cancel" | "assist";
+} | null;
 
 // Lịch phỏng vấn của HR: mọi buổi, lọc theo nhóm; xem hồ sơ và chấm điểm là hai thao tác riêng.
 export function InterviewCalendar() {
@@ -256,6 +261,16 @@ export function InterviewCalendar() {
                           <GradingAction item={item} onOpen={() => setOpen({ item, kind: "grading" })} />
                           {item.canManage && (
                             <>
+                              {item.status === "RESCHEDULE_REQUESTED" && item.rescheduleNote && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => setOpen({ item, kind: "assist" })}
+                                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                                  aria-label={`Gợi ý slot ${item.candidateName}`}
+                                >
+                                  Gợi ý slot
+                                </Button>
+                              )}
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -293,6 +308,13 @@ export function InterviewCalendar() {
       {open?.kind === "grading" && <InterviewGradingModal interviewId={open.item.id} onClose={() => setOpen(null)} />}
       {open?.kind === "reschedule" && <RescheduleModal item={open.item} onClose={() => setOpen(null)} />}
       {open?.kind === "cancel" && <CancelModal item={open.item} onClose={() => setOpen(null)} />}
+      {open?.kind === "assist" && (
+        <RescheduleAssistModal
+          item={open.item}
+          onClose={() => setOpen(null)}
+          onManual={() => setOpen({ item: open.item, kind: "reschedule" })}
+        />
+      )}
     </div>
   );
 }

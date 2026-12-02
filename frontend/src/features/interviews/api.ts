@@ -1,12 +1,21 @@
-import { apiBlob, apiRequest } from "@/shared/services/client";
+import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
 import type {
   InterviewDetail,
   InterviewDetailJson,
   InterviewFilters,
+  InterviewPrep,
+  InterviewPrepJson,
   InterviewPage,
   InterviewScope,
   InterviewSummary,
   InterviewSummaryJson,
+  PrepQuestionJson,
+  RescheduleSuggestion,
+  ScheduleDay,
+  ScheduleDayJson,
+  ScheduleMonth,
+  ScheduleMonthJson,
+  RescheduleSuggestionJson,
   ResultInput,
   ResultJson,
   Slot,
@@ -33,6 +42,7 @@ function mapSummary(data: InterviewSummaryJson): InterviewSummary {
   return {
     id: data.id,
     applicationId: data.application_id,
+    interviewerId: data.interviewer_id,
     startAt: data.start_at,
     endAt: data.end_at,
     status: data.status,
@@ -137,12 +147,13 @@ export async function getRescheduleSlots(
 export async function rescheduleInterview(
   accessToken: string,
   interviewId: number,
-  input: { startAt: string; version: number },
+  input: { startAt: string; version: number; message?: string },
 ): Promise<void> {
+  const message = input.message?.trim();
   await apiRequest<unknown>(`/api/v1/interviews/${interviewId}/reschedule`, {
     method: "POST",
     accessToken,
-    body: { start_at: input.startAt, version: input.version },
+    body: { start_at: input.startAt, version: input.version, ...(message && { message }) },
   });
 }
 
@@ -156,4 +167,121 @@ export async function cancelInterview(
     accessToken,
     body: { reason: input.reason.trim(), version: input.version },
   });
+}
+
+const mapQuestion = (item: PrepQuestionJson) => ({
+  question: item.question,
+  lookFor: item.look_for,
+  relatedCriterion: item.related_criterion ?? null,
+});
+
+function mapPrep(data: InterviewPrepJson): InterviewPrep {
+  return {
+    interviewId: data.interview_id,
+    questions: data.questions
+      ? {
+          projectExperience: data.questions.project_experience.map(mapQuestion),
+          skillGaps: data.questions.skill_gaps.map(mapQuestion),
+          scenarios: data.questions.scenarios.map(mapQuestion),
+        }
+      : null,
+    notes: data.notes,
+    model: data.model,
+    generatedAt: data.generated_at,
+    version: data.version,
+    canEdit: data.can_edit,
+  };
+}
+
+export async function getInterviewPrep(accessToken: string, interviewId: number): Promise<InterviewPrep> {
+  return mapPrep(await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep`, { accessToken }));
+}
+
+/** Generates or regenerates the question set; the saved notes are kept by the backend. */
+export async function generateInterviewPrep(accessToken: string, interviewId: number): Promise<InterviewPrep> {
+  return mapPrep(
+    await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep/generate`, {
+      method: "POST",
+      accessToken,
+    }),
+  );
+}
+
+export async function saveInterviewPrepNotes(
+  accessToken: string,
+  interviewId: number,
+  notes: string,
+  version: number,
+): Promise<InterviewPrep> {
+  const trimmed = notes.trim();
+  return mapPrep(
+    await apiRequest<InterviewPrepJson>(`/api/v1/interviews/${interviewId}/prep/notes`, {
+      method: "PUT",
+      accessToken,
+      body: { notes: trimmed || null, version },
+    }),
+  );
+}
+
+export function describePrepError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "ai_not_configured") return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
+    if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";
+    if (error.code === "ai_invalid_output") return "AI trả về bộ câu hỏi không hợp lệ. Vui lòng thử tạo lại.";
+    if (error.status === 429) return "Bạn đã tạo câu hỏi quá nhiều lần. Vui lòng thử lại sau ít phút.";
+    if (error.status === 409 || error.status === 422) return error.message;
+    if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+    if (error.status === 404) return "Không tìm thấy buổi phỏng vấn.";
+  }
+  return "Không thể hoàn tất thao tác. Vui lòng thử lại.";
+}
+
+/** AI reads the candidate's reschedule note; the backend ranks the interviewer's free slots. */
+export async function suggestReschedule(accessToken: string, interviewId: number): Promise<RescheduleSuggestion> {
+  const data = await apiRequest<RescheduleSuggestionJson>(
+    `/api/v1/interviews/${interviewId}/reschedule-suggestions`,
+    { method: "POST", accessToken },
+  );
+  return {
+    interviewId: data.interview_id,
+    note: data.note,
+    summary: data.summary,
+    message: data.message,
+    model: data.model,
+    windows: data.windows,
+    slots: data.slots.map((slot) => ({
+      startAt: slot.start_at,
+      endAt: slot.end_at,
+      match: slot.match,
+      reason: slot.reason,
+    })),
+  };
+}
+
+export async function getScheduleMonth(accessToken: string, interviewerId: string, month: string): Promise<ScheduleMonth> {
+  const data = await apiRequest<ScheduleMonthJson>(
+    `/api/v1/interviews/schedule/month${queryString({ interviewer_id: interviewerId, month })}`,
+    { accessToken },
+  );
+  return { month: data.month, earliestDate: data.earliest_date, days: data.days };
+}
+
+export async function getScheduleDay(accessToken: string, interviewerId: string, date: string): Promise<ScheduleDay> {
+  const data = await apiRequest<ScheduleDayJson>(
+    `/api/v1/interviews/schedule/day${queryString({ interviewer_id: interviewerId, date })}`,
+    { accessToken },
+  );
+  return {
+    date: data.date,
+    working: data.working,
+    selectable: data.selectable,
+    events: data.events.map((event) => ({
+      startAt: event.start_at,
+      endAt: event.end_at,
+      kind: event.kind,
+      title: event.title,
+      status: event.status,
+    })),
+    slots: data.slots.map((slot) => ({ startAt: slot.start_at, endAt: slot.end_at })),
+  };
 }

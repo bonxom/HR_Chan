@@ -1185,3 +1185,118 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
     }
   });
 });
+
+describe("HrJobManagement — sinh nháp bằng AI", () => {
+  const DRAFT_JSON = {
+    description: "Phát triển API cho hệ thống tuyển dụng",
+    requirements: "- 3 năm Python",
+    benefits: "- Bảo hiểm đầy đủ",
+    model: "m1",
+    criteria: [
+      { name: "Python", description: "3 năm", is_mandatory: true, weight: "60", min_score: "70" },
+      { name: "SQL", description: "PostgreSQL", is_mandatory: false, weight: "25", min_score: null },
+      { name: "Giao tiếp", description: "Làm việc nhóm", is_mandatory: false, weight: "15", min_score: null },
+    ],
+  };
+
+  async function fillBrief(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Sinh nháp bằng AI" }));
+    await user.type(screen.getByLabelText("Vị trí cần tuyển"), "Kỹ sư Backend");
+    await user.type(screen.getByLabelText("Cấp bậc"), "Senior");
+    await user.type(screen.getByLabelText("Kỹ năng chính"), "Python, FastAPI");
+    await user.selectOptions(screen.getByLabelText("Phòng ban cần tuyển"), "1");
+    await user.type(screen.getByLabelText("Hình thức"), "Hybrid");
+  }
+
+  it("điền nháp vào form và bộ tiêu chí; Đăng tin gửi đúng nội dung đã điền", async () => {
+    const { calls } = stubFetch(
+      hrRoutes({
+        "POST /api/v1/jobs/draft": () => jsonResponse(DRAFT_JSON),
+        "POST /api/v1/jobs": () => jsonResponse(jobDetailJson(), 201),
+      }),
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = await openCreate();
+
+    await fillBrief(user);
+    await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Mô tả công việc")).toHaveValue(DRAFT_JSON.description));
+    expect(confirm).not.toHaveBeenCalled(); // form was empty
+    const draftCall = calls.find((call) => call.path === "/api/v1/jobs/draft")!;
+    expect(draftCall.body).toMatchObject({ title: "Kỹ sư Backend", department_id: 1, work_mode: "Hybrid" });
+    expect(screen.getByLabelText("Tên vị trí *")).toHaveValue("Kỹ sư Backend");
+    expect(screen.getByLabelText("Phòng ban *")).toHaveValue("1");
+    expect(screen.getByLabelText("Hình thức làm việc")).toHaveValue("Hybrid");
+    expect(screen.getByLabelText("Yêu cầu ứng viên")).toHaveValue("- 3 năm Python");
+    expect(screen.getByLabelText("Quyền lợi")).toHaveValue("- Bảo hiểm đầy đủ");
+    expect(screen.getByLabelText("Tên tiêu chí 1")).toHaveValue("Python");
+    expect(screen.getByLabelText("Tên tiêu chí 3")).toHaveValue("Giao tiếp");
+    expect(screen.getByLabelText("Tiêu chí bắt buộc 1")).toBeChecked();
+    expect(screen.getByLabelText("Điểm sàn tiêu chí 1")).toHaveValue(70);
+    expect(screen.getByText(/Đã điền nháp AI/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Hạn nộp hồ sơ"), { target: { value: FUTURE_DEADLINE } });
+    await user.click(screen.getByLabelText("Người phỏng vấn: Trưởng Nhóm"));
+    await user.click(formButton("Đăng tin"));
+
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.path === "/api/v1/jobs")).toBe(true));
+    const body = calls.find((call) => call.method === "POST" && call.path === "/api/v1/jobs")!.body;
+    expect(body).toMatchObject({
+      publish: true,
+      title: "Kỹ sư Backend",
+      department_id: 1,
+      description: DRAFT_JSON.description,
+      criteria: {
+        auto_invite_threshold: null,
+        interviewer_ids: ["iv-2"],
+        criteria: [
+          { name: "Python", is_mandatory: true, min_score: 70, weight: 60 },
+          { name: "SQL", is_mandatory: false, weight: 25 },
+          { name: "Giao tiếp", is_mandatory: false, weight: 15 },
+        ],
+      },
+    });
+    confirm.mockRestore();
+  });
+
+  it("hỏi trước khi ghi đè nội dung đã nhập; từ chối thì giữ nguyên form", async () => {
+    stubFetch(hrRoutes({ "POST /api/v1/jobs/draft": () => jsonResponse(DRAFT_JSON) }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = await openCreate();
+
+    await user.type(screen.getByLabelText("Mô tả công việc"), "Nội dung tự viết");
+    await fillBrief(user);
+    await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("Mô tả công việc")).toHaveValue("Nội dung tự viết");
+    expect(screen.getByLabelText("Tên tiêu chí 1")).toHaveValue("");
+    confirm.mockRestore();
+  });
+
+  it("báo lỗi khi AI chưa cấu hình và không đổi form", async () => {
+    stubFetch(
+      hrRoutes({
+        "POST /api/v1/jobs/draft": () => errorResponse(503, "ai_not_configured", "Chưa cấu hình"),
+      }),
+    );
+    const user = await openCreate();
+
+    await fillBrief(user);
+    await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
+
+    expect(await screen.findByText(/chưa được cấu hình/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Mô tả công việc")).toHaveValue("");
+  });
+
+  it("chỉ có khi tạo tin mới, không có khi sửa tin", async () => {
+    stubFetch(hrRoutes({ "GET /api/v1/jobs/1": () => jsonResponse(jobDetailJson()) }));
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText("Lập trình viên Backend Python")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Sửa" }));
+    await screen.findByDisplayValue("Lập trình viên Backend Python");
+    expect(screen.queryByRole("button", { name: "Sinh nháp bằng AI" })).not.toBeInTheDocument();
+  });
+});

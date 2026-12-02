@@ -43,6 +43,14 @@ def get_captcha(request: Request):
     return value
 
 
+def get_llm(request: Request):
+    """The optional LLM; ``None`` lets AI features answer ``ai_not_configured``."""
+    return getattr(request.app.state, "screening_llm", None)
+
+
+get_job_draft_llm = get_llm
+
+
 def field_error(field: str, message: str) -> RequestValidationError:
     """422 in FastAPI's default shape, with the field last in ``loc`` and a Vietnamese msg.
 

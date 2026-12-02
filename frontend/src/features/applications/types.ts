@@ -144,6 +144,7 @@ export interface ApplicationListFilters {
   q?: string;
   /** Undefined means all statuses. */
   status?: ApplicationStatus;
+  jobId?: number;
   sort?: "submitted_at" | "ai_total_score" | "review_due_at";
   order?: "asc" | "desc";
 }
@@ -200,4 +201,57 @@ export interface CvPreview {
   mimeType: string;
   text: string;
   isTruncated: boolean;
+}
+
+/** AI comparison of 2–5 pending applications of one posting (nothing is stored). */
+export interface ComparisonJson {
+  job_id: number;
+  job_title: string;
+  model: string;
+  generated_at: string;
+  summary: string;
+  candidates: {
+    application_id: number;
+    full_name: string;
+    label: string;
+    rank: number;
+    rank_reason: string;
+    ai_total_score: number | string | null;
+    recommendation: Recommendation | null;
+    mandatory: { name: string; score: number | string; min_score: number | string | null; met: boolean | null }[];
+    strengths: string[];
+    weaknesses: string[];
+    mandatory_assessment: string;
+  }[];
+}
+
+export interface MandatoryResult {
+  name: string;
+  score: number | null;
+  minScore: number | null;
+  met: boolean | null;
+}
+
+export interface ComparedCandidate {
+  applicationId: number;
+  fullName: string;
+  label: string;
+  rank: number;
+  rankReason: string;
+  aiTotalScore: number | null;
+  recommendation: Recommendation | null;
+  mandatory: MandatoryResult[];
+  strengths: string[];
+  weaknesses: string[];
+  mandatoryAssessment: string;
+}
+
+export interface CandidateComparison {
+  jobId: number;
+  jobTitle: string;
+  model: string;
+  generatedAt: string;
+  summary: string;
+  /** Sorted by the suggested rank (1 = invite first). */
+  candidates: ComparedCandidate[];
 }

@@ -5,16 +5,18 @@ import { ApiError } from "@/shared/services/client";
 import { Button } from "@/shared/components/ui/Button";
 import { Input, Textarea } from "@/shared/components/ui/Input";
 import { Modal } from "@/shared/components/ui/Modal";
+import { AiDraftPanel } from "./AiDraftPanel";
 import { createJob, describeJobError, getJob, updateJob } from "./api";
 import {
   CriteriaEditor,
+  criteriaDraftFromAi,
   criteriaInputFrom,
   emptyCriteriaDraft,
   isCriteriaDraftPristine,
   type CriteriaDraft,
 } from "./CriteriaEditor";
 import { FormErrorSummary } from "./FormErrorSummary";
-import type { Department, Interviewer, JobDetail, JobFieldsInput } from "./types";
+import type { Department, Interviewer, JobDetail, JobDraft, JobDraftRequest, JobFieldsInput } from "./types";
 import { useFocusFirstError } from "./useErrorFocus";
 import {
   LIMITS,
@@ -138,6 +140,7 @@ export function JobFormModal({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [mode, setMode] = useState<ValidationMode | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [draftNotice, setDraftNotice] = useState(false);
   // Giữ thứ tự hàng của lần gửi để loc trong lỗi422 trỏ đúng tiêu chí đã gửi.
   const submitted = useRef<ServerIssueTarget>({ jobFields: true, criteriaPath: null, rows: [] });
   // Giữ version lúc mở form, không thay theo lần refetch. Lưu gửi version này
@@ -156,6 +159,7 @@ export function JobFormModal({
     setFieldErrors({});
     setMode(null);
     setBaseVersion(null);
+    setDraftNotice(false);
     if (!editing) {
       setForm(EMPTY_FORM);
       setCriteria(emptyCriteriaDraft());
@@ -256,6 +260,29 @@ export function JobFormModal({
     }
   };
 
+  // Nháp AI ghi đè JD và bộ tiêu chí; hỏi trước nếu HR đã nhập gì đó.
+  // Giữ số lượng, hạn nộp, địa điểm và người phỏng vấn HR đã chọn.
+  const applyDraft = (draft: JobDraft, request: JobDraftRequest) => {
+    const touched =
+      (Object.keys(EMPTY_FORM) as JobFieldKey[]).some((key) => form[key] !== EMPTY_FORM[key]) ||
+      !isCriteriaDraftPristine(criteria);
+    if (touched && !window.confirm("Ghi đè nội dung đang nhập bằng bản nháp AI?")) return;
+    setForm({
+      ...form,
+      title: request.title.trim(),
+      departmentId: String(request.departmentId),
+      workMode: request.workMode.trim(),
+      description: draft.description,
+      requirements: draft.requirements,
+      benefits: draft.benefits,
+    });
+    setCriteria(criteriaDraftFromAi(draft.criteria, criteria.interviewerIds));
+    setFieldErrors({});
+    setMode(null);
+    setError(null);
+    setDraftNotice(true);
+  };
+
   const fieldError = (key: JobFieldKey) =>
     fieldErrors[key] ? errorMessage(key, fieldErrors[key]) : undefined;
   const idOf = (key: string) =>
@@ -290,6 +317,19 @@ export function JobFormModal({
             </p>
           )}
           <FormErrorSummary id={summaryId} items={summaryItems} message={error} />
+          {!editing && (
+            <AiDraftPanel
+              departments={departments}
+              initial={{ title: form.title, departmentId: form.departmentId, workMode: form.workMode }}
+              disabled={busy}
+              onDraft={applyDraft}
+            />
+          )}
+          {draftNotice && (
+            <p role="status" className="p-3 text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg">
+              Đã điền nháp AI — hãy kiểm tra trước khi lưu/đăng.
+            </p>
+          )}
           <fieldset disabled={closed} className="space-y-4">
           <Input
             id={FIELD_IDS.title}

@@ -12,10 +12,15 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.integrations.llm.screening import (
+    CANDIDATE_COMPARE_PROMPT_VERSION,
+    INTERVIEW_PREP_PROMPT_VERSION,
+    JOB_DRAFT_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
+    RESCHEDULE_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
     ScreeningProviderError,
 )
+from app.modules.applications.compare_schemas import LlmComparison
 from app.modules.applications.screening_contracts import (
     CriterionAssessment,
     ParsedCv,
@@ -23,6 +28,9 @@ from app.modules.applications.screening_contracts import (
     ScoringContext,
 )
 from app.modules.applications.screening_rules import canonical_cv_text
+from app.modules.interviews.prep_schemas import LlmPrepQuestions
+from app.modules.interviews.reschedule_schemas import LlmRescheduleParse
+from app.modules.recruitment.draft_schemas import LlmJobDraft
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 _private_request = ContextVar("screening_private_request", default=False)
@@ -193,13 +201,103 @@ class OpenAICompatibleScreeningLLM:
             raise ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT)
         return assessments
 
-    async def _complete(self, system: str, data: dict) -> dict:
+    async def draft_job(self, brief: dict, *, timeout: float | None = None) -> dict:
+        """Raw draft JSON object for an HR brief; the caller validates and normalizes it."""
+        schema = LlmJobDraft.model_json_schema()
+        criterion = schema["$defs"]["LlmCriterion"]["properties"]
+        criterion["weight"] = {"type": "integer", "minimum": 1, "maximum": 100}
+        criterion["min_score"] = {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 100}, {"type": "null"}]
+        }
+        return await self._complete(
+            _prompt(
+                JOB_DRAFT_PROMPT_VERSION,
+                "Draft a job posting for the HR brief. Write every text value in Vietnamese. "
+                "description: role summary and main responsibilities. requirements and "
+                "benefits: one item per line starting with '- '. Do not state a salary "
+                "figure. criteria: 3 to 8 scoring criteria with unique names, a short "
+                "description of what evidence earns a high score, and integer weights that "
+                "sum to exactly 100. Mark only must-have criteria as is_mandatory and give "
+                "each of them a min_score from 0 to 100; omit min_score (null) for the others.",
+                schema,
+            ),
+            {"brief": brief},
+            timeout=timeout,
+        )
+
+    async def interview_questions(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Raw question-set JSON for one interview; the caller validates and normalizes it."""
+        return await self._complete(
+            _prompt(
+                INTERVIEW_PREP_PROMPT_VERSION,
+                "Prepare interview questions for the interviewer. Write every text value in "
+                "Vietnamese. Return three groups: project_experience (verify the projects and "
+                "roles stated in cv_profile), skill_gaps (probe focus_criteria: low scores, "
+                "missing evidence or unmet mandatory floors), and scenarios (practical "
+                "situations from the job requirements). Give 3 to 5 questions per group. For "
+                "every question add look_for: what a strong answer shows. Set "
+                "related_criterion to the criterion name when the question targets one. Use "
+                "only facts present in the data; when cv_profile_available is false, base "
+                "the questions on the job and criteria. Never ask about age, gender, marital "
+                "status, family, religion, health, origin or other personal matters.",
+                LlmPrepQuestions.model_json_schema(),
+            ),
+            {"interview": context},
+            timeout=timeout,
+        )
+
+    async def extract_reschedule(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Dated windows and a draft message from a reschedule note; validated by the caller."""
+        return await self._complete(
+            _prompt(
+                RESCHEDULE_PROMPT_VERSION,
+                "Read the candidate's reschedule note and return the time windows it states. "
+                "Use today (and today_weekday) to turn relative words into dates: T2..T7 and CN "
+                "are Monday..Sunday, 'mai' is tomorrow, 'tuần sau' is next week; pick the next "
+                "matching date on or after today. Morning (sáng) is 08:00-12:00, afternoon "
+                "(chiều) is 13:00-17:30; use null start and end for a whole day. Mark times the "
+                "candidate can attend as kind 'available' and times they cannot as "
+                "'unavailable'. Never add windows the note does not state; return an empty "
+                "windows list if it states none. summary: one Vietnamese sentence describing "
+                "the request. message: 1 to 3 polite Vietnamese sentences from HR to the "
+                "candidate acknowledging the request, without any concrete date or time.",
+                LlmRescheduleParse.model_json_schema(),
+            ),
+            {"reschedule": context},
+            timeout=timeout,
+        )
+
+    async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Raw comparison JSON for labelled candidates; the caller validates and maps it."""
+        return await self._complete(
+            _prompt(
+                CANDIDATE_COMPARE_PROMPT_VERSION,
+                "Compare the candidates for one job to help HR prioritize interview "
+                "invitations. Write every text value in Vietnamese. Refer to candidates only "
+                "by their label (A, B, ...). For each label give 1 to 4 strengths, 1 to 4 "
+                "weaknesses and one sentence on how they meet the mandatory criteria "
+                "(is_mandatory, min_score, meets_mandatory). Then rank every label exactly "
+                "once from 1 (invite first) with a short reason, favouring candidates who meet "
+                "the mandatory criteria. Write a short summary. Use only the supplied data; "
+                "a missing cv_profile means less evidence, not a weakness of the person. Never "
+                "consider age, gender, marital status, family, religion, health or origin. "
+                "This is a suggestion: HR makes the final decision to invite or reject.",
+                LlmComparison.model_json_schema(),
+            ),
+            {"comparison": context},
+            timeout=timeout,
+        )
+
+    async def _complete(self, system: str, data: dict, *, timeout: float | None = None) -> dict:
+        # Một lời gọi tương tác có thể đặt hạn ngắn hơn, không bao giờ dài hơn cấu hình.
+        deadline = self._timeout if timeout is None else min(self._timeout, timeout)
         token = _private_request.set(True)
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(deadline):
                 async with self._client.stream(
                     "POST",
                     self._url,
+                    timeout=deadline,
                     json={
                         "model": self.model,
                         "messages": [
