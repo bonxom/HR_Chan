@@ -10,6 +10,8 @@ import type {
   InterviewSummary,
   InterviewSummaryJson,
   PrepQuestionJson,
+  RescheduleSuggestion,
+  RescheduleSuggestionJson,
   ResultInput,
   ResultJson,
   Slot,
@@ -140,12 +142,13 @@ export async function getRescheduleSlots(
 export async function rescheduleInterview(
   accessToken: string,
   interviewId: number,
-  input: { startAt: string; version: number },
+  input: { startAt: string; version: number; message?: string },
 ): Promise<void> {
+  const message = input.message?.trim();
   await apiRequest<unknown>(`/api/v1/interviews/${interviewId}/reschedule`, {
     method: "POST",
     accessToken,
-    body: { start_at: input.startAt, version: input.version },
+    body: { start_at: input.startAt, version: input.version, ...(message && { message }) },
   });
 }
 
@@ -226,4 +229,26 @@ export function describePrepError(error: unknown): string {
     if (error.status === 404) return "Không tìm thấy buổi phỏng vấn.";
   }
   return "Không thể hoàn tất thao tác. Vui lòng thử lại.";
+}
+
+/** AI reads the candidate's reschedule note; the backend ranks the interviewer's free slots. */
+export async function suggestReschedule(accessToken: string, interviewId: number): Promise<RescheduleSuggestion> {
+  const data = await apiRequest<RescheduleSuggestionJson>(
+    `/api/v1/interviews/${interviewId}/reschedule-suggestions`,
+    { method: "POST", accessToken },
+  );
+  return {
+    interviewId: data.interview_id,
+    note: data.note,
+    summary: data.summary,
+    message: data.message,
+    model: data.model,
+    windows: data.windows,
+    slots: data.slots.map((slot) => ({
+      startAt: slot.start_at,
+      endAt: slot.end_at,
+      match: slot.match,
+      reason: slot.reason,
+    })),
+  };
 }

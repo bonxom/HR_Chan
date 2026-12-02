@@ -14,6 +14,7 @@ class InterviewView(StrEnum):
     TO_GRADE = "to_grade"  # đúng điều kiện nhập kết quả (can_enter_result)
     GRADED = "graded"  # đã có kết quả, kể cả vắng mặt
     OVERDUE = "overdue"  # quá hạn xử lý yêu cầu đổi lịch hoặc nhập kết quả
+    RESCHEDULE = "reschedule"  # ứng viên xin đổi lịch, HR chưa xử lý
 
 
 class InterviewFilters(BaseModel):
@@ -62,6 +63,8 @@ class CancelIn(BaseModel):
 
 
 class RescheduleIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     start_at: datetime
     version: int = Field(ge=1)
+    # Lời nhắn HR gửi kèm email đổi lịch (nháp do AI gợi ý, HR đã sửa).
+    message: str | None = Field(default=None, max_length=500)

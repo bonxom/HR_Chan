@@ -34,6 +34,7 @@ EXPECTED_PATHS = {
     "/api/v1/interviews/{interview_id}/result",
     "/api/v1/interviews/{interview_id}/slots",
     "/api/v1/interviews/{interview_id}/reschedule",
+    "/api/v1/interviews/{interview_id}/reschedule-suggestions",
     "/api/v1/interviews/{interview_id}/cancel",
     "/api/v1/interviews/{interview_id}/prep",
     "/api/v1/interviews/{interview_id}/prep/generate",

@@ -68,14 +68,18 @@ class InterviewScheduler:
         return end
 
     async def suggest(self, interviewer, date_from, date_to, now):
+        return await self.free_slots(interviewer, date_from, date_to, now, limit=5)
+
+    async def free_slots(self, interviewer, date_from, date_to, now, limit=40):
+        """Valid free starts every 30 minutes, earliest first, at most ``limit``."""
         opening, closing, holidays = await self.calendar()
         day = max(date_from, await self.earliest(now, holidays))
         result = []
-        while day <= date_to and len(result) < 5:
+        while day <= date_to and len(result) < limit:
             if day.weekday() < 5 and day not in holidays:
                 start = datetime.combine(day, opening, COMPANY_TZ)
-                limit = datetime.combine(day, closing, COMPANY_TZ)
-                while start + self.duration <= limit and len(result) < 5:
+                end_of_day = datetime.combine(day, closing, COMPANY_TZ)
+                while start + self.duration <= end_of_day and len(result) < limit:
                     try:
                         end = await self.validate(interviewer, start, now)
                         result.append({"start_at": start, "end_at": end})

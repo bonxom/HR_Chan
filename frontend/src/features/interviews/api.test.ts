@@ -8,6 +8,8 @@ import {
   getInterview,
   getInterviewPrep,
   listInterviews,
+  rescheduleInterview,
+  suggestReschedule,
   saveInterviewPrepNotes,
 } from "./api";
 import { ApiError } from "@/shared/services/client";
@@ -110,5 +112,35 @@ describe("interviews api", () => {
     expect(describePrepError(error(502, "ai_invalid_output"))).toMatch(/không hợp lệ/);
     expect(describePrepError(error(409, "version_conflict"))).toBe("msg backend");
     expect(describePrepError(error(429, "rate_limited"))).toMatch(/quá nhiều/);
+  });
+
+  it("gợi ý đổi lịch: POST và đổi camelCase; xác nhận kèm lời nhắn khi có", async () => {
+    const { calls } = stubFetch({
+      "POST /api/v1/interviews/7/reschedule-suggestions": () =>
+        jsonResponse({
+          interview_id: 7,
+          note: "rảnh chiều T5",
+          summary: "Rảnh chiều thứ Năm",
+          message: "Cảm ơn bạn",
+          model: "m",
+          windows: [{ date: "2026-12-03", start: "13:00", end: "17:30", kind: "available" }],
+          slots: [{ start_at: "2026-12-03T14:00:00+07:00", end_at: "2026-12-03T15:00:00+07:00", match: "preferred", reason: "Khớp" }],
+        }),
+      "POST /api/v1/interviews/7/reschedule": () => jsonResponse({}),
+    });
+
+    const result = await suggestReschedule(TOKEN, 7);
+    await rescheduleInterview(TOKEN, 7, { startAt: "2026-12-03T14:00:00+07:00", version: 3, message: "  Hẹn gặp  " });
+    await rescheduleInterview(TOKEN, 7, { startAt: "2026-12-03T14:00:00+07:00", version: 3, message: "   " });
+
+    expect(result.slots[0]).toEqual({
+      startAt: "2026-12-03T14:00:00+07:00",
+      endAt: "2026-12-03T15:00:00+07:00",
+      match: "preferred",
+      reason: "Khớp",
+    });
+    expect(result.windows[0]).toEqual({ date: "2026-12-03", start: "13:00", end: "17:30", kind: "available" });
+    expect(calls[1].body).toEqual({ start_at: "2026-12-03T14:00:00+07:00", version: 3, message: "Hẹn gặp" });
+    expect(calls[2].body).toEqual({ start_at: "2026-12-03T14:00:00+07:00", version: 3 });
   });
 });

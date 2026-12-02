@@ -391,7 +391,8 @@ async def test_reschedule_confirmed_interview(world, api, google, session_factor
         session_factory, "SELECT metadata FROM audit_events WHERE action='interview.rescheduled'"
     )
     assert audit["interview_id"] == item["interview"]
-    assert set(audit["changes"]) == {"from", "to"}
+    assert set(audit["changes"]) == {"from", "to", "message"}
+    assert audit["changes"]["message"] is False
     # Link cũ bị vô hiệu; link mới xác nhận được.
     assert (await submit(api, item["token"], "ACCEPTED")).status_code == 422
     accepted = await submit(api, tokens[-1], "ACCEPTED")

@@ -672,3 +672,107 @@ describe("Gợi ý câu hỏi phỏng vấn bằng AI", () => {
     expect(await within(dialog).findByText("Ghi chú vừa được cập nhật ở nơi khác.")).toBeInTheDocument();
   });
 });
+
+describe("Cần xử lý đổi lịch: AI gợi ý slot (HR)", () => {
+  const requested = () =>
+    interviewSummaryJson({
+      status: "RESCHEDULE_REQUESTED",
+      application_status: "INTERVIEW_INVITED",
+      can_enter_result: false,
+      can_manage: true,
+      reschedule_note: "bận sáng T5, rảnh chiều T5-T6",
+      application_version: 3,
+    });
+  const suggestion = {
+    interview_id: 7,
+    note: "bận sáng T5, rảnh chiều T5-T6",
+    summary: "Ứng viên rảnh chiều thứ Năm và thứ Sáu.",
+    message: "Cảm ơn bạn đã báo lịch, chúng tôi đã sắp xếp lại buổi phỏng vấn.",
+    model: "gemini",
+    windows: [
+      { date: "2026-12-03", start: "08:00", end: "12:00", kind: "unavailable" },
+      { date: "2026-12-03", start: "13:00", end: "17:30", kind: "available" },
+    ],
+    slots: [
+      { start_at: "2026-12-03T14:00:00+07:00", end_at: "2026-12-03T15:00:00+07:00", match: "preferred", reason: "Khớp khung rảnh chiều T5 03/12 ứng viên nêu" },
+      { start_at: "2026-12-03T14:30:00+07:00", end_at: "2026-12-03T15:30:00+07:00", match: "preferred", reason: "Khớp khung rảnh chiều T5 03/12 ứng viên nêu" },
+      { start_at: "2026-12-04T13:00:00+07:00", end_at: "2026-12-04T14:00:00+07:00", match: "fallback", reason: "Không còn giờ trống trong khung ứng viên nêu" },
+    ],
+  };
+  const reschedulePost = (calls: RecordedRequest[]) =>
+    calls.find((call) => call.method === "POST" && pathOf(call) === "/api/v1/interviews/7/reschedule");
+
+  async function openAssist(extra: Record<string, RouteHandler> = {}) {
+    const stub = stubFetch(
+      routes({
+        "GET /api/v1/interviews": () => page([requested()]),
+        "POST /api/v1/interviews/7/reschedule-suggestions": () => jsonResponse(suggestion),
+        "POST /api/v1/interviews/7/reschedule": () => jsonResponse({ application_id: 2, status: "SCHEDULED", version: 4 }),
+        ...extra,
+      }),
+    );
+    renderScreen(<InterviewCalendar />);
+    await userEvent.click(await screen.findByRole("button", { name: `Gợi ý slot ${NAME}` }));
+    return { ...stub, dialog: await screen.findByRole("dialog", { name: `Gợi ý đổi lịch: ${NAME}` }) };
+  }
+
+  it("nhóm Cần xử lý đổi lịch gửi view=reschedule", async () => {
+    const { calls } = stubFetch(routes({ "GET /api/v1/interviews": () => page([requested()]) }));
+    renderScreen(<InterviewCalendar />);
+    await screen.findByText(NAME);
+
+    await userEvent.selectOptions(screen.getByLabelText("Nhóm"), "reschedule");
+
+    await waitFor(() => expect(listCalls(calls, "/api/v1/interviews").some((call) => params(call).get("view") === "reschedule")).toBe(true));
+    expect(within(screen.getByLabelText("Nhóm")).getByText("Cần xử lý đổi lịch")).toBeInTheDocument();
+  });
+
+  it("hiện ghi chú, khung đã trích xuất, 3 slot, nháp lời nhắn; xác nhận 1 click gửi slot đầu và lời nhắn đã sửa", async () => {
+    const { calls, dialog } = await openAssist();
+
+    expect(await within(dialog).findByText(suggestion.summary)).toBeInTheDocument();
+    expect(within(dialog).getByText(/bận sáng T5, rảnh chiều T5-T6/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Rảnh: T5 03/12 13:00–17:30")).toBeInTheDocument();
+    expect(within(dialog).getByText("Bận: T5 03/12 08:00–12:00")).toBeInTheDocument();
+    const radios = within(dialog).getAllByRole("radio");
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toBeChecked();
+    expect(within(dialog).getByText("Gần nhất (ngoài khung)")).toBeInTheDocument();
+    const message = within(dialog).getByLabelText("Lời nhắn gửi ứng viên");
+    expect(message).toHaveValue(suggestion.message);
+
+    await userEvent.clear(message);
+    await userEvent.type(message, "Hẹn gặp bạn chiều thứ Năm.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận đổi lịch" }));
+
+    await waitFor(() => expect(reschedulePost(calls)).toBeDefined());
+    expect(reschedulePost(calls)!.body).toEqual({
+      start_at: "2026-12-03T14:00:00+07:00",
+      version: 3,
+      message: "Hẹn gặp bạn chiều thứ Năm.",
+    });
+    expect(await screen.findByText("Đã đổi lịch phỏng vấn.")).toBeInTheDocument();
+  });
+
+  it("chọn slot khác thì gửi đúng giờ đó", async () => {
+    const { calls, dialog } = await openAssist();
+    await within(dialog).findByText(suggestion.summary);
+
+    await userEvent.click(within(dialog).getAllByRole("radio")[2]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận đổi lịch" }));
+
+    await waitFor(() => expect(reschedulePost(calls)).toBeDefined());
+    expect(reschedulePost(calls)!.body).toMatchObject({ start_at: "2026-12-04T13:00:00+07:00" });
+  });
+
+  it("lỗi AI hiện thông điệp; Chọn giờ khác mở modal xếp lại thủ công", async () => {
+    const { dialog } = await openAssist({
+      "POST /api/v1/interviews/7/reschedule-suggestions": () => errorResponse(503, "ai_not_configured", "x"),
+    });
+
+    expect(await within(dialog).findByText(/chưa được cấu hình/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Chọn giờ khác" }));
+
+    expect(await screen.findByRole("dialog", { name: `Xếp lại lịch: ${NAME}` })).toBeInTheDocument();
+  });
+});

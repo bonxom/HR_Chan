@@ -93,6 +93,7 @@ EXPECTED_REQUIRED_VARS = {
         "full_name",
         "job_title",
         "interview_time",
+        "hr_message",
         "meet_link",
         "confirm_url",
         "response_deadline",
