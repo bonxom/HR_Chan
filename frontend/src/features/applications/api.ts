@@ -1,5 +1,7 @@
 import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
 import type {
+  CandidateComparison,
+  ComparisonJson,
   ApplicationCounts,
   ApplicationCountsJson,
   ApplicationDetail,
@@ -132,6 +134,7 @@ export async function listApplications(
     page_size: filters.pageSize,
     q: filters.q?.trim(),
     status: filters.status,
+    job_id: filters.jobId,
     sort: filters.sort,
     order: filters.order,
   });
@@ -221,4 +224,48 @@ export async function getApplicationCvPreview(accessToken: string, applicationId
     text: data.text,
     isTruncated: data.is_truncated,
   };
+}
+
+/** Asks the AI to compare 2–5 pending applications of one posting; HR still decides. */
+export async function compareApplications(accessToken: string, applicationIds: number[]): Promise<CandidateComparison> {
+  const data = await apiRequest<ComparisonJson>("/api/v1/applications/compare", {
+    method: "POST",
+    accessToken,
+    body: { application_ids: applicationIds },
+  });
+  return {
+    jobId: data.job_id,
+    jobTitle: data.job_title,
+    model: data.model,
+    generatedAt: data.generated_at,
+    summary: data.summary,
+    candidates: data.candidates.map((item) => ({
+      applicationId: item.application_id,
+      fullName: item.full_name,
+      label: item.label,
+      rank: item.rank,
+      rankReason: item.rank_reason,
+      aiTotalScore: toNumber(item.ai_total_score),
+      recommendation: item.recommendation,
+      mandatory: item.mandatory.map((row) => ({
+        name: row.name,
+        score: toNumber(row.score),
+        minScore: toNumber(row.min_score),
+        met: row.met,
+      })),
+      strengths: item.strengths,
+      weaknesses: item.weaknesses,
+      mandatoryAssessment: item.mandatory_assessment,
+    })),
+  };
+}
+
+export function describeCompareError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "ai_not_configured") return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
+    if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";
+    if (error.code === "ai_invalid_output") return "AI trả về kết quả so sánh không hợp lệ. Vui lòng thử lại.";
+    if (error.status === 429) return "Bạn đã so sánh quá nhiều lần. Vui lòng thử lại sau ít phút.";
+  }
+  return describeApplicationError(error);
 }

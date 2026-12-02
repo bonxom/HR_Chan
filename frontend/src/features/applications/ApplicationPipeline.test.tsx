@@ -321,3 +321,142 @@ describe("ApplicationPipeline — số liệu không bị cũ", () => {
     expect(await screen.findByText("Trần Thị Ứng Viên")).toBeInTheDocument();
   });
 });
+
+describe("ApplicationPipeline — so sánh ứng viên bằng AI", () => {
+  const people = [
+    applicationSummaryJson({ id: 11, full_name: "An Một", ai_total_score: 82 }),
+    applicationSummaryJson({ id: 12, full_name: "Bình Hai", ai_total_score: 61 }),
+    applicationSummaryJson({ id: 13, full_name: "Cường Ba", ai_total_score: 70 }),
+    applicationSummaryJson({ id: 14, full_name: "Dũng Khác Tin", job_id: 2, job_title: "Frontend Dev" }),
+    applicationSummaryJson({ id: 15, full_name: "Em Đã Mời", status: "INTERVIEW_INVITED" }),
+  ];
+  const comparison = {
+    job_id: 1,
+    job_title: "Lập trình viên Backend Python",
+    model: "gemini",
+    generated_at: "2026-12-02T01:00:00Z",
+    summary: "Bình phù hợp nhất nhờ đạt tiêu chí bắt buộc.",
+    candidates: [
+      {
+        application_id: 12,
+        full_name: "Bình Hai",
+        label: "B",
+        rank: 1,
+        rank_reason: "Đạt mọi tiêu chí bắt buộc",
+        ai_total_score: "61.00",
+        recommendation: "CONSIDER",
+        mandatory: [{ name: "Python", score: "75.00", min_score: "60.00", met: true }],
+        strengths: ["Kinh nghiệm FastAPI"],
+        weaknesses: ["Ít kinh nghiệm Docker"],
+        mandatory_assessment: "Đạt Python.",
+      },
+      {
+        application_id: 11,
+        full_name: "An Một",
+        label: "A",
+        rank: 2,
+        rank_reason: "Chưa đạt Python",
+        ai_total_score: "82.00",
+        recommendation: "INVITE_RECOMMENDED",
+        mandatory: [{ name: "Python", score: "40.00", min_score: "60.00", met: false }],
+        strengths: ["SQL tốt"],
+        weaknesses: ["Python yếu"],
+        mandatory_assessment: "Chưa đạt Python.",
+      },
+    ],
+  };
+
+  function compareRoutes(extra: Record<string, RouteHandler> = {}) {
+    return routes({
+      "GET /api/v1/applications": applicationsRoute(() => page(people)),
+      "POST /api/v1/applications/compare": () => jsonResponse(comparison),
+      ...extra,
+    });
+  }
+
+  const box = (name: string) => screen.getByRole("checkbox", { name: `Chọn ${name} để so sánh` });
+
+  it("chỉ chọn được hồ sơ chờ duyệt cùng tin; nút So sánh bật khi đủ 2 hồ sơ", async () => {
+    stubFetch(compareRoutes());
+    renderPipeline();
+    await screen.findByText("An Một");
+
+    expect(box("Em Đã Mời")).toBeDisabled();
+    const compare = () => screen.getByRole("button", { name: "So sánh bằng AI" });
+
+    await userEvent.click(box("An Một"));
+    expect(screen.getByText(/Đã chọn 1\/5/)).toBeInTheDocument();
+    expect(compare()).toBeDisabled();
+    // Đã chọn hồ sơ của tin "Lập trình viên Backend Python" thì hồ sơ của tin khác bị khóa.
+    expect(box("Dũng Khác Tin")).toBeDisabled();
+
+    await userEvent.click(box("Bình Hai"));
+    expect(compare()).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Bỏ chọn" }));
+    expect(screen.queryByRole("button", { name: "So sánh bằng AI" })).not.toBeInTheDocument();
+    expect(box("Dũng Khác Tin")).toBeEnabled();
+  });
+
+  it("gửi đúng danh sách id và hiện bảng so sánh theo thứ tự đề xuất, nhắc HR quyết định", async () => {
+    const { calls } = stubFetch(compareRoutes());
+    renderPipeline();
+    await screen.findByText("An Một");
+
+    await userEvent.click(box("An Một"));
+    await userEvent.click(box("Bình Hai"));
+    await userEvent.click(screen.getByRole("button", { name: "So sánh bằng AI" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /So sánh ứng viên/ });
+    expect(calls.find((call) => call.path === "/api/v1/applications/compare")!.body).toEqual({ application_ids: [11, 12] });
+    expect(await within(dialog).findByText("Bình phù hợp nhất nhờ đạt tiêu chí bắt buộc.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/HR là người quyết định mời hoặc từ chối/)).toBeInTheDocument();
+    const headers = within(dialog).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers.join(" ")).toMatch(/#1.*Bình Hai.*#2.*An Một/);
+    expect(within(dialog).getByText("Đạt mọi tiêu chí bắt buộc")).toBeInTheDocument();
+    expect(within(dialog).getByText("Kinh nghiệm FastAPI")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Python: đạt (75/60)")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Python: chưa đạt (40/60)")).toBeInTheDocument();
+  });
+
+  it("lỗi AI hiện thông điệp trong cửa sổ so sánh", async () => {
+    stubFetch(
+      compareRoutes({
+        "POST /api/v1/applications/compare": () => errorResponse(503, "ai_not_configured", "x"),
+      }),
+    );
+    renderPipeline();
+    await screen.findByText("An Một");
+
+    await userEvent.click(box("An Một"));
+    await userEvent.click(box("Bình Hai"));
+    await userEvent.click(screen.getByRole("button", { name: "So sánh bằng AI" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /So sánh ứng viên/ });
+    expect(await within(dialog).findByText(/chưa được cấu hình/)).toBeInTheDocument();
+  });
+
+  it("lọc theo tin tuyển dụng gửi job_id", async () => {
+    const { calls } = stubFetch(
+      compareRoutes({
+        "GET /api/v1/jobs": () =>
+          jsonResponse({
+            items: [
+              { id: 1, title: "Lập trình viên Backend Python", department_id: 1, department_name: "K", status: "OPEN", headcount: 1, work_mode: null, location: null, deadline: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", closed_at: null, version: 1 },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 100,
+          }),
+      }),
+    );
+    renderPipeline();
+    await screen.findByText("An Một");
+
+    const select = screen.getByLabelText("Lọc tin tuyển dụng");
+    await waitFor(() => expect(within(select).getByText("Lập trình viên Backend Python")).toBeInTheDocument());
+    await userEvent.selectOptions(select, "1");
+
+    await waitFor(() => expect(listCalls(calls).some((call) => params(call).get("job_id") === "1")).toBe(true));
+  });
+});

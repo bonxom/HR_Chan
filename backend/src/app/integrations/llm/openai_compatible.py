@@ -12,12 +12,14 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.integrations.llm.screening import (
+    CANDIDATE_COMPARE_PROMPT_VERSION,
     INTERVIEW_PREP_PROMPT_VERSION,
     JOB_DRAFT_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
     ScreeningProviderError,
 )
+from app.modules.applications.compare_schemas import LlmComparison
 from app.modules.applications.screening_contracts import (
     CriterionAssessment,
     ParsedCv,
@@ -239,6 +241,27 @@ class OpenAICompatibleScreeningLLM:
                 LlmPrepQuestions.model_json_schema(),
             ),
             {"interview": context},
+            timeout=timeout,
+        )
+
+    async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Raw comparison JSON for labelled candidates; the caller validates and maps it."""
+        return await self._complete(
+            _prompt(
+                CANDIDATE_COMPARE_PROMPT_VERSION,
+                "Compare the candidates for one job to help HR prioritize interview "
+                "invitations. Write every text value in Vietnamese. Refer to candidates only "
+                "by their label (A, B, ...). For each label give 1 to 4 strengths, 1 to 4 "
+                "weaknesses and one sentence on how they meet the mandatory criteria "
+                "(is_mandatory, min_score, meets_mandatory). Then rank every label exactly "
+                "once from 1 (invite first) with a short reason, favouring candidates who meet "
+                "the mandatory criteria. Write a short summary. Use only the supplied data; "
+                "a missing cv_profile means less evidence, not a weakness of the person. Never "
+                "consider age, gender, marital status, family, religion, health or origin. "
+                "This is a suggestion: HR makes the final decision to invite or reject.",
+                LlmComparison.model_json_schema(),
+            ),
+            {"comparison": context},
             timeout=timeout,
         )
 

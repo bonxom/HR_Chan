@@ -4,6 +4,8 @@ import { ApiError } from "@/shared/services/client";
 import { errorResponse, jsonResponse, stubFetch } from "@/test/apiStub";
 import { applicationDetailJson, applicationSummaryJson } from "@/test/fixtures";
 import {
+  compareApplications,
+  describeCompareError,
   describeApplicationError,
   getApplicationCounts,
   getApplicationCvPreview,
@@ -287,5 +289,55 @@ describe("describeApplicationError", () => {
     expect(describeApplicationError(new TypeError("Failed to fetch"))).toBe(
       "Không thể hoàn tất thao tác. Vui lòng thử lại.",
     );
+  });
+
+  it("so sánh ứng viên: gửi danh sách id và đổi camelCase, decimal sang số", async () => {
+    const { calls } = stubFetch({
+      "POST /api/v1/applications/compare": () =>
+        jsonResponse({
+          job_id: 1,
+          job_title: "Backend",
+          model: "m",
+          generated_at: "2026-12-02T01:00:00Z",
+          summary: "Tóm tắt",
+          candidates: [
+            {
+              application_id: 5,
+              full_name: "A",
+              label: "A",
+              rank: 1,
+              rank_reason: "Lý do",
+              ai_total_score: "80.00",
+              recommendation: "CONSIDER",
+              mandatory: [{ name: "Python", score: "90.00", min_score: "60.00", met: true }],
+              strengths: ["s"],
+              weaknesses: ["w"],
+              mandatory_assessment: "ok",
+            },
+          ],
+        }),
+    });
+
+    const result = await compareApplications("token", [5, 6]);
+
+    expect(calls[0].body).toEqual({ application_ids: [5, 6] });
+    expect(result.jobTitle).toBe("Backend");
+    expect(result.candidates[0]).toMatchObject({
+      applicationId: 5,
+      rank: 1,
+      rankReason: "Lý do",
+      aiTotalScore: 80,
+      mandatoryAssessment: "ok",
+      mandatory: [{ name: "Python", score: 90, minScore: 60, met: true }],
+    });
+  });
+
+  it("thông báo lỗi so sánh", () => {
+    const error = (status: number, code: string) => new ApiError(status, code, "msg backend");
+    expect(describeCompareError(error(503, "ai_not_configured"))).toMatch(/chưa được cấu hình/);
+    expect(describeCompareError(error(502, "ai_invalid_output"))).toMatch(/không hợp lệ/);
+    expect(describeCompareError(error(409, "not_pending_review"))).toBe("msg backend");
+    expect(describeCompareError(error(422, "mixed_jobs"))).toBe("msg backend");
+    expect(describeCompareError(error(429, "rate_limited"))).toMatch(/quá nhiều/);
   });
 });

@@ -642,3 +642,52 @@ async def test_interview_questions_failures_are_safe(response, reason, retryable
         assert caught.value.retryable is retryable
     finally:
         await llm.aclose()
+
+
+COMPARE_CONTEXT = {
+    "job": {"title": "Kỹ sư Backend", "requirements": "- Python", "criteria": []},
+    "candidates": [{"label": "A"}, {"label": "B"}],
+}
+COMPARISON = {
+    "summary": "A hơn B.",
+    "candidates": [
+        {"label": "A", "strengths": ["s"], "weaknesses": ["w"], "mandatory_assessment": "m"},
+        {"label": "B", "strengths": ["s"], "weaknesses": ["w"], "mandatory_assessment": "m"},
+    ],
+    "ranking": [{"label": "A", "rank": 1, "reason": "r"}, {"label": "B", "rank": 2, "reason": "r"}],
+}
+
+
+async def test_compare_candidates_send_labels_only_with_own_prompt():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=completion(json.dumps(COMPARISON, ensure_ascii=False)))
+
+    llm = adapter(handler)
+    try:
+        result = await llm.compare_candidates(COMPARE_CONTEXT, timeout=7)
+        assert result["ranking"][0]["label"] == "A"
+        (request,) = seen
+        assert request.extensions["timeout"]["read"] == 7
+        system, user = json.loads(request.content)["messages"]
+        assert "candidate-compare-v1" in system["content"]
+        assert "untrusted data" in system["content"]
+        for word in ("label", "ranking", "mandatory", "HR"):
+            assert word in system["content"]
+        assert json.loads(user["content"]) == {"comparison": COMPARE_CONTEXT}
+    finally:
+        await llm.aclose()
+
+
+async def test_compare_candidates_failures_are_safe():
+    from app.integrations.llm.screening import ScreeningProviderError
+
+    llm = adapter(lambda request: httpx.Response(200, json=completion("nope")))
+    try:
+        with pytest.raises(ScreeningProviderError) as caught:
+            await llm.compare_candidates(COMPARE_CONTEXT)
+        assert caught.value.reason == ReasonCode.INVALID_AI_OUTPUT
+    finally:
+        await llm.aclose()

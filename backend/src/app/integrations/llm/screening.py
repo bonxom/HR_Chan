@@ -13,6 +13,7 @@ PARSER_PROMPT_VERSION = "cv-parser-v1"
 SCORER_PROMPT_VERSION = "cv-scorer-v1"
 JOB_DRAFT_PROMPT_VERSION = "job-draft-v1"
 INTERVIEW_PREP_PROMPT_VERSION = "interview-prep-v1"
+CANDIDATE_COMPARE_PROMPT_VERSION = "candidate-compare-v1"
 
 
 class ScreeningProviderError(Exception):
@@ -34,5 +35,7 @@ class ScreeningLLM(Protocol):
     async def draft_job(self, brief: dict, *, timeout: float | None = None) -> dict: ...
 
     async def interview_questions(self, context: dict, *, timeout: float | None = None) -> dict: ...
+
+    async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict: ...
 
     async def aclose(self) -> None: ...
