@@ -29,6 +29,14 @@ def _is_hr(principal):
     return principal.account_type is AccountType.EMPLOYEE and EmployeeRole.HR in principal.roles
 
 
+def _is_assigned_interviewer(principal, interview):
+    """Chỉ người phỏng vấn được giao chấm điểm; HR chỉ xem kết quả."""
+    return (
+        EmployeeRole.INTERVIEWER in principal.roles
+        and interview.interviewer_id == principal.account_id
+    )
+
+
 def _result_out(result):
     if result is None:
         return None
@@ -75,7 +83,16 @@ NO_DUE = {"reschedule_due_at": None, "result_due_at": None, "overdue": False}
 
 
 def _summary(
-    interview, application, candidate, job, interviewer, result, now, manage=False, due=None
+    principal,
+    interview,
+    application,
+    candidate,
+    job,
+    interviewer,
+    result,
+    now,
+    manage=False,
+    due=None,
 ):
     return dict(
         id=interview.id,
@@ -90,7 +107,8 @@ def _summary(
         interviewer_name=interviewer.full_name,
         application_status=application.status,
         result=_result_out(result),
-        can_enter_result=_can_enter(interview, application, result, now),
+        can_enter_result=_is_assigned_interviewer(principal, interview)
+        and _can_enter(interview, application, result, now),
         reschedule_note=interview.reschedule_note,
         application_version=application.version,
         can_manage=manage and can_manage(interview, application, result, now),
@@ -102,7 +120,7 @@ class InterviewService:
     def __init__(self, session):
         self.session = session
 
-    async def list(self, filters, interviewer_id=None):
+    async def list(self, principal, filters, interviewer_id=None):
         # Cùng một mốc now cho bộ lọc view và can_enter_result.
         now = clock.utcnow()
         rows, total = await repository.list_interviews(self.session, filters, now, interviewer_id)
@@ -120,6 +138,7 @@ class InterviewService:
         return dict(
             items=[
                 _summary(
+                    principal,
                     *row,
                     now,
                     manage=manage and row[0].id not in expired,
@@ -159,6 +178,7 @@ class InterviewService:
         ]
         now = clock.utcnow()
         body = _summary(
+            principal,
             interview,
             application,
             candidate,
@@ -194,6 +214,8 @@ class InterviewService:
     async def enter_result(self, principal, interview_id, payload, settings):
         try:
             row = await self._visible_row(principal, interview_id)
+            if not _is_assigned_interviewer(principal, row[0]):
+                raise AppError("Chỉ người phỏng vấn được giao mới được chấm điểm", 403, "forbidden")
             application, interview = await repository.lock_for_decision(
                 self.session, row[1].id, interview_id
             )

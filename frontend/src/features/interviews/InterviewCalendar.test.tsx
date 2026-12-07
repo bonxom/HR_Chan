@@ -352,7 +352,7 @@ describe("Lịch phỏng vấn (HR)", () => {
       routes({
         "GET /api/v1/interviews": () =>
           page([
-            interviewSummaryJson(),
+            interviewSummaryJson({ can_enter_result: false }),
             interviewSummaryJson({
               id: 8,
               candidate_name: "Người đã chấm",
@@ -360,7 +360,12 @@ describe("Lịch phỏng vấn (HR)", () => {
               can_enter_result: false,
               result: { outcome: "NO_SHOW", comment: null, evaluation: null, entered_by: "x", entered_at: "2026-12-02T03:00:00Z" },
             }),
-            interviewSummaryJson({ id: 9, candidate_name: "Chưa tới giờ", can_enter_result: false }),
+            interviewSummaryJson({
+              id: 9,
+              candidate_name: "Chưa tới giờ",
+              start_at: "2099-12-02T01:00:00Z",
+              can_enter_result: false,
+            }),
           ]),
       }),
     );
@@ -370,11 +375,14 @@ describe("Lịch phỏng vấn (HR)", () => {
     expect(within(row).getByText("08:00 02/12/2026")).toBeInTheDocument();
     expect(within(row).getByText("Dev Interviewer")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: `Xem hồ sơ ${NAME}` })).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: `Chấm điểm ${NAME}` })).toBeInTheDocument();
+    // HR chỉ theo dõi buổi chờ chấm, không chấm thay người phỏng vấn.
+    expect(within(row).getByText("Chờ chấm")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Chấm điểm/ })).not.toBeInTheDocument();
     const done = screen.getByText("Người đã chấm").closest("tr") as HTMLElement;
     expect(within(done).getByText("Vắng mặt")).toBeInTheDocument();
     expect(within(done).getByRole("button", { name: "Xem kết quả Người đã chấm" })).toBeInTheDocument();
     const early = screen.getByText("Chưa tới giờ").closest("tr") as HTMLElement;
+    expect(within(early).queryByText("Chờ chấm")).not.toBeInTheDocument();
     expect(within(early).queryByRole("button", { name: /Chấm điểm|Xem kết quả/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
 

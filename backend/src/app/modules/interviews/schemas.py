@@ -11,7 +11,7 @@ Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 
 class InterviewView(StrEnum):
     UPCOMING = "upcoming"  # chưa có kết quả, chưa hủy, chưa kết thúc
-    TO_GRADE = "to_grade"  # đúng điều kiện nhập kết quả (can_enter_result)
+    TO_GRADE = "to_grade"  # buổi đang chờ người phỏng vấn nhập kết quả
     GRADED = "graded"  # đã có kết quả, kể cả vắng mặt
     OVERDUE = "overdue"  # quá hạn xử lý yêu cầu đổi lịch hoặc nhập kết quả
     RESCHEDULE = "reschedule"  # ứng viên xin đổi lịch, HR chưa xử lý

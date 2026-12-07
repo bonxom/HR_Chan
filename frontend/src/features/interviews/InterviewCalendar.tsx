@@ -115,7 +115,9 @@ export function GradingAction({ item, onOpen }: { item: InterviewSummary; onOpen
 
 export function ResultCell({ item }: { item: InterviewSummary }) {
   if (item.result) return <>{OUTCOME_LABELS[item.result.outcome]}</>;
-  if (item.canEnterResult) return <span className="font-semibold text-amber-700">Chờ chấm</span>;
+  // Không dựa vào canEnterResult: HR không chấm được nhưng vẫn cần thấy buổi nào chờ chấm.
+  if (item.status === "CONFIRMED" && new Date(item.startAt).getTime() <= Date.now())
+    return <span className="font-semibold text-amber-700">Chờ chấm</span>;
   return <>—</>;
 }
 
@@ -132,7 +134,7 @@ type Open = {
   kind: "profile" | "grading" | "reschedule" | "cancel" | "assist";
 } | null;
 
-// Lịch phỏng vấn của HR: mọi buổi, lọc theo nhóm; xem hồ sơ và chấm điểm là hai thao tác riêng.
+// Lịch phỏng vấn của HR: mọi buổi, lọc theo nhóm; xem hồ sơ và kết quả, không chấm thay người phỏng vấn.
 export function InterviewCalendar() {
   const { authorized } = useAuth();
   const [filters, setFilters] = useState<Filters>({ page: 1, dateFrom: "", dateTo: "", status: "", view: "" });
