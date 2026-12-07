@@ -217,6 +217,16 @@ async def seed_dev_accounts(
                 " ON CONFLICT (name) DO NOTHING"
             )
         )
+        # Trưởng bộ phận và nhân viên thử việc demo thuộc phòng demo để chọn được khi gửi
+        # lời mời thử việc cho tin của phòng này.
+        await session.execute(
+            text(
+                "UPDATE accounts SET department_id ="
+                " (SELECT id FROM departments WHERE name = 'Demo Recruitment')"
+                " WHERE email IN ('dev.manager@sis.hust.edu.vn','dev.trainee@sis.hust.edu.vn')"
+                " AND department_id IS NULL"
+            )
+        )
         await session.execute(
             text(
                 "INSERT INTO holidays(holiday_date,name)"

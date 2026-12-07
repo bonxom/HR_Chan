@@ -177,3 +177,11 @@ async def test_demo_reference_data_is_idempotent(clean_database, session_factory
             .all()
         )
         assert sorted(roles) == [["DEPT_MANAGER"], ["HR"], ["INTERVIEWER"]]
+        departments = await session.scalar(
+            text(
+                "SELECT count(*) FROM accounts a JOIN departments d ON d.id=a.department_id"
+                " WHERE d.name='Demo Recruitment' AND a.email IN"
+                " ('dev.manager@sis.hust.edu.vn','dev.trainee@sis.hust.edu.vn')"
+            )
+        )
+        assert departments == 2

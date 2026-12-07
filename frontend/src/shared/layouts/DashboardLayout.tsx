@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   Shield,
+  UserPlus,
   UserCheck,
   UserCog,
   Users as UsersIcon,
@@ -56,6 +57,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         label: "Quản trị",
         items: [
           { label: "Quản lý Người dùng & Quyền", path: "/app/admin/users", icon: UserCog },
+          { label: "Cấp tài khoản thử việc", path: "/app/admin/trainee-provisioning", icon: UserPlus },
           { label: "Nhật ký kiểm toán", path: "/app/admin/logs", icon: Shield },
         ],
       },

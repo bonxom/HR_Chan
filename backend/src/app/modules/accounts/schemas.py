@@ -22,6 +22,7 @@ class AccountRead(BaseModel):
     status: AccountStatus
     created_at: datetime
     last_login_at: datetime | None
+    department_id: int | None = None
 
     @classmethod
     def from_account(cls, account: Account) -> "AccountRead":
@@ -34,6 +35,7 @@ class AccountRead(BaseModel):
             status=account.status,
             created_at=account.created_at,
             last_login_at=account.last_login_at,
+            department_id=account.department_id,
         )
 
 
@@ -47,6 +49,7 @@ class AccountCreateRequest(BaseModel):
     email: EmailStr
     account_type: AccountType
     roles: list[EmployeeRole] = Field(default_factory=list)
+    department_id: int | None = Field(default=None, ge=1, le=9_223_372_036_854_775_807)
 
 
 class RolesReplaceRequest(BaseModel):

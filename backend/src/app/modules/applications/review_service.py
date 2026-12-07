@@ -172,6 +172,9 @@ class ApplicationReviewService:
             if interview is not None
             else None
         )
+        from app.modules.probation.offer_service import load_offer_summary
+
+        result["probation_offer"] = await load_offer_summary(self.session, application_id)
         await audit_access(self.session, actor_id, AuditAction.APPLICATION_VIEWED, application_id)
         await self.session.commit()
         return result

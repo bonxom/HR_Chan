@@ -95,7 +95,7 @@ async def test_bootstrap_rejects_disallowed_domains(
     assert await db_session.scalar(text("SELECT count(*) FROM accounts")) == 0
 
 
-async def test_delivery_failure_keeps_the_pending_admin_and_can_be_retried(
+async def test_delivery_failure_keeps_the_pending_admin_and_worker_retries(
     db_session, settings, email_outbox
 ) -> None:
     created = await bootstrap(db_session, settings, email_outbox)
@@ -124,7 +124,13 @@ async def test_delivery_failure_keeps_the_pending_admin_and_can_be_retried(
         client_ip="198.51.100.7",
         now=NOW + timedelta(seconds=61),
     )
-    # Thư mới đến ngay; thư lỗi chờ lượt thử lại sau 5 phút.
+    # Quên mật khẩu không gửi gì cho Admin, kể cả khi còn chờ thiết lập.
+    assert await email_outbox.drain() == []
+    assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 1
+
+    # Worker tự gửi lại thư mời lỗi khi đến lượt thử sau.
+    await db_session.execute(text("UPDATE email_outbox SET next_attempt_at = now()"))
+    await db_session.commit()
     assert len(await email_outbox.drain()) == 1
     assert isinstance(
         await bootstrap(db_session, settings, email_outbox, email="another@sis.hust.edu.vn"),

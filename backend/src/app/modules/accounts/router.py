@@ -56,6 +56,7 @@ async def create_account(
         roles=[role.value for role in payload.roles],
         settings=settings,
         email_client=get_email_client(request),
+        department_id=payload.department_id,
     )
     if isinstance(result, Failure):
         result.raise_error()

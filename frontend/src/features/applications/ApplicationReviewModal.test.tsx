@@ -781,3 +781,110 @@ describe("Mời phỏng vấn", () => {
     expect(callsTo(calls, "POST", "/api/v1/applications/1/invite")).toHaveLength(1);
   });
 });
+
+describe("Lời mời thử việc", () => {
+  const OPTIONS = {
+    managers: [
+      { id: "m-1", full_name: "Trần Quản Lý" },
+      { id: "m-2", full_name: "Lê Trưởng Phòng" },
+    ],
+    earliest_start_date: "2026-12-14",
+    default_location: "Tầng 5, Hà Nội",
+  };
+  const OFFER_PATH = "/api/v1/applications/1/probation-offer";
+
+  function passedState(offer: unknown = null): State {
+    return {
+      detail: { ...applicationDetailJson({ status: "INTERVIEW_PASSED" as never, version: 4 }), probation_offer: offer } as never,
+      listStatus: "INTERVIEW_PASSED",
+    };
+  }
+
+  it("gửi điều khoản thử việc với ngày, số ngày, địa điểm và quản lý đã chọn", async () => {
+    const { calls } = stubFetch(
+      routes(passedState(), {
+        [`GET ${OFFER_PATH}/options`]: () => jsonResponse(OPTIONS),
+        [`POST ${OFFER_PATH}`]: () => jsonResponse({ application_status: "INTERVIEW_PASSED", version: 5 }, 201),
+      }),
+    );
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Gửi lời mời thử việc" }));
+    expect(await within(dialog).findByLabelText("Địa điểm làm việc")).toHaveValue("Tầng 5, Hà Nội");
+    expect(within(dialog).getByLabelText("Ngày bắt đầu")).toHaveValue("2026-12-14");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Quản lý trực tiếp"), "m-2");
+    const duration = within(dialog).getByLabelText("Số ngày thử việc");
+    await userEvent.clear(duration);
+    await userEvent.type(duration, "90");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lời mời" }));
+
+    await waitFor(() => expect(callsTo(calls, "POST", OFFER_PATH)).toHaveLength(1));
+    expect(callsTo(calls, "POST", OFFER_PATH)[0].body).toEqual({
+      start_date: "2026-12-14",
+      duration_days: 90,
+      location: "Tầng 5, Hà Nội",
+      manager_id: "m-2",
+      version: 4,
+    });
+    expect(await screen.findByText(/Đã gửi lời mời thử việc/)).toBeInTheDocument();
+  });
+
+  it("chặn số ngày ngoài 1–180 và ngày cuối tuần trước khi gửi", async () => {
+    const { calls } = stubFetch(routes(passedState(), { [`GET ${OFFER_PATH}/options`]: () => jsonResponse(OPTIONS) }));
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Gửi lời mời thử việc" }));
+    await userEvent.selectOptions(await within(dialog).findByLabelText("Quản lý trực tiếp"), "m-1");
+    const duration = within(dialog).getByLabelText("Số ngày thử việc");
+    await userEvent.clear(duration);
+    await userEvent.type(duration, "181");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lời mời" }));
+    expect(await within(dialog).findByText("Thời gian thử việc phải từ 1 đến 180 ngày.")).toBeInTheDocument();
+    await userEvent.clear(duration);
+    await userEvent.type(duration, "60");
+    const start = within(dialog).getByLabelText("Ngày bắt đầu");
+    await userEvent.clear(start);
+    await userEvent.type(start, "2026-12-19");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lời mời" }));
+    expect(await within(dialog).findByText(/Ngày bắt đầu phải là ngày làm việc/)).toBeInTheDocument();
+    expect(callsTo(calls, "POST", OFFER_PATH)).toHaveLength(0);
+  });
+
+  it("báo lỗi khi hồ sơ đã có lời mời và tải lại chi tiết", async () => {
+    const { calls } = stubFetch(
+      routes(passedState(), {
+        [`GET ${OFFER_PATH}/options`]: () => jsonResponse(OPTIONS),
+        [`POST ${OFFER_PATH}`]: () => errorResponse(409, "offer_exists", "Hồ sơ đã có lời mời thử việc"),
+      }),
+    );
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Gửi lời mời thử việc" }));
+    await userEvent.selectOptions(await within(dialog).findByLabelText("Quản lý trực tiếp"), "m-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lời mời" }));
+    expect(await within(dialog).findByText("Hồ sơ đã có lời mời thử việc")).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/v1/applications/1").length).toBeGreaterThan(1));
+  });
+
+  it("hiển thị lời mời đã gửi và trạng thái phản hồi", async () => {
+    stubFetch(
+      routes(
+        passedState({
+          id: 7,
+          start_date: "2026-12-14",
+          duration_days: 60,
+          location: "Tầng 5, Hà Nội",
+          manager_id: "m-1",
+          manager_name: "Trần Quản Lý",
+          created_at: "2026-12-07T03:00:00Z",
+          expires_at: "2026-12-09T10:30:00Z",
+          response_state: "PENDING",
+          decline_reason: null,
+        }),
+      ),
+    );
+    const dialog = await openDetail();
+    const offer = await within(dialog).findByTestId("probation-offer");
+    expect(within(offer).getByText("Đang chờ ứng viên phản hồi")).toBeInTheDocument();
+    expect(within(offer).getByText("14/12/2026")).toBeInTheDocument();
+    expect(within(offer).getByText("Trần Quản Lý")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Gửi lời mời thử việc" })).not.toBeInTheDocument();
+  });
+});

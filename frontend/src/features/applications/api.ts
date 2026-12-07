@@ -19,6 +19,9 @@ import type {
   InterviewSlot,
   InterviewSlotJson,
   InviteInput,
+  OfferInput,
+  OfferOptions,
+  OfferOptionsJson,
   RejectInput,
   SlotQuery,
 } from "./types";
@@ -122,6 +125,17 @@ function mapDetail(data: ApplicationDetailJson): ApplicationDetail {
           needsManualCalendarFix: data.interview.needs_manual_calendar_fix,
         }
       : null,
+    probationOffer: data.probation_offer
+      ? {
+          startDate: data.probation_offer.start_date,
+          durationDays: data.probation_offer.duration_days,
+          location: data.probation_offer.location,
+          managerName: data.probation_offer.manager_name,
+          expiresAt: data.probation_offer.expires_at,
+          responseState: data.probation_offer.response_state,
+          declineReason: data.probation_offer.decline_reason,
+        }
+      : null,
   };
 }
 
@@ -199,6 +213,31 @@ export async function inviteApplication(
       start_at: input.startAt,
       version: input.version,
       ...(input.interviewerId ? { interviewer_id: input.interviewerId } : {}),
+    },
+  });
+}
+
+export async function getOfferOptions(accessToken: string, applicationId: number): Promise<OfferOptions> {
+  const data = await apiRequest<OfferOptionsJson>(`/api/v1/applications/${applicationId}/probation-offer/options`, {
+    accessToken,
+  });
+  return {
+    managers: data.managers.map((item) => ({ id: item.id, fullName: item.full_name })),
+    earliestStartDate: data.earliest_start_date,
+    defaultLocation: data.default_location,
+  };
+}
+
+export async function sendProbationOffer(accessToken: string, applicationId: number, input: OfferInput): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/applications/${applicationId}/probation-offer`, {
+    method: "POST",
+    accessToken,
+    body: {
+      start_date: input.startDate,
+      duration_days: input.durationDays,
+      location: input.location.trim(),
+      manager_id: input.managerId,
+      version: input.version,
     },
   });
 }

@@ -37,6 +37,7 @@ from app.modules.auth.models import PasswordLinkPurpose
 from app.modules.auth.passwords import hash_password_async
 from app.modules.auth.rate_limits import LimitRule, consume
 from app.modules.auth.tokens import limiter_identifier
+from app.modules.departments.models import Department
 from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
 
@@ -120,6 +121,7 @@ async def create_account(
     settings: Settings,
     email_client: EmailClient | None,
     now: datetime | None = None,
+    department_id: int | None = None,
 ) -> AccountDeliveryResult | Failure:
     moment = now or clock.utcnow()
     try:
@@ -128,6 +130,10 @@ async def create_account(
         validated_roles = validate_account_roles(account_type, roles)
     except RuleViolation as exc:
         return failure(400, "invalid_account", str(exc))
+    if department_id is not None:
+        department = await session.get(Department, department_id)
+        if AccountType(account_type) is AccountType.ADMIN or department is None:
+            return failure(400, "invalid_account", "Department is not valid for this account")
 
     await repository.acquire_administration_lock(session)
     if await repository.get_by_email(session, normalized_email) is not None:
@@ -141,6 +147,7 @@ async def create_account(
         roles=[role.value for role in validated_roles],
         status=AccountStatus.PENDING_SETUP,
         password_hash=None,
+        department_id=department_id,
     )
     try:
         await repository.add_account(session, account)
@@ -281,10 +288,16 @@ async def request_password_email(
         return None
 
     account = await repository.get_by_email(session, normalized_email, for_update=True)
-    if account is None or account.status not in (
-        AccountStatus.PENDING_SETUP,
-        AccountStatus.PASSWORD_RESET_REQUIRED,
-        AccountStatus.ACTIVE,
+    # Tài khoản Admin do hệ thống công ty quản lý: không gửi gì, vẫn trả lời chung.
+    if (
+        account is None
+        or account.account_type is AccountType.ADMIN
+        or account.status
+        not in (
+            AccountStatus.PENDING_SETUP,
+            AccountStatus.PASSWORD_RESET_REQUIRED,
+            AccountStatus.ACTIVE,
+        )
     ):
         await session.commit()
         return None

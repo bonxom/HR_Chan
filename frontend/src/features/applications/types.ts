@@ -73,6 +73,51 @@ export interface ApplicationDetailJson extends ApplicationSummaryJson {
   scores: CriterionScoreJson[];
   status_history: StatusChangeJson[];
   interview: { id: number; status: string; needs_manual_calendar_fix: boolean } | null;
+  probation_offer?: ProbationOfferJson | null;
+}
+
+/** PENDING, ACCEPTED, DECLINED, EXPIRED or INVALIDATED (state of the response link). */
+export interface ProbationOfferJson {
+  id: number;
+  start_date: string;
+  duration_days: number;
+  location: string;
+  manager_id: string;
+  manager_name: string | null;
+  created_at: string;
+  expires_at: string | null;
+  response_state: string;
+  decline_reason: string | null;
+}
+
+export interface ProbationOffer {
+  startDate: string;
+  durationDays: number;
+  location: string;
+  managerName: string | null;
+  expiresAt: string | null;
+  responseState: string;
+  declineReason: string | null;
+}
+
+export interface OfferOptionsJson {
+  managers: { id: string; full_name: string }[];
+  earliest_start_date: string;
+  default_location: string;
+}
+
+export interface OfferOptions {
+  managers: { id: string; fullName: string }[];
+  earliestStartDate: string;
+  defaultLocation: string;
+}
+
+export interface OfferInput {
+  startDate: string;
+  durationDays: number;
+  location: string;
+  managerId: string;
+  version: number;
 }
 
 export interface InterviewSlotJson {
@@ -136,6 +181,7 @@ export interface ApplicationDetail extends ApplicationSummary {
   scores: CriterionScore[];
   statusHistory: StatusChange[];
   interview: { id: number; status: string; needsManualCalendarFix: boolean } | null;
+  probationOffer: ProbationOffer | null;
 }
 
 export interface ApplicationListFilters {

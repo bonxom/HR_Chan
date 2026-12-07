@@ -152,6 +152,57 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "set_password_url", "ttl_minutes"),
     ),
     TemplateSeed(
+        TemplateCode.PROBATION_OFFER,
+        "Lời mời thử việc – {job_title}",
+        "Xin chào {full_name},\nChúc mừng bạn đã đạt phỏng vấn vị trí {job_title}. "
+        "Công ty mời bạn tham gia thử việc:\n"
+        "- Ngày bắt đầu: {start_date}\n- Thời gian thử việc: {duration_days} ngày\n"
+        "- Địa điểm: {location}\n- Quản lý trực tiếp: {manager_name}\n"
+        "Đồng ý hoặc từ chối tại {response_url}\n"
+        "Vui lòng phản hồi trước {response_deadline} (giờ Việt Nam); "
+        "quá hạn được xem là từ chối.",
+        (
+            "full_name",
+            "job_title",
+            "start_date",
+            "duration_days",
+            "location",
+            "manager_name",
+            "response_url",
+            "response_deadline",
+        ),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_ACCEPTED_ADMIN,
+        "Cần cấp tài khoản thử việc – {full_name}",
+        "Ứng viên {full_name} đã đồng ý thử việc vị trí {job_title}, phòng {department}, "
+        "bắt đầu từ {start_date}.\nVui lòng nhập email công ty để cấp tài khoản thử việc.",
+        ("full_name", "job_title", "department", "start_date"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_RESPONSE_HR,
+        "Phản hồi lời mời thử việc – hồ sơ #{application_id}",
+        "Hồ sơ #{application_id}, vị trí {job_title}.\n"
+        "Phản hồi: {response}, lúc {response_time}.\nLý do: {note}",
+        ("application_id", "job_title", "response", "response_time", "note"),
+    ),
+    TemplateSeed(
+        TemplateCode.TRAINEE_WELCOME,
+        "Chào mừng bạn đến thử việc – {job_title}",
+        "Xin chào {full_name},\nTài khoản thử việc vị trí {job_title} đã được tạo. "
+        "Ngày bắt đầu: {start_date}. Quản lý trực tiếp: {manager_name}.\n"
+        "Hãy đặt mật khẩu trong vòng {ttl_hours} giờ tại liên kết sau:\n{set_password_url}\n"
+        "Nếu liên kết hết hạn, dùng chức năng Quên mật khẩu với email công ty của bạn.",
+        ("full_name", "job_title", "start_date", "manager_name", "set_password_url", "ttl_hours"),
+    ),
+    TemplateSeed(
+        TemplateCode.TRAINEE_PROVISIONED,
+        "Nhân viên thử việc mới – {full_name}",
+        "Tài khoản thử việc cho {full_name}, vị trí {job_title}, phòng {department} "
+        "đã được tạo.\nThời gian thử việc: từ {start_date} đến {end_date}.",
+        ("full_name", "job_title", "department", "start_date", "end_date"),
+    ),
+    TemplateSeed(
         TemplateCode.EMAIL_DELIVERY_FAILED,
         "[Nội bộ] Gửi email thất bại – hồ sơ #{application_id}",
         "[Thông báo nội bộ của hệ thống]\n\n"

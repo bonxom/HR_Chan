@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, MailPlus, Pencil, ShieldBan, Unlock, UserPlus } from "lucide-react";
 import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
@@ -12,6 +12,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import type { AccountStatus, AccountType, AuthAccount, EmployeeRole } from "@/features/auth/types";
 import {
   createAccount,
+  listDepartments,
   describeAdminError,
   disableAccount,
   listAccounts,
@@ -115,6 +116,13 @@ export function UserManagement() {
     email: "",
     accountType: "EMPLOYEE",
     roles: ["HR"],
+    departmentId: null,
+  });
+  const departmentsQuery = useQuery({
+    queryKey: ["admin-departments"],
+    queryFn: () => authorized((token) => listDepartments(token)),
+    enabled: createOpen,
+    staleTime: 60_000,
   });
   const [roleDraft, setRoleDraft] = useState<EmployeeRole[]>([]);
 
@@ -148,7 +156,7 @@ export function UserManagement() {
           ? `Đã tạo tài khoản ${result.account.email} nhưng email lời mời chưa gửi được. Hãy dùng "Gửi lại lời mời" cho tài khoản đang chờ thiết lập.`
           : null,
       );
-      setForm({ fullName: "", email: "", accountType: "EMPLOYEE", roles: ["HR"] });
+      setForm({ fullName: "", email: "", accountType: "EMPLOYEE", roles: ["HR"], departmentId: null });
       void refreshAccounts();
       showToast({
         type: "success",
@@ -260,7 +268,11 @@ export function UserManagement() {
       setFormError("Nhân viên cần ít nhất một vai trò nghiệp vụ.");
       return;
     }
-    createMutation.mutate({ ...form, roles });
+    createMutation.mutate({
+      ...form,
+      roles,
+      departmentId: form.accountType === "ADMIN" ? null : form.departmentId,
+    });
   }
 
   function submitReason() {
@@ -545,6 +557,32 @@ export function UserManagement() {
               onChange={(roles) => setForm((current) => ({ ...current, roles }))}
               namePrefix="create-role"
             />
+          )}
+          {form.accountType === "EMPLOYEE" && (
+            <label className="block space-y-1 text-sm text-slate-700">
+              <span className="text-xs font-semibold text-slate-600">Phòng ban</span>
+              <select
+                aria-label="Phòng ban"
+                value={form.departmentId ?? ""}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    departmentId: event.target.value ? Number(event.target.value) : null,
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white p-2"
+              >
+                <option value="">Không thuộc phòng ban</option>
+                {(departmentsQuery.data ?? []).map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+              <span className="block text-xs text-slate-500">
+                Trưởng bộ phận cần có phòng ban để được chọn làm quản lý khi gửi lời mời thử việc.
+              </span>
+            </label>
           )}
           {formError && (
             <p role="alert" className="text-sm text-rose-600">

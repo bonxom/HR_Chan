@@ -31,6 +31,7 @@ import { ScoreCell, aiReasonLabel, contribution } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
 import { InvitePanel } from "./InvitePanel";
 import { RecommendationBadge } from "./RecommendationBadge";
+import { ProbationOfferPanel, ProbationOfferSummary } from "./ProbationOfferPanel";
 import { RejectPanel } from "./RejectPanel";
 import type { ApplicationDetail, CriterionScore } from "./types";
 
@@ -40,7 +41,7 @@ interface ApplicationReviewModalProps {
 }
 
 // 409 do trạng thái/version: dữ liệu đã cũ, cần tải lại chi tiết, danh sách và thẻ đếm.
-const STALE_CODES = new Set(["version_conflict", "invalid_application_state", "invalid_state"]);
+const STALE_CODES = new Set(["version_conflict", "invalid_application_state", "invalid_state", "offer_exists"]);
 const PDF_MIME = "application/pdf";
 
 type CvPreviewState =
@@ -232,7 +233,7 @@ function DetailBody({ detail }: { detail: ApplicationDetail }) {
 export function ApplicationReviewModal({ applicationId, onClose }: ApplicationReviewModalProps) {
   const { authorized } = useAuth();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"none" | "reject" | "invite">("none");
+  const [mode, setMode] = useState<"none" | "reject" | "invite" | "offer">("none");
   const [notice, setNotice] = useState<string | null>(null);
   const [deciding, setDeciding] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -260,6 +261,7 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
   });
   const detail = detailQuery.data;
   const canDecide = detail?.status === "PENDING_HR_REVIEW";
+  const canOffer = detail?.status === "INTERVIEW_PASSED" && !detail.probationOffer;
   // Bản cache có thể cũ (version khác): chỉ cho quyết định khi bản vừa tải đã về.
   const decisionsLocked = deciding || detailQuery.isFetching;
   // Không đóng khi đang gửi, để không mở lại rồi gửi quyết định lần hai.
@@ -496,6 +498,35 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
                     jobId={detail.jobId}
                     onSuccess={() => handleSuccess("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.")}
                   />
+                )}
+              </div>
+            )}
+
+            {detail.probationOffer && <ProbationOfferSummary offer={detail.probationOffer} />}
+
+            {canOffer && (
+              <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
+                <h4 className="text-xs font-bold text-slate-700">Ứng viên đã đạt phỏng vấn</h4>
+                {mode === "offer" ? (
+                  <ProbationOfferPanel
+                    {...panelProps}
+                    onSuccess={() =>
+                      handleSuccess("Đã gửi lời mời thử việc. Email đã được xếp hàng gửi tới ứng viên.")
+                    }
+                  />
+                ) : (
+                  <div className="flex justify-end">
+                    <Button
+                      disabled={decisionsLocked}
+                      onClick={() => {
+                        setNotice(null);
+                        setMode("offer");
+                      }}
+                      leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                    >
+                      Gửi lời mời thử việc
+                    </Button>
+                  </div>
                 )}
               </div>
             )}

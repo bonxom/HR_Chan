@@ -4,7 +4,7 @@ from datetime import datetime
 from app.core.response_links import ResponseLink
 from app.modules.applications.models import Application
 from app.modules.candidates.models import Candidate
-from app.modules.interviews.models import Interview
+from app.modules.interviews.models import Interview, ProbationOffer
 from app.modules.recruitment.models import JobPosting
 
 
@@ -16,6 +16,7 @@ class ResponseContext:
     candidate: Candidate
     job: JobPosting
     now: datetime
+    offer: ProbationOffer | None = None
 
 
 class ResponseHandler:

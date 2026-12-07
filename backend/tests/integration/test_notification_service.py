@@ -24,7 +24,7 @@ Contract (approved spec "Mẫu thư, giao dịch và dữ liệu bí mật" and 
 * ``seed_email_templates(session) -> int`` (``app.modules.notifications.seeds``): inserts
   the missing templates only, in the caller's transaction.
 * ``TemplateCode`` (``app.modules.notifications.schemas``) names the seeded codes and
-  reserves INTERVIEW_INVITATION, THANK_YOU and PROBATION_OFFER without seeding them.
+  reserves INTERVIEW_INVITATION and THANK_YOU without seeding them.
 
 Required variables chosen for the seeds (OTP_APPLY is fixed by the approved spec; the
 other three are this plan's contract): see ``EXPECTED_REQUIRED_VARS``.
@@ -102,6 +102,27 @@ EXPECTED_REQUIRED_VARS = {
     "INTERVIEW_UPDATE_INTERVIEWER": {"candidate_name", "job_title", "change"},
     "INTERVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
     "REVIEW_OVERDUE_DIGEST": {"full_name", "overdue_count", "overdue_list"},
+    "PROBATION_OFFER": {
+        "full_name",
+        "job_title",
+        "start_date",
+        "duration_days",
+        "location",
+        "manager_name",
+        "response_url",
+        "response_deadline",
+    },
+    "PROBATION_ACCEPTED_ADMIN": {"full_name", "job_title", "department", "start_date"},
+    "PROBATION_RESPONSE_HR": {"application_id", "job_title", "response", "response_time", "note"},
+    "TRAINEE_WELCOME": {
+        "full_name",
+        "job_title",
+        "start_date",
+        "manager_name",
+        "set_password_url",
+        "ttl_hours",
+    },
+    "TRAINEE_PROVISIONED": {"full_name", "job_title", "department", "start_date", "end_date"},
 }
 
 
@@ -192,7 +213,6 @@ def test_future_template_codes_are_reserved_but_not_seeded() -> None:
     assert {code.value for code in TemplateCode} >= set(EXPECTED_REQUIRED_VARS) | {
         "INTERVIEW_INVITATION",
         "THANK_YOU",
-        "PROBATION_OFFER",
     }
 
 

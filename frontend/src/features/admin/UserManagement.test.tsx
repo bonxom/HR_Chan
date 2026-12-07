@@ -117,6 +117,36 @@ describe("UserManagement", () => {
     ).toBeInTheDocument();
   });
 
+  it("sends the chosen department when creating an employee", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({
+      ...adminSessionRoutes(),
+      "GET /api/v1/accounts": () => jsonResponse({ items: [], next_cursor: null }),
+      "GET /api/v1/admin/departments": () => jsonResponse({ items: [{ id: 7, name: "Phòng Kỹ thuật" }] }),
+      "POST /api/v1/accounts": () =>
+        jsonResponse({ account: accountJson({ roles: ["DEPT_MANAGER"] }), email_delivery: "queued" }, 201),
+    });
+
+    renderAdmin(<UserManagement />);
+    await user.click(await screen.findByRole("button", { name: "Thêm tài khoản mới" }));
+    await user.type(screen.getByLabelText("Họ và tên"), "Trưởng Phòng");
+    await user.type(screen.getByLabelText("Email công ty"), "manager@sis.hust.edu.vn");
+    await user.click(screen.getByLabelText("Tuyển dụng (HR)"));
+    await user.click(screen.getByLabelText("Quản lý bộ phận"));
+    await screen.findByRole("option", { name: "Phòng Kỹ thuật" });
+    await user.selectOptions(screen.getByLabelText("Phòng ban"), "7");
+    await user.click(screen.getByRole("button", { name: "Tạo & gửi lời mời" }));
+
+    const createCall = calls.find((call) => call.method === "POST" && call.path === "/api/v1/accounts");
+    expect(createCall?.body).toEqual({
+      full_name: "Trưởng Phòng",
+      email: "manager@sis.hust.edu.vn",
+      account_type: "EMPLOYEE",
+      roles: ["DEPT_MANAGER"],
+      department_id: 7,
+    });
+  });
+
   it("requires a reason before locking an account", async () => {
     const user = userEvent.setup();
     const active = accountJson({ email: "active@sis.hust.edu.vn", status: "ACTIVE" });

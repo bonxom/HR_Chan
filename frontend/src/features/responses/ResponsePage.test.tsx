@@ -106,3 +106,42 @@ it("a lost submission is not retried and offers an explicit status check", async
   await screen.findByText("Đường dẫn đã ghi nhận xác nhận.");
   expect(submitResponse).toHaveBeenCalledTimes(1);
 });
+
+const offer: ResponseView = {
+  completed: false, purpose: "PROBATION_OFFER", job_title: "Kỹ sư phần mềm",
+  expires_at: "2026-12-09T10:30:00Z", allowed_actions: ["ACCEPTED", "DECLINED"],
+  start_date: "2026-12-14", duration_days: 60, location: "Tầng 5, Hà Nội", manager_name: "Trần Quản Lý",
+};
+
+it("shows probation offer terms and accepts with one submit", async () => {
+  const user = userEvent.setup();
+  vi.mocked(resolveResponse).mockResolvedValue(offer);
+  vi.mocked(submitResponse).mockResolvedValue({ outcome: "ACCEPTED", message: "Bạn đã đồng ý lời mời thử việc." });
+  show();
+  await screen.findByRole("heading", { name: "Lời mời thử việc" });
+  expect(screen.getByText(/14\/12\/2026 · 60 ngày thử việc/)).toBeInTheDocument();
+  expect(screen.getByText("Tầng 5, Hà Nội")).toBeInTheDocument();
+  expect(screen.getByText("Quản lý trực tiếp: Trần Quản Lý")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Đồng ý thử việc" }));
+  await screen.findByText("Bạn đã đồng ý lời mời thử việc.");
+  expect(submitResponse).toHaveBeenCalledExactlyOnceWith({ token: "private-token", action: "ACCEPTED" });
+});
+
+it("declines a probation offer with or without a reason", async () => {
+  const user = userEvent.setup();
+  vi.mocked(resolveResponse).mockResolvedValue(offer);
+  vi.mocked(submitResponse).mockResolvedValue({ outcome: "DECLINED", message: "Đã ghi nhận bạn từ chối lời mời thử việc." });
+  const view = show();
+  await user.click(await screen.findByRole("button", { name: "Từ chối lời mời" }));
+  await user.click(screen.getByRole("button", { name: "Gửi từ chối" }));
+  await waitFor(() => expect(submitResponse).toHaveBeenCalledWith({ token: "private-token", action: "DECLINED" }));
+  view.unmount();
+  vi.mocked(submitResponse).mockClear();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Từ chối lời mời" }));
+  await user.type(screen.getByLabelText("Lý do từ chối (không bắt buộc)"), "  Đã nhận việc khác ");
+  await user.click(screen.getByRole("button", { name: "Gửi từ chối" }));
+  await waitFor(() =>
+    expect(submitResponse).toHaveBeenCalledWith({ token: "private-token", action: "DECLINED", note: "Đã nhận việc khác" }),
+  );
+});

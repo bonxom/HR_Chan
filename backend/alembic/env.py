@@ -17,6 +17,7 @@ from app.modules.candidates import models as candidate_models  # noqa: F401
 from app.modules.departments import models as department_models  # noqa: F401
 from app.modules.interviews import models as interview_models  # noqa: F401
 from app.modules.notifications import models as notification_models  # noqa: F401
+from app.modules.probation import models as probation_models  # noqa: F401
 from app.modules.recruitment import models as recruitment_models  # noqa: F401
 from app.modules.settings import models as settings_models  # noqa: F401
 

@@ -24,6 +24,7 @@ import { TraineeDashboard } from '@/features/probation/TraineeDashboard';
 // Admin Features
 import { UserManagement } from '@/features/admin/UserManagement';
 import { AuditLogs } from '@/features/admin/AuditLogs';
+import { TraineeProvisioning } from '@/features/admin/TraineeProvisioning';
 
 // Authentication
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -104,6 +105,10 @@ const browserRouter = createBrowserRouter([
       // Admin Workspace
       { path: 'admin/users', element: section(<UserManagement />, { adminOnly: true }) },
       { path: 'admin/logs', element: section(<AuditLogs />, { adminOnly: true }) },
+      {
+        path: 'admin/trainee-provisioning',
+        element: section(<TraineeProvisioning />, { adminOnly: true }),
+      },
     ],
   },
 

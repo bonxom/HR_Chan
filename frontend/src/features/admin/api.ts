@@ -10,6 +10,9 @@ import type {
   AuditEventPageJson,
   AuditFilters,
   CreateAccountInput,
+  Department,
+  PendingTrainee,
+  PendingTraineeJson,
 } from "./types";
 
 export function describeAdminError(error: unknown): string {
@@ -64,6 +67,7 @@ export async function createAccount(
       email: input.email,
       account_type: input.accountType,
       roles: input.roles,
+      ...(input.departmentId ? { department_id: input.departmentId } : {}),
     },
   });
   return toDelivery(data);
@@ -156,4 +160,37 @@ export async function listAuditEvents(
     })),
     nextCursor: data.next_cursor,
   };
+}
+
+export async function listDepartments(accessToken: string): Promise<Department[]> {
+  const data = await apiRequest<{ items: Department[] }>("/api/v1/admin/departments", { accessToken });
+  return data.items;
+}
+
+export async function listPendingTrainees(accessToken: string): Promise<PendingTrainee[]> {
+  const data = await apiRequest<{ items: PendingTraineeJson[] }>("/api/v1/admin/trainee-provisioning", {
+    accessToken,
+  });
+  return data.items.map((item) => ({
+    applicationId: item.application_id,
+    version: item.version,
+    candidateName: item.candidate_name,
+    jobTitle: item.job_title,
+    department: item.department,
+    startDate: item.start_date,
+    durationDays: item.duration_days,
+    managerName: item.manager_name,
+  }));
+}
+
+export async function provisionTrainee(
+  accessToken: string,
+  applicationId: number,
+  input: { companyEmail: string; version: number },
+): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/admin/trainee-provisioning/${applicationId}`, {
+    method: "POST",
+    accessToken,
+    body: { company_email: input.companyEmail.trim(), version: input.version },
+  });
 }

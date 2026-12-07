@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, Clock3, Mail, Video } from "lucide-react";
+import { Briefcase, CalendarDays, CheckCircle2, Clock3, Mail, MapPin, UserRound, Video } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { ApiError } from "@/shared/services/client";
 import { resolveResponse, submitResponse } from "./api";
@@ -12,6 +12,12 @@ function localTime(value: string): string {
     timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric",
     hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(value));
+}
+
+/** "2026-12-14" → "14/12/2026" (calendar date, no time zone shift). */
+function plainDate(value: string): string {
+  const [year, month, day] = value.split("-");
+  return `${day}/${month}/${year}`;
 }
 
 const receiptText: Record<ResponseOutcome, string> = {
@@ -65,6 +71,7 @@ export function ResponsePage() {
   });
   const view = query.data && !query.data.completed ? query.data : null;
   const isConsent = view?.purpose === "TALENT_POOL_CONSENT";
+  const isOffer = view?.purpose === "PROBATION_OFFER";
   const acknowledge = view?.consent_mode === "ACKNOWLEDGE";
   const busy = mutation.isPending || query.isFetching;
 
@@ -75,6 +82,14 @@ export function ResponsePage() {
       if (nextAction === "ACCEPTED" && !acknowledge && !checked) return;
       payload.policy_ver = view.policy_ver;
       payload.consent_snapshot = view.consent_snapshot;
+    } else if (isOffer) {
+      // Lý do từ chối lời mời thử việc không bắt buộc.
+      const cleanNote = note.trim();
+      if (cleanNote.length > 500) {
+        setFeedback("Lý do tối đa 500 ký tự.");
+        return;
+      }
+      if (nextAction === "DECLINED" && cleanNote) payload.note = cleanNote;
     } else if (nextAction !== "ACCEPTED") {
       const cleanNote = note.trim();
       if (!cleanNote || cleanNote.length > 500) {
@@ -122,11 +137,14 @@ export function ResponsePage() {
       <div className="space-y-7">
         <header className="space-y-2">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            {isConsent ? "Lưu hồ sơ cho cơ hội tiếp theo" : "Phản hồi lịch phỏng vấn"}
+            {isConsent ? "Lưu hồ sơ cho cơ hội tiếp theo" : isOffer ? "Lời mời thử việc" : "Phản hồi lịch phỏng vấn"}
           </h1>
           <p className="text-lg font-medium text-emerald-800">{view.job_title}</p>
         </header>
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:p-5">
+          {isOffer && view.start_date && <p className="flex items-center gap-3"><CalendarDays className="h-4 w-4 shrink-0 text-emerald-700" /><span>Bắt đầu {plainDate(view.start_date)} · {view.duration_days} ngày thử việc</span></p>}
+          {isOffer && view.location && <p className="flex items-center gap-3"><MapPin className="h-4 w-4 shrink-0 text-slate-500" /><span>{view.location}</span></p>}
+          {isOffer && view.manager_name && <p className="flex items-center gap-3"><UserRound className="h-4 w-4 shrink-0 text-slate-500" /><span>Quản lý trực tiếp: {view.manager_name}</span></p>}
           {!isConsent && view.start_at && <p className="flex items-center gap-3"><CalendarDays className="h-4 w-4 shrink-0 text-emerald-700" /><span>{localTime(view.start_at)} · Giờ Việt Nam</span></p>}
           <p className="flex items-center gap-3"><Clock3 className="h-4 w-4 shrink-0 text-slate-500" /><span>Hạn phản hồi {localTime(view.expires_at)} · Giờ Việt Nam</span></p>
           {!isConsent && view.meet_link && <a href={view.meet_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-3 font-medium text-emerald-800 underline underline-offset-4"><Video className="h-4 w-4" />Mở Google Meet</a>}
@@ -151,6 +169,22 @@ export function ResponsePage() {
                   <Button variant="outline" onClick={() => send("DECLINED")} disabled={busy || uncertain}>Không đồng ý</Button>
                 </div>
               </>
+            )}
+          </div>
+        ) : isOffer ? (
+          <div className="space-y-5">
+            <p className="text-sm text-slate-600">Không phản hồi trước hạn được xem là từ chối lời mời.</p>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={() => send("ACCEPTED")} disabled={busy || uncertain} leftIcon={<Briefcase className="h-4 w-4" />}>Đồng ý thử việc</Button>
+              <Button variant="ghost" onClick={() => { setAction("DECLINED"); setFeedback(""); }} disabled={busy || uncertain}>Từ chối lời mời</Button>
+            </div>
+            {action === "DECLINED" && (
+              <div className="space-y-3 border-t border-slate-200 pt-5">
+                <label htmlFor="response-note" className="block text-sm font-semibold text-slate-800">Lý do từ chối (không bắt buộc)</label>
+                <textarea id="response-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={4} disabled={busy || uncertain} className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100" />
+                <p className="text-xs text-slate-500">{note.length}/500 ký tự</p>
+                <Button onClick={() => send("DECLINED")} disabled={busy || uncertain}>Gửi từ chối</Button>
+              </div>
             )}
           </div>
         ) : (

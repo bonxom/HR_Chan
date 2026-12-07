@@ -95,6 +95,10 @@ class AuditAction(StrEnum):
     TALENT_POOL_LISTED = "talent_pool.listed"
     TALENT_POOL_CV_DOWNLOADED = "talent_pool.cv_downloaded"
     TALENT_POOL_CV_PREVIEWED = "talent_pool.cv_previewed"
+    PROBATION_OFFER_SENT = "probation.offer_sent"
+    PROBATION_OFFER_ACCEPTED = "probation.offer_accepted"
+    PROBATION_OFFER_DECLINED = "probation.offer_declined"
+    PROBATION_PROVISIONED = "probation.provisioned"
 
 
 class AuditEventInput(BaseModel):
