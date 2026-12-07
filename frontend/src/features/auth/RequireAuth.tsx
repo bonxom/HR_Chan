@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import { useState, type PropsWithChildren } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useAuth } from "./AuthProvider";
@@ -21,6 +21,23 @@ export function canAccess(
   if (options.accountType && account.accountType !== options.accountType) return false;
   if (options.roles && !options.roles.some((role) => account.roles.includes(role))) return false;
   return true;
+}
+
+const SECTION_ROLES: Record<string, EmployeeRole> = {
+  hr: "HR",
+  interviewer: "INTERVIEWER",
+  manager: "DEPT_MANAGER",
+  trainee: "PROBATION",
+};
+
+/** Trang mở sau đăng nhập: trang đang xem dở nếu tài khoản này được vào, nếu không thì trang mặc định. */
+export function pathAfterLogin(account: AuthAccount, requested?: string): string {
+  const [, root, section = ""] = requested?.split("?")[0].split("/") ?? [];
+  if (!requested || root !== "app" || !section) return landingPathFor(account);
+  const role = SECTION_ROLES[section];
+  const allowed =
+    section === "admin" ? account.accountType === "ADMIN" : !role || account.roles.includes(role);
+  return allowed ? requested : landingPathFor(account);
 }
 
 function LoadingPanel() {
@@ -76,8 +93,11 @@ export function RequireAccess({
   children,
 }: PropsWithChildren<{ accountType?: "ADMIN" | "EMPLOYEE"; roles?: EmployeeRole[] }>) {
   const { account } = useAuth();
+  const [openedBy] = useState(account?.id);
   if (!account) return null;
   if (canAccess(account, { accountType, roles })) return <>{children}</>;
+  // Trang do tài khoản trước mở, tab khác vừa đăng nhập tài khoản này: về đúng trang của họ.
+  if (openedBy && openedBy !== account.id) return <Navigate to={landingPathFor(account)} replace />;
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">

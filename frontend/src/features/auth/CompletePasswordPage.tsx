@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { Input } from "@/shared/components/ui/Input";
 import { ApiError } from "@/shared/services/client";
 import { completePassword } from "./api";
+import { useAuth } from "./AuthProvider";
 import { AmbientBackdrop } from "@/shared/components/ui/Glass";
 
 const MIN_PASSWORD = 8;
@@ -22,6 +23,8 @@ export function consumeFragmentToken(): string {
 }
 
 export function CompletePasswordPage() {
+  const { status, logout } = useAuth();
+  const navigate = useNavigate();
   const [token] = useState(consumeFragmentToken);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -29,6 +32,14 @@ export function CompletePasswordPage() {
   const [expired, setExpired] = useState(false);
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Trình duyệt có thể còn phiên của tài khoản khác (ví dụ Admin vừa cấp tài khoản); không đăng
+  // xuất thì trang đăng nhập sẽ đưa thẳng về trang của tài khoản đó.
+  async function goToLogin() {
+    setSubmitting(true);
+    if (status !== "anonymous") await logout();
+    navigate("/login", { replace: true });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,9 +95,9 @@ export function CompletePasswordPage() {
                 Mật khẩu đã được cập nhật. Hãy đăng nhập bằng mật khẩu mới.
               </p>
             </div>
-            <Link to="/login" className="text-sm font-semibold text-emerald-700 hover:underline">
+            <Button type="button" isLoading={submitting} onClick={() => void goToLogin()}>
               Đi tới đăng nhập
-            </Link>
+            </Button>
           </div>
         ) : expired ? (
           <div className="mt-5 space-y-3">

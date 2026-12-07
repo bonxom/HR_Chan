@@ -11,7 +11,8 @@ import {
   landingPathFor,
 } from "./RequireAuth";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch } from "@/test/apiStub";
-import { accountJson, authAccount } from "@/test/fixtures";
+import { accountJson, adminAccountJson, authAccount } from "@/test/fixtures";
+import { broadcastAuthEvent } from "./refreshCoordinator";
 
 function renderGuards(routes: ReactNode, initialEntries: string[] = ["/app/hr"]) {
   const queryClient = new QueryClient({
@@ -41,6 +42,40 @@ function authenticatedAs(account = accountJson()) {
     "GET /api/v1/auth/me": () => jsonResponse(account),
   };
 }
+
+describe("another tab signs in with a different account", () => {
+  it("adopts the new account and leaves a page it may not open", async () => {
+    let account = adminAccountJson();
+    const session = () =>
+      jsonResponse({ access_token: account.id, token_type: "bearer", expires_in: 300, account });
+    stubFetch({
+      ...CSRF_ROUTE,
+      "POST /api/v1/auth/refresh": session,
+      "GET /api/v1/auth/me": () => jsonResponse(account),
+    });
+    renderGuards(
+      <>
+        <Route
+          path="/app/admin/users"
+          element={
+            <RequireAuth>
+              <RequireAccess accountType="ADMIN">admin page</RequireAccess>
+            </RequireAuth>
+          }
+        />
+        <Route path="/app/trainee" element={<RequireAuth>trainee page</RequireAuth>} />
+      </>,
+      ["/app/admin/users"],
+    );
+    expect(await screen.findByText("admin page")).toBeInTheDocument();
+
+    account = accountJson({ roles: ["PROBATION"] });
+    broadcastAuthEvent({ type: "identity-changed" });
+
+    expect(await screen.findByText("trainee page")).toBeInTheDocument();
+    expect(screen.queryByText("Không có quyền truy cập")).not.toBeInTheDocument();
+  });
+});
 
 describe("RequireAuth", () => {
   it("shows a loading state before the session is known", () => {
