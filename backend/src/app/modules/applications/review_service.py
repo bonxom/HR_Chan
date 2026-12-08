@@ -43,7 +43,14 @@ def _saved_ai_result(application) -> AiResult | None:
         return None
 
 
-def summary(application, candidate, job, criteria_set=None, ai_result: AiResult | None = None):
+def summary(
+    application,
+    candidate,
+    job,
+    criteria_set=None,
+    ai_result: AiResult | None = None,
+    ai_temporarily_unavailable=False,
+):
     result = ai_result if ai_result is not None else _saved_ai_result(application)
     job_threshold = (
         result.job_threshold
@@ -59,6 +66,10 @@ def summary(application, candidate, job, criteria_set=None, ai_result: AiResult 
         submitted_at=application.submitted_at,
         status=application.status,
         ai_status=application.ai_status,
+        ai_budget_waiting_since=application.ai_budget_waiting_since,
+        ai_temporarily_unavailable=(
+            ai_temporarily_unavailable if application.ai_status == AiScoreStatus.PENDING else False
+        ),
         ai_total_score=application.ai_total_score,
         job_threshold=job_threshold,
         recommendation=result.recommendation.value if result is not None else None,
@@ -69,8 +80,23 @@ def summary(application, candidate, job, criteria_set=None, ai_result: AiResult 
 
 
 class ApplicationReviewService:
-    def __init__(self, session):
+    def __init__(self, session, ai_usage_meter=None):
         self.session = session
+        self.ai_usage_meter = ai_usage_meter
+
+    async def _ai_unavailable(self):
+        from app.modules.ai_usage.contracts import AiUsageError
+
+        meter = self.ai_usage_meter
+        if meter is None:
+            return False
+        if meter.capability is None or not meter.capability.ready:
+            return True
+        try:
+            await meter.screening_admission_available(clock.utcnow())
+            return False
+        except AiUsageError:
+            return True
 
     async def _load(self, application_id, *, lock=False):
         row = await repository.joined_application(self.session, application_id, lock=lock)
@@ -80,8 +106,13 @@ class ApplicationReviewService:
 
     async def list(self, actor_id, filters):
         rows, total = await repository.list_applications(self.session, filters, clock.utcnow())
+        unavailable = (
+            await self._ai_unavailable()
+            if any(row[0].ai_status == AiScoreStatus.PENDING for row in rows)
+            else False
+        )
         result = dict(
-            items=[summary(*row) for row in rows],
+            items=[summary(*row, ai_temporarily_unavailable=unavailable) for row in rows],
             total=total,
             page=filters.page,
             page_size=filters.page_size,
@@ -113,7 +144,19 @@ class ApplicationReviewService:
             if ai_result is not None
             else {}
         )
-        result = summary(application, candidate, job, criteria_set, ai_result)
+        unavailable = (
+            await self._ai_unavailable()
+            if application.ai_status == AiScoreStatus.PENDING
+            else False
+        )
+        result = summary(
+            application,
+            candidate,
+            job,
+            criteria_set,
+            ai_result,
+            ai_temporarily_unavailable=unavailable,
+        )
         explanations = []
         for score, criterion in await repository.score_explanations(self.session, application_id):
             item = dict(

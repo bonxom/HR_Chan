@@ -5,11 +5,10 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { CSRF_ROUTE, jsonResponse, stubFetch } from "@/test/apiStub";
-import { accountJson } from "@/test/fixtures";
+import { accountJson, adminAccountJson } from "@/test/fixtures";
 import { DashboardLayout } from "./DashboardLayout";
 
-function renderLayout() {
-  const account = accountJson({ roles: ["HR"] });
+function renderLayout(account = accountJson({ roles: ["HR"] })) {
   stubFetch({
     ...CSRF_ROUTE,
     "POST /api/v1/auth/refresh": () =>
@@ -33,6 +32,18 @@ function renderLayout() {
 }
 
 describe("DashboardLayout — nhãn dữ liệu MOCK", () => {
+  it('shows real AI Usage navigation only to Admin', async () => {
+    renderLayout(adminAccountJson());
+    await screen.findByText('Nội dung trang');
+    const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'AI Usage' });
+    expect(link).toHaveAttribute('href', '/app/admin/ai-usage');
+    expect(within(link).queryByText('MOCK')).not.toBeInTheDocument();
+  });
+  it('does not expose AI Usage navigation to HR', async () => {
+    renderLayout();
+    await screen.findByText('Nội dung trang');
+    expect(within(screen.getByRole('navigation')).queryByRole('link', { name: 'AI Usage' })).not.toBeInTheDocument();
+  });
   it("không gắn MOCK cho trang tin tuyển dụng dùng API thật", async () => {
     renderLayout();
     await screen.findByText("Nội dung trang");

@@ -25,6 +25,8 @@ export interface ApplicationSummaryJson {
   submitted_at: string;
   status: ApplicationStatus;
   ai_status: AiScoreStatus;
+  ai_budget_waiting_since?: string | null;
+  ai_temporarily_unavailable?: boolean;
   ai_total_score: Decimal | null;
   job_threshold?: Decimal | null;
   recommendation?: Recommendation | null;
@@ -89,6 +91,8 @@ export interface ApplicationSummary {
   submittedAt: string;
   status: ApplicationStatus;
   aiStatus: AiScoreStatus;
+  aiBudgetWaitingSince?: string | null;
+  aiTemporarilyUnavailable?: boolean;
   aiTotalScore: number | null;
   jobThreshold?: number | null;
   recommendation?: Recommendation | null;

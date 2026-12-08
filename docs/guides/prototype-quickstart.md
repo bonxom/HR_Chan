@@ -206,3 +206,20 @@ Test trình duyệt là tùy chọn, cần backend đang chạy, Mailpit và dat
   route backend trả `404` nếu `DEV_LOGIN_ENABLED` không bật.
 - Không có đăng ký công khai, đổi email/loại tài khoản, phục hồi tài khoản đã vô hiệu
   hóa, MFA/SSO, hay kết nối Google Workspace thật.
+
+## Admin: theo dõi AI và ngân sách chung
+
+- Sau migration `0012`, Admin mở **AI Usage** tại `/app/admin/ai-usage`.
+- Ngân sách mặc định **100 USD/tháng**, dùng chung cho API và worker; đơn giá ban
+  đầu theo DeepSeek Flash. Admin sửa được hạn mức và giá, còn lịch sử giữ nguyên
+  đơn giá tại lúc gọi. Đây là chi phí nội bộ, không phải hóa đơn provider.
+- Xem input/output token, cache, chi phí đã biết, chi phí tạm tính, tiền đang giữ
+  và lịch sử từng lượt. Bộ lọc báo cáo không thay đổi thẻ ngân sách toàn hệ thống.
+- Operator cần xác minh cấu hình `LLM_BUDGET_PROFILE` theo
+  [hướng dẫn vận hành](local-development.md#ai-usage-and-budget). Mặc định chưa xác
+  minh sẽ chặn gọi AI; không tự đổi provider/model đang cấu hình.
+- Khi không đủ ngân sách, thao tác AI báo rõ lý do; HR vẫn tạo tin/xếp lịch thủ
+  công. Worker giữ hồ sơ pending và chạy tiếp ở lượt quét sau khi có ngân sách.
+- Timeout hoặc thiếu usage được hiển thị tạm tính, vẫn chiếm ngân sách. Không xóa
+  lịch sử hoặc tự coi chi phí chưa xác định bằng 0. Sang tháng mới tính kỳ mới theo
+  UTC+7; lượt đang chạy quyết toán vào tháng ban đầu.

@@ -121,6 +121,7 @@ COLUMNS = {
         "ai_result": ("jsonb", True, None),
         "ai_attempt_count": ("int4", False, None),
         "ai_next_attempt_at": ("timestamptz", True, None),
+        "ai_budget_waiting_since": ("timestamptz", True, None),
         "ai_claim_token": ("uuid", True, None),
         "ai_claim_expires_at": ("timestamptz", True, None),
         "ai_failure_reason": ("text", True, None),

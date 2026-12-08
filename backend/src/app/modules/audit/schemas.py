@@ -51,6 +51,10 @@ SENSITIVE_KEY_FRAGMENTS = (
 
 
 class AuditAction(StrEnum):
+    AI_BUDGET_UPDATED = "ai_usage.budget_updated"
+    AI_PRICE_UPDATED = "ai_usage.price_updated"
+    AI_PRICE_OVERRIDE_REMOVED = "ai_usage.price_override_removed"
+    AI_ANOMALY_ACKNOWLEDGED = "ai_usage.anomaly_acknowledged"
     LOGIN_SUCCEEDED = "auth.login.succeeded"
     DEV_LOGIN = "auth.dev_login"
     LOGIN_FAILED = "auth.login.failed"

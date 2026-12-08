@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { describeAiUsageError } from "@/shared/utils/aiUsageError";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Eye, RefreshCw, Sparkles, XCircle } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/shared/components/ui/Button";
@@ -76,11 +77,15 @@ export function CandidateComparisonModal({
   onOpenApplication: (applicationId: number) => void;
 }) {
   const { authorized } = useAuth();
+  const queryClient = useQueryClient();
+  const aiQueryKey = ["candidate-compare", ...applicationIds];
   const query = useQuery({
-    queryKey: ["candidate-compare", ...applicationIds],
+    queryKey: aiQueryKey,
     queryFn: () => authorized((token) => compareApplications(token, applicationIds)),
     staleTime: Infinity,
-    gcTime: 0,
+    gcTime: Infinity,
+    retryOnMount: describeAiUsageError(queryClient.getQueryState(aiQueryKey)?.error) === null,
+    refetchOnMount: query => describeAiUsageError(query.state.error) === null ? "always" : false,
     retry: false,
     refetchOnWindowFocus: false,
   });

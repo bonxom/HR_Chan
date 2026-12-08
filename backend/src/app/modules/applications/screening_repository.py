@@ -37,12 +37,14 @@ async def claim_due(
     now: datetime,
     *,
     lease_seconds: int = CLAIM_LEASE_SECONDS,
+    exclude_ids: set[int] | None = None,
 ) -> ScreeningClaim | None:
     row = await session.scalar(
         select(Application)
         .where(
             Application.status == ApplicationStatus.SCORING,
             Application.ai_status == AiScoreStatus.PENDING,
+            Application.id.not_in(exclude_ids or set()),
             or_(Application.ai_next_attempt_at.is_(None), Application.ai_next_attempt_at <= now),
             or_(Application.ai_claim_token.is_(None), Application.ai_claim_expires_at <= now),
         )
@@ -56,9 +58,37 @@ async def claim_due(
     row.ai_attempt_count = min(row.ai_attempt_count + 1, MAX_ATTEMPTS)
     row.ai_claim_token = uuid4()
     row.ai_claim_expires_at = now + timedelta(seconds=lease_seconds)
+    row.ai_budget_waiting_since = None
     await session.flush()
     return ScreeningClaim(
         row.id, row.ai_claim_token, row.ai_attempt_count, row.ai_claim_expires_at, exhausted
+    )
+
+
+async def pause_for_ai_budget(session, claim, now):
+    row = await lock_owned_application(session, claim, now)
+    if row is None:
+        return False
+    row.ai_attempt_count = max(0, row.ai_attempt_count - 1)
+    row.ai_claim_token = None
+    row.ai_claim_expires_at = None
+    row.ai_next_attempt_at = None
+    row.ai_budget_waiting_since = row.ai_budget_waiting_since or now
+    return True
+
+
+async def mark_budget_waiting(session, now):
+    from sqlalchemy import update
+
+    await session.execute(
+        update(Application)
+        .where(
+            Application.status == ApplicationStatus.SCORING,
+            Application.ai_status == AiScoreStatus.PENDING,
+            Application.ai_budget_waiting_since.is_(None),
+            or_(Application.ai_claim_token.is_(None), Application.ai_claim_expires_at <= now),
+        )
+        .values(ai_budget_waiting_since=now)
     )
 
 

@@ -1,4 +1,5 @@
 import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
+import { describeAiUsageError } from '@/shared/utils/aiUsageError';
 import type {
   CandidateComparison,
   ComparisonJson,
@@ -65,6 +66,8 @@ function mapSummary(data: ApplicationSummaryJson): ApplicationSummary {
     submittedAt: data.submitted_at,
     status: data.status,
     aiStatus: data.ai_status,
+    aiBudgetWaitingSince: data.ai_budget_waiting_since ?? null,
+    aiTemporarilyUnavailable: data.ai_temporarily_unavailable ?? false,
     aiTotalScore: toNumber(data.ai_total_score),
     ...(data.job_threshold !== undefined ? { jobThreshold: toNumber(data.job_threshold) } : {}),
     ...(data.recommendation !== undefined ? { recommendation: data.recommendation } : {}),
@@ -261,6 +264,8 @@ export async function compareApplications(accessToken: string, applicationIds: n
 }
 
 export function describeCompareError(error: unknown): string {
+  const usageMessage = describeAiUsageError(error);
+  if (usageMessage !== null) return usageMessage;
   if (error instanceof ApiError) {
     if (error.code === "ai_not_configured") return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
     if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";

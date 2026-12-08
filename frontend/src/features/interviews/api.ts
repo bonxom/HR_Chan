@@ -1,4 +1,5 @@
 import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
+import { describeAiUsageError } from '@/shared/utils/aiUsageError';
 import type {
   InterviewDetail,
   InterviewDetailJson,
@@ -224,6 +225,8 @@ export async function saveInterviewPrepNotes(
 }
 
 export function describePrepError(error: unknown): string {
+  const usageMessage = describeAiUsageError(error);
+  if (usageMessage !== null) return usageMessage;
   if (error instanceof ApiError) {
     if (error.code === "ai_not_configured") return "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.";
     if (error.code === "ai_unavailable") return "Dịch vụ AI tạm thời không phản hồi. Vui lòng thử lại sau.";

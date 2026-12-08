@@ -42,9 +42,12 @@ async def list_applications(
     session: SessionDep,
     filters: Annotated[ApplicationFilters, Query()],
     response: Response,
+    request: Request,
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return await ApplicationReviewService(session).list(principal.account_id, filters)
+    return await ApplicationReviewService(session, request.app.state.ai_usage_meter).list(
+        principal.account_id, filters
+    )
 
 
 # Khai báo trước /{application_id} để "counts" không bị hiểu là id.
@@ -72,10 +75,16 @@ async def compare_applications(
 
 @router.get("/{application_id}")
 async def detail(
-    application_id: ApplicationId, principal: HrPrincipal, session: SessionDep, response: Response
+    application_id: ApplicationId,
+    principal: HrPrincipal,
+    session: SessionDep,
+    response: Response,
+    request: Request,
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return await ApplicationReviewService(session).detail(principal.account_id, application_id)
+    return await ApplicationReviewService(session, request.app.state.ai_usage_meter).detail(
+        principal.account_id, application_id
+    )
 
 
 @router.get("/{application_id}/cv")

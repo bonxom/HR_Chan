@@ -16,7 +16,9 @@ from app.core import clock
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.core.pii import scrub_pii, scrub_tree
+from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
+from app.modules.ai_usage.contracts import CallContext
 from app.modules.applications.screening_contracts import AiResult, ReasonCode
 from app.modules.applications.screening_repository import cached_profile
 from app.modules.auth.rate_limits import LimitRule, consume
@@ -207,9 +209,10 @@ class InterviewPrepService:
         await self.session.rollback()
         timeout = min(self.settings.llm_timeout_seconds, INTERACTIVE_TIMEOUT_SECONDS)
         try:
-            questions = normalize_questions(
-                await self.llm.interview_questions(context, timeout=timeout)
-            )
+            with ai_call_context(CallContext("API", principal.account_id)):
+                questions = normalize_questions(
+                    await self.llm.interview_questions(context, timeout=timeout)
+                )
         except ScreeningProviderError as exc:
             logger.warning("Interview prep provider failure (%s)", exc.reason.value)
             if exc.reason is ReasonCode.INVALID_AI_OUTPUT:

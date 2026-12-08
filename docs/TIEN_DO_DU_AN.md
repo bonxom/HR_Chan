@@ -120,3 +120,16 @@
 1. **Hoàn thiện Nhóm 4 & kết nối cuối Nhóm 2** (đầu vào là hồ sơ `INTERVIEW_PASSED` đã có từ Nhóm 3): tạo `probation_offers`, phản hồi offer qua `/r/{token}`, cấp tài khoản thử việc (`UC2.11`–`UC2.12`), giao task & kết luận thử việc.
 2. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; nâng `UC2.03` từ so khớp từ khóa lên LLM/embedding.
 3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
+
+## Bổ sung ngày 2026-12-09: AI Usage cho Admin
+
+- Đã thêm trang `/app/admin/ai-usage` dùng API thật: lịch sử từng lần gọi, token,
+  cache, báo cáo theo ngày/tính năng/model/người khởi tạo và cấu hình bảng giá.
+- Một ngân sách chung mặc định **100 USD/tháng** theo UTC+7; giữ tiền trước khi
+  gọi, quyết toán sau phản hồi, tự chặn khi không đủ ngân sách. Các thay đổi giá
+  không tính lại lịch sử; chi phí tạm tính được phân biệt với usage đã biết.
+- Worker chờ ngân sách vẫn giữ pending/profile đã đọc, không hao lượt retry do
+  chờ và tự tiếp tục khi có ngân sách. Admin không được xem CV/prompt/response
+  hoặc kết quả nghiệp vụ qua trang usage.
+- Cần migration `0012` và cấu hình capability đã xác minh để bật gọi AI. Xem
+  [hướng dẫn vận hành](guides/local-development.md#ai-usage-and-budget).

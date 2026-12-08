@@ -57,6 +57,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         items: [
           { label: "Quản lý Người dùng & Quyền", path: "/app/admin/users", icon: UserCog },
           { label: "Nhật ký kiểm toán", path: "/app/admin/logs", icon: Shield },
+          { label: "AI Usage", path: "/app/admin/ai-usage", icon: BarChart3 },
         ],
       },
       { label: "Cá nhân", items: [ACCOUNT_ITEM] },

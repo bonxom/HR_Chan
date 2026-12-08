@@ -229,6 +229,10 @@ class FakeLlm:
         self.calls = []
 
     async def compare_candidates(self, context, *, timeout=None):
+        from app.integrations.llm.metering import current_ai_call_context
+
+        assert current_ai_call_context().execution_source == "API"
+        assert current_ai_call_context().actor_id is not None
         self.calls.append((context, timeout))
         if isinstance(self.answer, Exception):
             raise self.answer

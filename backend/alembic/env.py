@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.otp import models as otp_models  # noqa: F401
 from app.db.base import Base
 from app.modules.accounts import models as account_models  # noqa: F401
+from app.modules.ai_usage import models as ai_usage_models  # noqa: F401
 from app.modules.applications import models as application_models  # noqa: F401
 from app.modules.audit import models as audit_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401

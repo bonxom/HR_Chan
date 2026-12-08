@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
 from app.core.config import Settings
+from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningLLM, ScreeningProviderError
 from app.integrations.storage.client import ObjectStorage, StorageError
+from app.modules.ai_usage.contracts import AiUsageError, CallContext
 from app.modules.applications import screening_repository as repository
 from app.modules.applications.models import AiScoreStatus, ApplicationScore, ApplicationStatus
 from app.modules.applications.screening_contracts import (
@@ -109,7 +111,8 @@ class ScreeningService:
                 source = canonical_cv_text(extracted.text)
                 cached = repository.cached_profile(cv.parsed_data)
                 if cached is None:
-                    profile = ParsedCv.model_validate(await self.llm.parse_cv(source))
+                    with ai_call_context(CallContext("WORKER", None)):
+                        profile = ParsedCv.model_validate(await self.llm.parse_cv(source))
                     envelope = ParsedProfile(model=self.settings.model or "", profile=profile)
                     async with self.sessions() as session:
                         saved = await repository.save_profile_if_needed(
@@ -118,10 +121,11 @@ class ScreeningService:
                         await session.commit()
                     cached = ParsedProfile.model_validate(saved)
                 parsing = False
-                assessments = [
-                    CriterionAssessment.model_validate(item)
-                    for item in await self.llm.score_cv(source, cached.profile, context)
-                ]
+                with ai_call_context(CallContext("WORKER", None)):
+                    assessments = [
+                        CriterionAssessment.model_validate(item)
+                        for item in await self.llm.score_cv(source, cached.profile, context)
+                    ]
                 total, result = build_ai_result(
                     context,
                     assessments,
@@ -130,6 +134,11 @@ class ScreeningService:
                     scored_at=clock.utcnow(),
                 )
             return await self._complete(claim, context, result=result, total=total)
+        except AiUsageError:
+            async with self.sessions() as session:
+                await repository.pause_for_ai_budget(session, claim, clock.utcnow())
+                await session.commit()
+            return False
         except ScreeningProviderError as exc:
             if exc.retryable and claim.attempt < repository.MAX_ATTEMPTS:
                 return await self._retry(claim)
@@ -233,5 +242,6 @@ class ScreeningService:
             row.ai_claim_token = None
             row.ai_claim_expires_at = None
             row.ai_next_attempt_at = None
+            row.ai_budget_waiting_since = None
             await session.commit()
         return True

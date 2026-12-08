@@ -5,6 +5,13 @@ from app.core.config import Settings
 from app.main import create_app
 
 EXPECTED_PATHS = {
+    "/api/v1/admin/ai-usage/settings",
+    "/api/v1/admin/ai-usage/budget",
+    "/api/v1/admin/ai-usage/summary",
+    "/api/v1/admin/ai-usage/calls",
+    "/api/v1/admin/ai-usage/prices/default",
+    "/api/v1/admin/ai-usage/prices/override",
+    "/api/v1/admin/ai-usage/acknowledge-anomaly",
     "/api/v1/responses/resolve",
     "/api/v1/responses/submit",
     "/api/v1/recommendations",
