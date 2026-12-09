@@ -53,7 +53,9 @@ class MeteringService:
                 price = await repo.resolve_price(session, provider_key, model)
                 rates = repo.rates_from(price)
                 amount = reservation_cost(capability, rates)
-                admitted = amount <= repo.available_usd(period) and not period.accounting_anomaly
+                available = repo.available_usd(period)
+                anomaly = await repo.first_unacknowledged_anomaly(session) is not None
+                admitted = available > 0 and amount <= available and not anomaly
                 call = AiUsageCall(
                     id=uuid4(),
                     period_start=period.period_start,
@@ -81,7 +83,6 @@ class MeteringService:
                 if admitted:
                     period.reserved_usd += amount
                 reservation = Reservation(call.id, period.period_start, amount, rates, capability)
-                anomaly = period.accounting_anomaly
             if anomaly:
                 raise AiAccountingUnavailable()
             if not admitted:
@@ -278,8 +279,11 @@ class MeteringService:
                     session, clock.utcnow(), policy.monthly_limit_usd
                 )
                 price = await repo.resolve_price(session, self.provider_key, self.model)
-                return not period.accounting_anomaly and reservation_cost(
-                    self.capability, repo.rates_from(price)
-                ) <= repo.available_usd(period)
+                return (
+                    repo.available_usd(period) > 0
+                    and await repo.first_unacknowledged_anomaly(session) is None
+                    and reservation_cost(self.capability, repo.rates_from(price))
+                    <= repo.available_usd(period)
+                )
         except SQLAlchemyError:
             raise AiAccountingUnavailable() from None

@@ -5,6 +5,25 @@ import { errorResponse, jsonResponse, stubFetch } from '@/test/apiStub';
 import { adminUsageRoutes, renderAiUsage, usageBudgetFixture, usageSettingsFixture } from './testUtils';
 
 describe('Budget and price controls', () => {
+  it('acknowledges the original anomaly month after rollover', async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch(adminUsageRoutes({
+      'GET /api/v1/admin/ai-usage/budget': () => jsonResponse(usageBudgetFixture({
+        accounting_anomaly: true, blocked_reason: 'accounting_anomaly',
+        anomaly_period_start: '2026-11-01',
+      })),
+      'POST /api/v1/admin/ai-usage/acknowledge-anomaly': () => jsonResponse({
+        settings: usageSettingsFixture({ version: 2 }), budget: usageBudgetFixture(),
+      }),
+    }));
+    renderAiUsage();
+    await user.click(await screen.findByRole('checkbox', { name: 'Tôi đã kiểm tra và khắc phục cấu hình giới hạn token.' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận đã kiểm tra bất thường' }));
+    await waitFor(() => expect(calls.find(call => call.method === 'POST' && call.path.endsWith('/acknowledge-anomaly'))?.body).toEqual({
+      period_start: '2026-11-01', expected_version: 1,
+    }));
+  });
+
   it('sends a decimal string and version when updating the monthly budget', async () => {
     const user = userEvent.setup();
     let saved = false;

@@ -571,7 +571,12 @@ The API and worker recover expired leases; the worker recovery interval is 60
 seconds. Never delete accounting rows or refund unknown usage by hand. Late known
 usage can replace a provisional charge automatically. An over-bound response sets
 an anomaly flag: fix/verify the capability configuration and acknowledge it in
-Admin before admission resumes. Acknowledgement does not erase charges.
+Admin before admission resumes. This block survives month rollover, including
+late settlements for previous months. The budget response identifies the oldest
+unacknowledged month as `anomaly_period_start`; the Admin action acknowledges that
+month without changing its charges. Each outstanding anomaly requires review.
+Missing or null optional cache details retain valid input/output totals and use
+conservative prices for the unknown cache portion.
 
 Budgets use calendar months in `Asia/Ho_Chi_Minh`; rollover is lazy and needs no
 reset job. In-flight calls settle in their admission month. Screening denied by

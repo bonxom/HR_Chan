@@ -178,6 +178,7 @@ class AiBudgetRead(UsageTotalsRead):
     reserved_usd: Decimal
     available_usd: Decimal
     accounting_anomaly: bool
+    anomaly_period_start: date | None = None
     blocked_reason: str | None
 
 

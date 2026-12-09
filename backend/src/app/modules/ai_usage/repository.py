@@ -74,3 +74,17 @@ def available_usd(period):
         - period.provisional_charged_usd
         - period.reserved_usd
     )
+
+
+async def first_unacknowledged_anomaly(session):
+    """Admission remains stopped across rollover until each flagged period is reviewed.
+
+    Mutating callers hold the policy lock, serializing this check with settlement
+    and acknowledgment. Reporting callers use their consistent read snapshot.
+    """
+    return await session.scalar(
+        select(AiBudgetPeriod.period_start)
+        .where(AiBudgetPeriod.accounting_anomaly.is_(True))
+        .order_by(AiBudgetPeriod.period_start)
+        .limit(1)
+    )

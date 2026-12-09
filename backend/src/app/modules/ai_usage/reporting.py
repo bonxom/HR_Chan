@@ -229,8 +229,9 @@ class AiUsageReportingService:
                 totals = await self._aggregate(session, filters)
                 # Period attribution follows admission, even when completion crosses midnight.
                 available = repo.available_usd(period)
+                anomaly_period_start = await repo.first_unacknowledged_anomaly(session)
                 reason = None
-                if period.accounting_anomaly:
+                if anomaly_period_start is not None:
                     reason = "accounting_anomaly"
                 elif self.meter is not None and (
                     self.meter.capability is None or not self.meter.capability.ready
@@ -253,7 +254,8 @@ class AiUsageReportingService:
                     usage_charged_usd=period.usage_charged_usd,
                     provisional_charged_usd=period.provisional_charged_usd,
                     available_usd=available,
-                    accounting_anomaly=period.accounting_anomaly,
+                    accounting_anomaly=anomaly_period_start is not None,
+                    anomaly_period_start=anomaly_period_start,
                     blocked_reason=reason,
                 )
                 return AiBudgetRead(**values)

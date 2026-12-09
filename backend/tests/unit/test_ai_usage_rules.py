@@ -112,3 +112,41 @@ def test_company_month_at_utc_boundary():
 
 def test_missing_usage_is_not_zero():
     assert normalize_usage(None, writes_are_separate=False) is None
+
+
+@pytest.mark.parametrize("writes_are_separate", [False, True])
+@pytest.mark.parametrize(
+    "optional",
+    [
+        {"prompt_tokens_details": None},
+        {"prompt_tokens_details": {"cached_tokens": None, "cache_write_tokens": None}},
+        {"prompt_cache_hit_tokens": None, "prompt_cache_miss_tokens": None},
+        {"total_tokens": None},
+    ],
+)
+def test_null_optional_cache_fields_preserve_valid_totals(optional, writes_are_separate):
+    usage = normalize_usage(
+        {"prompt_tokens": 10, "completion_tokens": 2, **optional},
+        writes_are_separate=writes_are_separate,
+    )
+    assert usage is not None
+    assert usage.input_tokens == 10 and usage.output_tokens == 2
+    assert usage.cache_read_tokens is None
+    assert usage.cache_detail == "UNKNOWN"
+    assert calculate_cost(usage, RATES) == Decimal(".0000054")
+
+
+def test_null_compatible_cache_details_allow_known_native_aliases():
+    usage = normalize_usage(
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 2,
+            "prompt_tokens_details": None,
+            "prompt_cache_hit_tokens": 8,
+            "prompt_cache_miss_tokens": 2,
+        },
+        writes_are_separate=False,
+    )
+    assert usage is not None
+    assert usage.cache_detail == "COMPLETE"
+    assert usage.cache_read_tokens == 8

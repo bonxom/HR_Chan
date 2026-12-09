@@ -18,7 +18,7 @@ export function usageBudgetFixture(overrides: Partial<AiBudget> = {}): AiBudget 
   return { ...totals, period_start: '2026-12-01', starts_at: '2026-11-30T17:00:00Z',
     ends_at: '2026-12-31T17:00:00Z', timezone: 'Asia/Ho_Chi_Minh', currency: 'USD',
     limit_usd: '100.000000000000', reserved_usd: '0.000000000000', available_usd: '99.999994600000',
-    accounting_anomaly: false, blocked_reason: null, ...overrides };
+    accounting_anomaly: false, anomaly_period_start: null, blocked_reason: null, ...overrides };
 }
 export function usageSummaryFixture(overrides: Partial<UsageSummary> = {}): UsageSummary {
   const group = { ...totals, key: '2026-12-08', label: '2026-12-08' };

@@ -22,6 +22,7 @@ export interface UsageSummary {
 export interface AiBudget extends UsageTotals {
   period_start: string; starts_at: string; ends_at: string; timezone: string; currency: 'USD';
   limit_usd: string; reserved_usd: string; available_usd: string; accounting_anomaly: boolean; blocked_reason: string | null;
+  anomaly_period_start: string | null;
 }
 export interface UsageCall extends PriceRates {
   id: string; period_start: string; started_at: string; dispatched_at: string | null; finished_at: string | null;

@@ -30,23 +30,31 @@ def normalize_usage(raw: object, *, writes_are_separate: bool) -> UsageCounts | 
     try:
         total = _count(raw["prompt_tokens"])
         output = _count(raw["completion_tokens"])
-        if "total_tokens" in raw and _count(raw["total_tokens"]) != total + output:
+        if raw.get("total_tokens") is not None and _count(raw["total_tokens"]) != total + output:
             raise ValueError("Conflicting total")
         details = raw.get("prompt_tokens_details", {})
+        if details is None:
+            details = {}
         if not isinstance(details, dict):
             raise ValueError("Invalid cache details")
-        cached = _count(details["cached_tokens"]) if "cached_tokens" in details else None
-        if "prompt_cache_hit_tokens" in raw:
+        cached = (
+            _count(details["cached_tokens"]) if details.get("cached_tokens") is not None else None
+        )
+        if raw.get("prompt_cache_hit_tokens") is not None:
             native = _count(raw["prompt_cache_hit_tokens"])
             if cached is not None and cached != native:
                 raise ValueError("Conflicting cache aliases")
             cached = native
-        if "prompt_cache_miss_tokens" in raw:
+        if raw.get("prompt_cache_miss_tokens") is not None:
             miss = _count(raw["prompt_cache_miss_tokens"])
             if miss > total or cached is not None and miss + cached != total:
                 raise ValueError("Conflicting cache total")
             cached = total - miss
-        written = _count(details["cache_write_tokens"]) if "cache_write_tokens" in details else None
+        written = (
+            _count(details["cache_write_tokens"])
+            if details.get("cache_write_tokens") is not None
+            else None
+        )
         if not writes_are_separate:
             if written not in (None, 0):
                 raise ValueError("Unexpected separate write category")
