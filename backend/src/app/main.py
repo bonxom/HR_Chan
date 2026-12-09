@@ -19,6 +19,8 @@ from app.integrations.factories import (
     build_scanner,
     build_screening_llm,
 )
+from app.modules.ai_usage.metering import MeteringService
+from app.modules.ai_usage.service import AiUsageAdminService
 from app.modules.notifications.seeds import ensure_email_templates
 
 _UNSET = object()
@@ -46,6 +48,8 @@ def create_app(
         engine = create_async_engine(str(config.database_url), pool_pre_ping=True)
         app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
         app.state.settings = config
+        app.state.ai_usage_meter = MeteringService(app.state.session_factory)
+        app.state.ai_usage_admin_service = AiUsageAdminService(app.state.session_factory)
         app.state.email_client = email_client or build_email_client(config)
         # Adapter chỉ được dựng, không kết nối dịch vụ ngoài lúc khởi động.
         app.state.email_service = email_service or build_email_service(config)
@@ -57,7 +61,9 @@ def create_app(
         )
         # LLM chỉ dùng cho sinh nháp JD trong API; None nghĩa là chưa cấu hình AI.
         app.state.screening_llm = (
-            build_screening_llm(config) if screening_llm is _UNSET else screening_llm
+            build_screening_llm(config, meter=app.state.ai_usage_meter)
+            if screening_llm is _UNSET
+            else screening_llm
         )
         # Thêm mẫu email còn thiếu sau khi triển khai bản mới (không ghi đè mẫu đã sửa).
         await ensure_email_templates(app.state.session_factory)

@@ -22,6 +22,7 @@ from app.core.logging import configure_logging
 from app.core.otp.cleanup import purge_stale_codes
 from app.integrations.email.service import IEmailService, build_email_service
 from app.integrations.factories import build_cv_storage, build_google_workspace, build_screening_llm
+from app.modules.ai_usage.metering import MeteringService
 from app.modules.applications.reminders import remind_overdue_reviews
 from app.modules.applications.worker import screen_due_batch
 from app.modules.candidates.cleanup import cleanup_expired_submissions
@@ -101,6 +102,18 @@ class _Sweeper:
         self._closing = True
         if self._active:
             await asyncio.gather(*self._active, return_exceptions=True)
+
+
+class _AiUsageRecoverySweeper(_Sweeper):
+    def __init__(self, session_factory, meter):
+        super().__init__(session_factory)
+        self._meter = meter
+
+    async def _sweep(self):
+        try:
+            await self._meter.recover_expired(clock.utcnow())
+        except Exception as exc:
+            logger.error("AI accounting recovery failed (%s)", type(exc).__name__)
 
 
 class _ScreeningSweeper(_Sweeper):
@@ -285,8 +298,10 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     started = False
     llm = None
     screening = None
+    ai_usage_meter = MeteringService(session_factory)
+    ai_usage_recovery = _AiUsageRecoverySweeper(session_factory, ai_usage_meter)
     try:
-        llm = build_screening_llm(settings)
+        llm = build_screening_llm(settings, meter=ai_usage_meter)
         screening = _ScreeningSweeper(session_factory, storage, llm, settings, stop_event)
         await ensure_email_templates(session_factory)
         await sweeper.run()
@@ -344,6 +359,14 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             max_instances=1,
             coalesce=True,
         )
+        scheduler.add_job(
+            ai_usage_recovery.run,
+            "interval",
+            seconds=60,
+            id="ai_usage_recovery",
+            max_instances=1,
+            coalesce=True,
+        )
         scheduler.start()
         started = True
         logger.info(
@@ -353,6 +376,7 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         # Quét bù tin đủ hạn khi worker từng bị tắt. Scheduler đã chạy nên việc
         # dọn nhiều tin cũ không chặn lịch đóng tin hết hạn.
         await purger.run()
+        await ai_usage_recovery.run()
         await screening.run()
         scheduler.add_job(
             review_reminder.run,
@@ -403,6 +427,7 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         await response_expiry.drain()
         await calendar_sync.drain()
         await interview_advance.drain()
+        await ai_usage_recovery.drain()
         if started:
             scheduler.shutdown(wait=False)
             # AsyncIOScheduler.shutdown is dispatched onto the loop; let it run.

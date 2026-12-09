@@ -37,6 +37,10 @@ class FakeLlm:
         self.calls: list[tuple[dict, float | None]] = []
 
     async def draft_job(self, brief, *, timeout=None):
+        from app.integrations.llm.metering import current_ai_call_context
+
+        assert current_ai_call_context().execution_source == "API"
+        assert current_ai_call_context().actor_id is not None
         self.calls.append((brief, timeout))
         if isinstance(self.reply, Exception):
             raise self.reply

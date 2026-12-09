@@ -11,6 +11,7 @@ import {
   Mail,
   Phone,
   Quote,
+  RotateCw,
   Sparkles,
   User,
   XCircle,
@@ -26,6 +27,7 @@ import {
   downloadApplicationCv,
   getApplication,
   getApplicationCvPreview,
+  retryApplicationAi,
 } from "./api";
 import { ScoreCell, aiReasonLabel, contribution } from "./display";
 import { formatCompanyDate, formatCompanyDateTime } from "./format";
@@ -104,7 +106,9 @@ function CriterionRow({ score }: { score: CriterionScore }) {
   );
 }
 
-function DetailBody({ detail }: { detail: ApplicationDetail }) {
+function DetailBody({ detail, onRetry, retryLocked, retryRequested }: {
+  detail: ApplicationDetail; onRetry: () => void; retryLocked: boolean; retryRequested: boolean;
+}) {
   return (
     <>
       <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs">
@@ -145,6 +149,9 @@ function DetailBody({ detail }: { detail: ApplicationDetail }) {
             )}
           </div>
           <StatusBadge status={detail.status} />
+          {detail.status === 'PENDING_HR_REVIEW' && ['NEEDS_REVIEW','FAILED'].includes(detail.aiStatus) &&
+            <Button variant="outline" size="sm" leftIcon={<RotateCw className="h-3.5 w-3.5" />} disabled={retryLocked} onClick={onRetry}>Chấm lại bằng AI</Button>}
+          {retryRequested && detail.aiStatus === 'PENDING' && <p role="status" className="text-xs font-medium text-brand-ink">Đang chấm lại bằng AI…</p>}
         </div>
       </div>
 
@@ -235,6 +242,8 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
   const [mode, setMode] = useState<"none" | "reject" | "invite">("none");
   const [notice, setNotice] = useState<string | null>(null);
   const [deciding, setDeciding] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryRequested, setRetryRequested] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<CvPreviewState | null>(null);
@@ -257,14 +266,15 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
     queryFn: () => authorized((token) => getApplication(token, applicationId)),
     staleTime: 0,
     refetchOnMount: "always",
+    refetchInterval: query => query.state.data?.aiStatus === 'PENDING' ? 3000 : false,
   });
   const detail = detailQuery.data;
   const canDecide = detail?.status === "PENDING_HR_REVIEW";
   // Bản cache có thể cũ (version khác): chỉ cho quyết định khi bản vừa tải đã về.
-  const decisionsLocked = deciding || detailQuery.isFetching;
+  const decisionsLocked = deciding || retrying || detailQuery.isFetching;
   // Không đóng khi đang gửi, để không mở lại rồi gửi quyết định lần hai.
   const requestClose = () => {
-    if (!deciding) onClose();
+    if (!deciding && !retrying) onClose();
   };
 
   const refreshAll = () =>
@@ -285,6 +295,22 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
     if (error instanceof ApiError && STALE_CODES.has(error.code)) {
       setMode("none");
       void refreshAll();
+    }
+  };
+
+  const retryAi = async () => {
+    if (!detail || retrying || deciding) return;
+    setRetrying(true);
+    setNotice(null);
+    setMode('none');
+    try {
+      await authorized(token => retryApplicationAi(token, applicationId, detail.version));
+      setRetryRequested(true);
+      await refreshAll();
+    } catch (error) {
+      handleFailure(error);
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -350,7 +376,7 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
   const panelProps = {
     applicationId,
     version: detail?.version ?? 0,
-    locked: detailQuery.isFetching,
+    locked: detailQuery.isFetching || retrying,
     onCancel: () => setMode("none"),
     onFailure: handleFailure,
     onPendingChange: setDeciding,
@@ -454,7 +480,7 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
               </div>
             )}
 
-            <DetailBody detail={detail} />
+            <DetailBody detail={detail} onRetry={() => void retryAi()} retryLocked={decisionsLocked} retryRequested={retryRequested} />
 
             {canDecide && (
               <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">

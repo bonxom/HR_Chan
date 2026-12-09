@@ -16,16 +16,23 @@ from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
 from app.integrations.storage.encrypted_local import EncryptedLocalStorage
 
 
-def build_screening_llm(settings: Settings) -> OpenAICompatibleScreeningLLM | None:
+def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleScreeningLLM | None:
     if settings.base_url is None or settings.api_key is None or settings.model is None:
         return None
     try:
-        return OpenAICompatibleScreeningLLM(
+        adapter = OpenAICompatibleScreeningLLM(
             settings.base_url,
             settings.api_key.get_secret_value(),
             settings.model,
             timeout=settings.llm_timeout_seconds,
+            meter=meter,
         )
+        if meter is not None:
+            meter.provider_key = adapter.provider_key
+            meter.model = settings.model
+            meter.capability = adapter._capability
+            meter.capability_loader = adapter.refresh_capability
+        return adapter
     except ValueError:
         # Invalid optional configuration must not prevent API/worker startup.
         return None

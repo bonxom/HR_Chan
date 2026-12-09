@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.modules.accounts.router import router as accounts_router
+from app.modules.ai_usage.router import router as ai_usage_router
 from app.modules.applications.review_router import router as application_review_router
 from app.modules.applications.router import router as applications_router
 from app.modules.audit.router import router as audit_router
@@ -17,6 +18,7 @@ from app.modules.talent_pool.router import router as talent_pool_router
 # kiểm tra tại từng endpoint bằng HrPrincipal, không dựa vào menu frontend.
 api_router = APIRouter()
 for router in (
+    ai_usage_router,
     auth_router,
     accounts_router,
     audit_router,

@@ -138,6 +138,7 @@ Do not stop another service to free port 5432.
 | Area | Status |
 | --- | --- |
 | Login, sessions, password flows, Admin accounts and audit log | Real API |
+| Admin AI Usage (`/app/admin/ai-usage`) | Real API: token/cache history, internal USD prices, shared $100 monthly budget, reservations and automatic admission blocking |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
 | Job recommendations after a CV upload (UC2.03, `POST /api/v1/recommendations`) | Real API with a **deterministic keyword matcher** over the CV text (top 5 above `recommendation_threshold`, default 40), not an AI model |
@@ -154,6 +155,11 @@ Screens marked MOCK are not backed by protected APIs; authentication and
 authorization apply to their navigation only.
 
 ## Documentation
+
+Model token bounds are discovered automatically from the provider/proxy and shown
+as read-only information in Admin AI Usage. No token-bound env settings are needed.
+See [AI usage and budget operations](docs/guides/local-development.md#ai-usage-and-budget)
+for activation, default prices, unknown usage and screening pause/resume.
 
 See the [documentation index](docs/README.md) for the workflow, conventions,
 architecture, and templates. The

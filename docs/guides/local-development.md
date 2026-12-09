@@ -525,3 +525,108 @@ Logs may contain IDs, counts, safe outcome codes and exception types. Keep CV te
 prompts, profiles, quotes, provider bodies, contacts, URLs and API keys outside
 logs and audit metadata. Use synthetic documents and injected providers for
 verification; document database/browser skips instead of treating them as success.
+
+## AI Usage and Budget
+
+Apply the reviewed additive migration `0012` through the normal verified-database
+migration procedure, then restart API and worker together. It seeds an empty
+accounting ledger and a recurring USD 100 limit; it does not reconstruct past spend.
+Admin opens `/app/admin/ai-usage` to inspect calls, token/cache totals, known costs,
+provisional costs, reservations, filters and immutable applied price snapshots.
+Employees cannot read these APIs or prices.
+
+The initial internal rates per 1,000,000 tokens are USD 0.30 ordinary input,
+0.006 cached input, 0.30 cache-write input and 1.20 output. Admin can edit the default
+or an exact provider/model override; a model without an override uses the default.
+These fixed rates do not follow provider peak hours or invoices. Changing a rate
+affects new admissions only. A budget edit changes the current and recurring
+limit; a decrease below existing charges and reservations is rejected.
+
+Model bounds are read automatically from the configured endpoint's authenticated
+`GET /models`. The model ID must match exactly. Supported metadata includes
+`context_length` / `context_window`, proxy `capabilities.contextWindow` and
+`capabilities.maxOutput`, and OpenRouter-style `top_provider` output limits.
+Counts must be positive integers; conflicting or invalid metadata blocks calls.
+The direct DeepSeek Flash endpoint also has a built-in catalog matching its
+published text contract when its model list omits bounds.
+
+Admin sees model context/output maxima, the input ceiling used for reservations,
+the effective output cap, its parameter, source, checked time and readiness reason
+in a read-only panel. Only the existing budget and price controls are editable.
+The application caps output at 16,384 tokens or the model's lower declared maximum,
+and selects the supported Chat Completions output parameter automatically.
+Metadata lookups are bounded to five seconds and one MiB, cached for 60 seconds
+(five seconds after failure), and never issue a paid completion to inspect limits.
+API and worker refresh independently before admission without restarting. Startup
+and health checks do not require a reachable model endpoint. Only `BASE_URL`,
+`API_KEY` and `MODEL` choose the integration; the former `LLM_BUDGET_*` variables
+are ignored. Provider URLs and credentials are never exposed in Admin usage data.
+
+Admission reserves against the whole input ceiling and maximum output, assuming
+no cache discount. At initial rates, a 1,000,000-token input ceiling and
+16,384-token output cap reserve USD 0.3196608 per call. The direct catalog ceiling
+of 1,048,576 reserves USD 0.3342336. A smaller positive available balance can therefore be insufficient for a new call.
+Known usage releases the unused amount. Timeout, cancellation, malformed/missing
+usage or an interrupted dispatched call retains a provisional upper-bound charge;
+this is shown separately and still consumes the budget. Missing cache details are
+unknown, not zero. A proxy model alias does not establish cache-write billing
+semantics: omitted writes stay unknown and the remaining input uses conservative
+Admin prices. Paid invalid AI content still consumes known usage.
+
+The API and worker recover expired leases; the worker recovery interval is 60
+seconds. Never delete accounting rows or refund unknown usage by hand. Late known
+usage can replace a provisional charge automatically. An over-bound response sets
+an anomaly flag: fix/verify the capability configuration and acknowledge it in
+Admin before admission resumes. This block survives month rollover, including
+late settlements for previous months. The budget response identifies the oldest
+unacknowledged month as `anomaly_period_start`; the Admin action acknowledges that
+month without changing its charges. Each outstanding anomaly requires review.
+Missing or null optional cache details retain valid input/output totals and use
+conservative prices for the unknown cache portion.
+
+Budgets use calendar months in `Asia/Ho_Chi_Minh`; rollover is lazy and needs no
+reset job. In-flight calls settle in their admission month. Screening denied by
+budget stays `SCORING`/`PENDING`, retains parsed CV data and does not exhaust its
+provider attempts. Increasing the limit, releasing reservations or a new month
+allows the next normal sweep to resume. Accounting outages show generic AI
+unavailability instead of falsely claiming budget exhaustion. Manual employee
+workflows remain available.
+
+### Isolated AI browser test
+
+`frontend/playwright.ai-usage.config.ts` runs a local synthetic provider and a
+separate API and frontend. It uses the existing real login/password flow and
+Mailpit, never a paid provider. Its global setup resets accounts on a verified
+**dedicated** database whose name begins `hr_chan_ai_usage_e2e_`; that reset can
+cascade to other test tables. Create/migrate a separate database and verify all
+E2E variables using the [browser-test setup](#browser-tests) before running.
+
+Set `E2E_API_URL` to `http://127.0.0.1:8017`, `E2E_BASE_URL` to
+`http://127.0.0.1:5177` and `VITE_PROXY_TARGET` to the API URL; use matching
+`E2E_PSQL_URL`, `E2E_DATABASE_URL`, `E2E_EXPECTED_DATABASE`, synthetic E2E secrets,
+and local Mailpit settings. The test starts its own servers and fails rather than
+reusing an occupied frontend port. Do not point any setting at application data.
+
+```sh
+# From frontend/, after dedicated database and E2E variables are verified:
+pnpm exec playwright test --config=playwright.ai-usage.config.ts
+```
+
+The scenario verifies budget editing, one known-usage call, a denied call without
+an extra provider request, Admin history, employee API denial and desktop/mobile
+screenshots under `frontend/test-results/`. Normal startup never runs a migration
+or implicitly reseeds an edited budget.
+
+### HR-requested screening retry
+
+For a failed/needs-review AI result while an application still awaits HR review,
+the review dialog offers **Chấm lại bằng AI**. `POST
+/api/v1/applications/{application_id}/retry-ai` accepts only the optimistic
+`version`. It requires HR, available AI accounting/budget and a clean scanned CV;
+stale, already-processing, already-scored or decided applications return conflict.
+The action queues `SCORING` / `PENDING`, resets attempts, clears the failed AI result,
+and records `application.ai_retry_requested` atomically. Duplicate concurrent
+requests can queue only once. The worker still reserves separately for every
+provider attempt; availability checked at enqueue time does not promise a future
+reservation. Parsed CV data, HR notes and the existing review deadline survive
+retry. The dialog polls while AI is pending and displays the new score or reason.

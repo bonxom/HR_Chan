@@ -51,6 +51,10 @@ SENSITIVE_KEY_FRAGMENTS = (
 
 
 class AuditAction(StrEnum):
+    AI_BUDGET_UPDATED = "ai_usage.budget_updated"
+    AI_PRICE_UPDATED = "ai_usage.price_updated"
+    AI_PRICE_OVERRIDE_REMOVED = "ai_usage.price_override_removed"
+    AI_ANOMALY_ACKNOWLEDGED = "ai_usage.anomaly_acknowledged"
     LOGIN_SUCCEEDED = "auth.login.succeeded"
     DEV_LOGIN = "auth.dev_login"
     LOGIN_FAILED = "auth.login.failed"
@@ -80,6 +84,7 @@ class AuditAction(StrEnum):
     APPLICATION_CV_DOWNLOADED = "application.cv_downloaded"
     APPLICATION_CV_PREVIEWED = "application.cv_previewed"
     APPLICATION_REJECTED = "application.rejected"
+    APPLICATION_AI_RETRY_REQUESTED = "application.ai_retry_requested"
     INTERVIEW_LISTED = "interview.listed"
     INTERVIEW_RESULT_ENTERED = "interview.result_entered"
     INTERVIEW_CONFIRMED = "interview.confirmed"

@@ -16,7 +16,9 @@ from app.core import clock
 from app.core.adapters import field_error
 from app.core.config import Settings
 from app.core.exceptions import AppError
+from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
+from app.modules.ai_usage.contracts import CallContext
 from app.modules.applications.screening_contracts import ReasonCode
 from app.modules.auth.rate_limits import LimitRule, consume
 from app.modules.auth.tokens import limiter_identifier
@@ -149,8 +151,9 @@ class JobDraftService:
         }
         timeout = min(self.settings.llm_timeout_seconds, INTERACTIVE_TIMEOUT_SECONDS)
         try:
-            raw = await self.llm.draft_job(brief, timeout=timeout)
-            return normalize_draft(raw, model=getattr(self.llm, "model", "") or "")
+            with ai_call_context(CallContext("API", actor_id)):
+                raw = await self.llm.draft_job(brief, timeout=timeout)
+                return normalize_draft(raw, model=getattr(self.llm, "model", "") or "")
         except ScreeningProviderError as exc:
             # Chỉ ghi mã lỗi đã liệt kê, không ghi nội dung yêu cầu hay phản hồi.
             logger.warning("Job draft provider failure (%s)", exc.reason.value)

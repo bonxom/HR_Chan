@@ -26,7 +26,7 @@ def screening(harness, monkeypatch):
 
     adapter = Adapter()
 
-    def build(settings):
+    def build(settings, *, meter=None):
         state["builds"] += 1
         return adapter
 
@@ -112,7 +112,9 @@ async def test_attempt_and_lease_scale_with_long_llm_timeout(monkeypatch):
         async def commit(self):
             return None
 
-    async def fake_claim(session, now, *, lease_seconds=screening_repository.CLAIM_LEASE_SECONDS):
+    async def fake_claim(
+        session, now, *, lease_seconds=screening_repository.CLAIM_LEASE_SECONDS, exclude_ids=None
+    ):
         seen_leases.append(lease_seconds)
         return None
 

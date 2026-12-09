@@ -68,6 +68,32 @@ async function pickDay(dialog: HTMLElement) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Chi tiết hồ sơ", () => {
+  it("requeues failed AI screening once and refreshes the pending status", async () => {
+    const state = freshState({ai_status:"NEEDS_REVIEW",ai_total_score:null,ai_failure_reason:"invalid_ai_output",hr_note:"Ghi chú HR"});
+    const {calls} = stubFetch(routes(state, {
+      "POST /api/v1/applications/1/retry-ai": () => {
+        state.detail = applicationDetailJson({status:"SCORING",ai_status:"PENDING",ai_total_score:null,ai_failure_reason:null,hr_note:"Ghi chú HR"});
+        return jsonResponse({application_id:1,status:"SCORING",ai_status:"PENDING",version:2},202);
+      },
+    }));
+    const dialog=await openDetail();
+    await userEvent.click(await within(dialog).findByRole('button',{name:'Chấm lại bằng AI'}));
+    expect(await within(dialog).findByText('Đang chấm lại bằng AI…')).toBeVisible();
+    expect(within(dialog).queryByRole('button',{name:'Chấm lại bằng AI'})).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Ghi chú HR')).toBeVisible();
+    expect(callsTo(calls,'POST','/api/v1/applications/1/retry-ai')).toHaveLength(1);
+  });
+
+  it("shows a retry admission error without losing the failed application", async () => {
+    stubFetch(routes(freshState({ai_status:"FAILED",ai_total_score:null,ai_failure_reason:"provider_timeout"}), {
+      "POST /api/v1/applications/1/retry-ai": () => errorResponse(409,'ai_budget_exceeded','Ngân sách AI không đủ.'),
+    }));
+    const dialog=await openDetail();
+    await userEvent.click(await within(dialog).findByRole('button',{name:'Chấm lại bằng AI'}));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Ngân sách AI không đủ.');
+    expect(within(dialog).getByRole('button',{name:'Chấm lại bằng AI'})).toBeEnabled();
+  });
+
   it("hiển thị ứng viên, điểm từng tiêu chí, đóng góp, điểm sàn và lịch sử", async () => {
     stubFetch(routes(freshState({ hr_note: "Đạt ngưỡng – cần mời thủ công" })));
     const dialog = await openDetail();

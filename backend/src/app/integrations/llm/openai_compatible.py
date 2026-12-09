@@ -1,16 +1,23 @@
 """Bounded Chat Completions JSON transport for CV parsing and criterion scoring."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
+import re
+import time
 from contextvars import ContextVar
+from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from app.core import clock
+from app.integrations.llm.capabilities import CapabilityDiscovery, unavailable
+from app.integrations.llm.metering import current_ai_call_context
 from app.integrations.llm.screening import (
     CANDIDATE_COMPARE_PROMPT_VERSION,
     INTERVIEW_PREP_PROMPT_VERSION,
@@ -20,6 +27,14 @@ from app.integrations.llm.screening import (
     SCORER_PROMPT_VERSION,
     ScreeningProviderError,
 )
+from app.modules.ai_usage.contracts import (
+    AiAccountingUnavailable,
+    AiBudgetUnverifiable,
+    Capability,
+    Operation,
+    TransportStatus,
+)
+from app.modules.ai_usage.rules import normalize_usage
 from app.modules.applications.compare_schemas import LlmComparison
 from app.modules.applications.screening_contracts import (
     CriterionAssessment,
@@ -118,12 +133,18 @@ class OpenAICompatibleScreeningLLM:
         *,
         timeout: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        meter=None,
+        capability: Capability | None = None,
     ) -> None:
         root = _api_root(base_url)
         if not api_key.strip() or not model.strip():
             raise ValueError("Screening API key and model are required")
         if not math.isfinite(timeout) or not 0 < timeout <= 1800:
             raise ValueError("Screening timeout must be positive and at most 1800 seconds")
+        self._meter = meter
+        self._capability = capability or unavailable("not_checked")
+        self.provider_key = hashlib.sha256(root.encode()).hexdigest()
+        self._accounting_tasks = set()
         self.model = model
         self._timeout = timeout
         self._url = root + "/chat/completions"
@@ -133,12 +154,44 @@ class OpenAICompatibleScreeningLLM:
             transport=transport,
             follow_redirects=False,
         )
+        self._discovery = (
+            CapabilityDiscovery(root, model, self._fetch_models) if capability is None else None
+        )
+
+    async def _fetch_models(self):
+        token = _private_request.set(True)
+        try:
+            async with (
+                asyncio.timeout(5),
+                self._client.stream(
+                    "GET", self._url.removesuffix("/chat/completions") + "/models", timeout=5
+                ) as response,
+            ):
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise ValueError("Model metadata too large")
+                    body.extend(chunk)
+            return _json_object(bytes(body))
+        finally:
+            _private_request.reset(token)
+
+    async def refresh_capability(self):
+        if self._discovery is not None:
+            self._capability = await self._discovery.get()
+        if self._meter is not None:
+            self._meter.capability = self._capability
+        return self._capability
 
     async def aclose(self) -> None:
+        if self._accounting_tasks:
+            await asyncio.gather(*self._accounting_tasks, return_exceptions=True)
         await self._client.aclose()
 
     async def parse_cv(self, text: str) -> ParsedCv:
         content = await self._complete(
+            Operation.CV_PARSE,
             _prompt(
                 PARSER_PROMPT_VERSION,
                 "Extract only stated facts. Use empty arrays for absent categories and null "
@@ -165,6 +218,7 @@ class OpenAICompatibleScreeningLLM:
             "multipleOf": 0.01,
         }
         content = await self._complete(
+            Operation.CV_SCORE,
             _prompt(
                 SCORER_PROMPT_VERSION,
                 "Return exactly one assessment per supplied criterion_id. Scores must be "
@@ -210,6 +264,7 @@ class OpenAICompatibleScreeningLLM:
             "anyOf": [{"type": "integer", "minimum": 0, "maximum": 100}, {"type": "null"}]
         }
         return await self._complete(
+            Operation.JOB_DRAFT,
             _prompt(
                 JOB_DRAFT_PROMPT_VERSION,
                 "Draft a job posting for the HR brief. Write every text value in Vietnamese. "
@@ -228,6 +283,7 @@ class OpenAICompatibleScreeningLLM:
     async def interview_questions(self, context: dict, *, timeout: float | None = None) -> dict:
         """Raw question-set JSON for one interview; the caller validates and normalizes it."""
         return await self._complete(
+            Operation.INTERVIEW_QUESTIONS,
             _prompt(
                 INTERVIEW_PREP_PROMPT_VERSION,
                 "Prepare interview questions for the interviewer. Write every text value in "
@@ -249,6 +305,7 @@ class OpenAICompatibleScreeningLLM:
     async def extract_reschedule(self, context: dict, *, timeout: float | None = None) -> dict:
         """Dated windows and a draft message from a reschedule note; validated by the caller."""
         return await self._complete(
+            Operation.RESCHEDULE_EXTRACT,
             _prompt(
                 RESCHEDULE_PROMPT_VERSION,
                 "Read the candidate's reschedule note and return the time windows it states. "
@@ -270,6 +327,7 @@ class OpenAICompatibleScreeningLLM:
     async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict:
         """Raw comparison JSON for labelled candidates; the caller validates and maps it."""
         return await self._complete(
+            Operation.CANDIDATE_COMPARE,
             _prompt(
                 CANDIDATE_COMPARE_PROMPT_VERSION,
                 "Compare the candidates for one job to help HR prioritize interview "
@@ -288,7 +346,79 @@ class OpenAICompatibleScreeningLLM:
             timeout=timeout,
         )
 
-    async def _complete(self, system: str, data: dict, *, timeout: float | None = None) -> dict:
+    async def _complete(
+        self, operation: Operation, system: str, data: dict, *, timeout: float | None = None
+    ) -> dict:
+        if self._meter is None:
+            raise AiAccountingUnavailable()
+        context = current_ai_call_context()
+        capability = await self.refresh_capability()
+        if not capability.ready:
+            raise AiBudgetUnverifiable()
+        duration = self._timeout if timeout is None else min(self._timeout, timeout)
+        started = time.monotonic()
+        reservation = await self._meter.reserve(
+            context=context,
+            operation=operation,
+            provider_key=self.provider_key,
+            provider_alias="Configured AI provider",
+            model=self.model,
+            capability=capability,
+            deadline=clock.utcnow() + timedelta(seconds=duration),
+        )
+        dispatched = False
+        accounting = {"usage": None, "reported_model": None}
+        status, error = TransportStatus.UNKNOWN, None
+        try:
+            dispatched = await self._meter.mark_dispatched(reservation)
+            if not dispatched:
+                raise AiAccountingUnavailable()
+            result = await self._request(
+                system, data, timeout=duration, accounting=accounting, capability=capability
+            )
+            status = TransportStatus.SUCCEEDED
+            return result
+        except ScreeningProviderError as exc:
+            status, error = TransportStatus.FAILED, exc.reason.value
+            raise
+        except asyncio.CancelledError:
+            error = "request_cancelled"
+            raise
+        finally:
+            if dispatched:
+                cleanup = self._meter.settle(
+                    reservation,
+                    usage=accounting["usage"],
+                    transport_status=status,
+                    error_code=error,
+                    reported_model=accounting["reported_model"],
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                )
+            else:
+                cleanup = self._meter.release_unsent(reservation, error_code="dispatch_failed")
+            task = asyncio.create_task(asyncio.wait_for(cleanup, timeout=5))
+            self._accounting_tasks.add(task)
+
+            def finished(task):
+                self._accounting_tasks.discard(task)
+                if not task.cancelled():
+                    task.exception()
+
+            task.add_done_callback(finished)
+            try:
+                await asyncio.shield(task)
+            except TimeoutError:
+                raise AiAccountingUnavailable() from None
+
+    async def _request(
+        self,
+        system: str,
+        data: dict,
+        *,
+        timeout: float | None,
+        accounting: dict,
+        capability: Capability,
+    ) -> dict:
         # Một lời gọi tương tác có thể đặt hạn ngắn hơn, không bao giờ dài hơn cấu hình.
         deadline = self._timeout if timeout is None else min(self._timeout, timeout)
         token = _private_request.set(True)
@@ -299,6 +429,7 @@ class OpenAICompatibleScreeningLLM:
                     self._url,
                     timeout=deadline,
                     json={
+                        capability.output_parameter: capability.output_cap,
                         "model": self.model,
                         "messages": [
                             {"role": "system", "content": system},
@@ -321,6 +452,15 @@ class OpenAICompatibleScreeningLLM:
                             raise ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT)
                         body.extend(chunk)
             reply = _json_object(bytes(body))
+            reported = reply.get("model")
+            if isinstance(reported, str) and re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,199}", reported
+            ):
+                accounting["reported_model"] = reported
+            accounting["usage"] = normalize_usage(
+                reply.get("usage"),
+                writes_are_separate=capability.profile != "deepseek_flash_text",
+            )
             choices = reply["choices"]
             if not isinstance(choices, list) or len(choices) != 1:
                 raise ValueError("Expected one completion")

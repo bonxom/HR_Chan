@@ -30,6 +30,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Area | Endpoints |
 | --- | --- |
 | Health | `GET /health` — liveness only, no database or signing dependency |
+| AI usage administration (Admin only) | `/api/v1/admin/ai-usage`: settings, budget, prices/default, prices/override, summary, calls and acknowledge-anomaly |
 | Authentication | `/api/v1/auth`: login, csrf, refresh, logout, me, activity, password change/recovery/complete |
 | Administration | `/api/v1/accounts`: list, create, replace roles, lock, unlock, disable, resend invitation |
 | Audit | `GET /api/v1/audit-events` — read-only, metadata-only, cursor paginated |
@@ -204,3 +205,40 @@ reverse proxy. There is no complete production setup.
 
 For execution, migrations, and browser-test setup, see the
 [local development guide](../guides/local-development.md).
+
+## AI Usage Accounting
+
+`modules/ai_usage/` owns one shared USD budget and persistent per-attempt usage.
+The common Chat Completions transport labels six operations, receives scoped
+actor/source context, reserves budget before dispatch, then settles with the
+admitted price snapshot through independent database transactions. API and worker
+instances share PostgreSQL row locks in policy → period → call order. No
+recruitment transaction is held open during provider work.
+
+The recurring limit starts at USD 100 per company calendar month (UTC+7). Admin
+prices fall back to a fixed DeepSeek Flash peak table; they are internal charges,
+not invoice reconciliation. Confirmed cache reads/writes are input subsets, and
+unknown cache categories receive conservative pricing. Unknown dispatched usage
+becomes a provisional charge; expired unsent reservations can be released. Late
+usage replaces a provisional amount idempotently in the original month.
+
+Automatically discovered model bounds and an explicit output cap bound admission
+reservations. `unverified` is the configuration default and prevents paid calls.
+Usage that exceeds the declared bounds records its full charge and flags an
+accounting anomaly. The Admin page exposes operational metadata and safe internal
+account names only; it never exposes CVs, prompts, responses or business scores.
+Budget/price edits use optimistic versions and append audit events.
+
+Screening pauses with pending status on budget/accounting errors, preserves parsed
+profiles and restores the claim attempt increment. Normal sweeps resume when
+admission becomes possible. A separate recovery job finalizes expired accounting
+leases without interrupting other worker jobs. See
+[operational guidance](../guides/local-development.md#ai-usage-and-budget).
+
+Model capabilities are discovered lazily from the configured provider/proxy model
+list, cached per process and displayed read-only to Admin. Limits are not mutable
+settings or env options. A configured provider lacking usable bounds stays
+unavailable for admission; the direct DeepSeek catalog is the documented fallback.
+HR can explicitly requeue a failed AI screening from the review dialog with an
+optimistic version. The guarded, audited transition reuses the worker claim and
+metering path and preserves existing notes and review deadlines.
