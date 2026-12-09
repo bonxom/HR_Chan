@@ -133,3 +133,11 @@
   hoặc kết quả nghiệp vụ qua trang usage.
 - Cần migration `0012` và cấu hình capability đã xác minh để bật gọi AI. Xem
   [hướng dẫn vận hành](guides/local-development.md#ai-usage-and-budget).
+
+### Cập nhật 10/12/2026: thông số AI chỉ xem và chấm lại
+
+- Tự đọc giới hạn token từ model provider/proxy, hiển thị nguồn, thời điểm và
+  trạng thái trong Admin AI Usage; bỏ các tham số `LLM_BUDGET_*` khỏi cấu hình env.
+- HR có thể yêu cầu chấm lại hồ sơ AI thất bại đang chờ duyệt; kiểm tra ngân sách,
+  khóa version chống gửi trùng, ghi audit và cập nhật điểm qua worker.
+- Giữ lại CV đã parse, ghi chú HR và hạn duyệt hiện có khi chấm lại.

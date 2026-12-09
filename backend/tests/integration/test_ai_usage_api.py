@@ -16,6 +16,25 @@ ROUTES = [
 ]
 
 
+async def test_unavailable_capability_has_no_falsely_active_output_parameter(
+    app_client, admin_account
+):
+    from app.modules.ai_usage.contracts import Capability
+
+    app_client._transport.app.state.ai_usage_meter.capability = Capability(
+        "unverified",
+        0,
+        0,
+        "max_tokens",
+        False,
+        status_reason="output_limit_unsupported",
+    )
+    headers = await login(app_client, admin_account.email, "administrator-password-value")
+    response = await app_client.get(BASE + "/settings", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["model_capabilities"]["output_parameter"] is None
+
+
 async def login(client, email, password):
     response = await client.post(
         "/api/v1/auth/login", json={"email": email, "password": password}, headers=ORIGIN

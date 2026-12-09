@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.core.adapters import get_ai_usage_admin_service, get_ai_usage_reporting_service
 from app.core.security import AdminPrincipal
-from app.integrations.llm.capabilities import resolve_capability
 from app.modules.ai_usage.reporting import AiUsageReportingService
 from app.modules.ai_usage.schemas import (
     AiAnomalyAcknowledge,
@@ -35,8 +34,9 @@ def _no_store(response: Response):
 router = APIRouter(prefix="/admin/ai-usage", tags=["ai-usage"], dependencies=[Depends(_no_store)])
 
 
-def _settings_response(values, request):
+async def _settings_response(values, request):
     meter = request.app.state.ai_usage_meter
+    capability = await meter.refresh_capability()
     model = (
         meter.model
         if isinstance(meter.model, str)
@@ -48,18 +48,33 @@ def _settings_response(values, request):
         configured_provider_key=meter.provider_key,
         configured_model=model,
         capability_ready=bool(meter.capability and meter.capability.ready),
+        model_capabilities=(
+            dict(
+                context_window=capability.context_window,
+                max_output_tokens=capability.max_output_tokens,
+                input_ceiling=capability.input_ceiling if capability.ready else None,
+                output_cap=capability.output_cap if capability.ready else None,
+                output_parameter=capability.output_parameter if capability.ready else None,
+                source=capability.source,
+                status_reason=capability.status_reason,
+                checked_at=capability.checked_at,
+            )
+            if capability is not None
+            else None
+        ),
     )
 
 
 async def _mutation_response(result, request, reporting):
     return AiSettingsMutationRead(
-        settings=_settings_response(result["settings"], request), budget=await reporting.budget()
+        settings=await _settings_response(result["settings"], request),
+        budget=await reporting.budget(),
     )
 
 
 @router.get("/settings", response_model=AiUsageSettingsRead)
 async def settings(principal: AdminPrincipal, request: Request, service: AdminServiceDep):
-    return _settings_response(await service.get_settings(), request)
+    return await _settings_response(await service.get_settings(), request)
 
 
 @router.get("/budget", response_model=AiBudgetRead)
@@ -164,6 +179,6 @@ async def acknowledge(
     reporting: ReportingServiceDep,
 ):
     result = await service.acknowledge_anomaly(
-        principal.account_id, payload, resolve_capability(request.app.state.settings)
+        principal.account_id, payload, await request.app.state.ai_usage_meter.refresh_capability()
     )
     return await _mutation_response(result, request, reporting)

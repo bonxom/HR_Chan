@@ -222,7 +222,7 @@ unknown cache categories receive conservative pricing. Unknown dispatched usage
 becomes a provisional charge; expired unsent reservations can be released. Late
 usage replaces a provisional amount idempotently in the original month.
 
-A verified provider capability profile and explicit output cap bound admission
+Automatically discovered model bounds and an explicit output cap bound admission
 reservations. `unverified` is the configuration default and prevents paid calls.
 Usage that exceeds the declared bounds records its full charge and flags an
 accounting anomaly. The Admin page exposes operational metadata and safe internal
@@ -234,3 +234,11 @@ profiles and restores the claim attempt increment. Normal sweeps resume when
 admission becomes possible. A separate recovery job finalizes expired accounting
 leases without interrupting other worker jobs. See
 [operational guidance](../guides/local-development.md#ai-usage-and-budget).
+
+Model capabilities are discovered lazily from the configured provider/proxy model
+list, cached per process and displayed read-only to Admin. Limits are not mutable
+settings or env options. A configured provider lacking usable bounds stays
+unavailable for admission; the direct DeepSeek catalog is the documented fallback.
+HR can explicitly requeue a failed AI screening from the review dialog with an
+optimistic version. The guarded, audited transition reuses the worker claim and
+metering path and preserves existing notes and review deadlines.

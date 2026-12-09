@@ -1,35 +1,18 @@
-import pytest
-from pydantic import ValidationError
+from unittest.mock import AsyncMock
 
 from app.core.config import Settings
-from app.integrations.llm.capabilities import resolve_capability
+from app.integrations.llm.capabilities import CapabilityDiscovery
 
 
-def test_unverified_profile_is_not_ready():
-    assert not resolve_capability(Settings(_env_file=None)).ready
+def test_legacy_capability_environment_cannot_enable_or_override_discovery(monkeypatch):
+    monkeypatch.setenv("LLM_BUDGET_PROFILE", "deepseek_flash_text")
+    monkeypatch.setenv("LLM_BUDGET_INPUT_CEILING", "1")
+    settings = Settings(_env_file=None)
+    assert not any(name.startswith("llm_budget_") for name in type(settings).model_fields)
 
 
-def test_explicit_deepseek_profile_has_enforced_bounds():
-    cap = resolve_capability(Settings(_env_file=None, llm_budget_profile="deepseek_flash_text"))
-    assert cap.ready
-    assert cap.input_ceiling == 1048576
-    assert cap.output_cap == 16384
-    assert cap.output_parameter == "max_tokens"
-
-
-@pytest.mark.parametrize(
-    "options",
-    [
-        {"llm_budget_input_ceiling": 0},
-        {"llm_budget_output_cap": -1},
-        {"llm_budget_profile": "arbitrary"},
-        {
-            "llm_budget_profile": "deepseek_flash_text",
-            "llm_budget_output_parameter": "max_completion_tokens",
-        },
-        {"llm_budget_profile": "deepseek_flash_text", "llm_budget_input_ceiling": 2**24},
-    ],
-)
-def test_invalid_capability_settings_rejected(options):
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, **options)
+async def test_unlisted_proxy_model_has_no_guessed_bounds():
+    cap = await CapabilityDiscovery(
+        "https://proxy.example/v1", "deepseek-flash", AsyncMock(return_value={"data": []})
+    ).get()
+    assert not cap.ready and cap.context_window is None

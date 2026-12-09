@@ -213,6 +213,8 @@ class AiUsageReportingService:
             raise AiAccountingUnavailable() from None
 
     async def budget(self):
+        if self.meter is not None:
+            await self.meter.refresh_capability()
         try:
             async with self.sessions() as session, session.begin():
                 policy = await repo.lock_policy(session)

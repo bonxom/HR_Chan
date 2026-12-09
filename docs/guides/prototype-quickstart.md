@@ -223,3 +223,8 @@ Test trình duyệt là tùy chọn, cần backend đang chạy, Mailpit và dat
 - Timeout hoặc thiếu usage được hiển thị tạm tính, vẫn chiếm ngân sách. Không xóa
   lịch sử hoặc tự coi chi phí chưa xác định bằng 0. Sang tháng mới tính kỳ mới theo
   UTC+7; lượt đang chạy quyết toán vào tháng ban đầu.
+
+Thông số model trong **Admin → AI Usage** tự lấy từ provider/proxy và chỉ xem;
+Admin chỉ sửa ngân sách và đơn giá, không cần khai báo `LLM_BUDGET_*` trong env.
+Với hồ sơ AI thất bại còn chờ HR duyệt, mở chi tiết và chọn **Chấm lại bằng AI**.
+Điểm tự cập nhật sau khi worker chạy; ghi chú HR và hạn duyệt được giữ nguyên.

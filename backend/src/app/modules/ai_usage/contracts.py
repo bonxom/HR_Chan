@@ -1,7 +1,7 @@
 """Immutable values shared by the metering boundary and accounting services."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -69,6 +69,11 @@ class Capability:
     output_cap: int
     output_parameter: str
     ready: bool
+    context_window: int | None = None
+    max_output_tokens: int | None = None
+    source: str | None = None
+    status_reason: str | None = None
+    checked_at: datetime | None = None
 
 
 @dataclass(frozen=True)

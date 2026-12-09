@@ -40,7 +40,7 @@ export function usageSettingsFixture(overrides: Partial<AiSettings> = {}): AiSet
   return { currency: 'USD', monthly_limit_usd: '100.000000000000', version: 1,
     tracking_started_at: '2026-12-08T00:00:00Z', default_price: { ...rates, revision_id: '44444444-4444-4444-8444-444444444444' },
     initial_prices: rates, overrides: [], configured_provider_key: 'a'.repeat(64), configured_model: 'synthetic-model',
-    provider_alias: 'Configured AI provider', capability_ready: true, ...overrides };
+    provider_alias: 'Configured AI provider', capability_ready: true, model_capabilities: null, ...overrides };
 }
 export function adminUsageRoutes(overrides: Record<string, RouteHandler> = {}) {
   return { ...CSRF_ROUTE,

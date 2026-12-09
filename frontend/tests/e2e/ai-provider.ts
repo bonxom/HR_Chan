@@ -5,6 +5,10 @@ export async function startAiProvider(port: number) {
   let requests = 0;
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.end(JSON.stringify({data:[{id:'deepseek-flash',context_length:1048576,max_output_tokens:393216}]}));
+      return;
+    }
     if (request.method === 'GET' && request.url === '/metrics') {
       response.end(JSON.stringify({ requests }));
       return;

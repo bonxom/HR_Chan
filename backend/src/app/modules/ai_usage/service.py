@@ -147,7 +147,7 @@ class AiUsageAdminService:
         return await self._mutate(actor_id, payload, AuditAction.AI_PRICE_OVERRIDE_REMOVED, change)
 
     async def acknowledge_anomaly(self, actor_id, payload, capability):
-        if not capability.ready:
+        if capability is None or not capability.ready:
             raise AiBudgetUnverifiable()
 
         async def change(session, policy):

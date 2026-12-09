@@ -3,10 +3,16 @@ export type CallStatus = 'RESERVED' | 'DISPATCHED' | 'SUCCEEDED' | 'FAILED' | 'U
 export interface PriceRates { input_rate: string; cache_read_rate: string; cache_write_rate: string; output_rate: string }
 export interface PriceRevision extends PriceRates { revision_id: string }
 export interface PriceOverride extends PriceRevision { provider_key: string; model: string }
+export interface ModelCapabilities {
+  context_window: number | null; max_output_tokens: number | null; input_ceiling: number | null;
+  output_cap: number | null; output_parameter: string | null; source: string | null;
+  status_reason: string | null; checked_at: string | null;
+}
 export interface AiSettings {
   currency: 'USD'; monthly_limit_usd: string; version: number; tracking_started_at: string;
   default_price: PriceRevision; initial_prices: PriceRates; overrides: PriceOverride[];
   configured_provider_key: string | null; configured_model: string | null; provider_alias: string; capability_ready: boolean;
+  model_capabilities: ModelCapabilities | null;
 }
 export interface UsageTotals {
   dispatched_calls: number; blocked_attempts: number; provider_error_count: number; unknown_usage_count: number;

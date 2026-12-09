@@ -5,6 +5,8 @@ from app.core.config import Settings
 from app.main import create_app
 
 EXPECTED_PATHS = {
+    "/api/v1/applications/{application_id}/retry-ai",
+    "/api/applications/{application_id}/retry-ai",
     "/api/v1/admin/ai-usage/settings",
     "/api/v1/admin/ai-usage/budget",
     "/api/v1/admin/ai-usage/summary",

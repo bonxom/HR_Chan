@@ -90,6 +90,17 @@ class AiOverrideRead(AiPriceRead):
     model: str
 
 
+class AiModelCapabilitiesRead(_Read):
+    context_window: int | None
+    max_output_tokens: int | None
+    input_ceiling: int | None
+    output_cap: int | None
+    output_parameter: str | None
+    source: str | None
+    status_reason: str | None
+    checked_at: datetime | None
+
+
 class AiUsageSettingsRead(_Read):
     currency: Literal["USD"] = "USD"
     monthly_limit_usd: Decimal
@@ -102,6 +113,7 @@ class AiUsageSettingsRead(_Read):
     configured_model: str | None = None
     provider_alias: str = "Configured AI provider"
     capability_ready: bool = False
+    model_capabilities: AiModelCapabilitiesRead | None = None
 
 
 class AiUsageFilters(BaseModel):

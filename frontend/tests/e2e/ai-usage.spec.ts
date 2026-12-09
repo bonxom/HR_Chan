@@ -13,6 +13,10 @@ test('admin tracks a real synthetic AI call and blocks the next call at the shar
   await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
   await page.goto('/app/admin/ai-usage');
   await expect(page.getByTestId('ai-budget-limit')).toContainText('$100.00');
+  const capabilities = page.getByRole('region', {name:'Thông số model AI'});
+  await expect(capabilities).toContainText('1.048.576');
+  await expect(capabilities).toContainText('16.384');
+  await expect(capabilities.locator('input,select,textarea')).toHaveCount(0);
   await page.getByLabel('Ngân sách tháng (USD)').fill('150');
   await page.getByRole('button', { name: 'Lưu ngân sách', exact: true }).click();
   await expect(page.getByTestId('ai-budget-limit')).toContainText('$150.00');

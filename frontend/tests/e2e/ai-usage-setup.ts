@@ -34,8 +34,6 @@ export default async function setup() {
   process.env.BASE_URL = provider.url;
   process.env.API_KEY = 'synthetic-provider-key';
   process.env.MODEL = 'deepseek-flash';
-  process.env.LLM_BUDGET_PROFILE = 'deepseek_flash_text';
-  process.env.LLM_BUDGET_OUTPUT_CAP = '16384';
   process.env.E2E_AI_PROVIDER_URL = provider.url.replace(/\/v1$/, '');
   const origin = requireEnv('E2E_BASE_URL');
   process.env.CORS_ORIGINS = JSON.stringify([origin]);

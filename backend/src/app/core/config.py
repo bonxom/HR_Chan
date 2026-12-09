@@ -124,20 +124,6 @@ class Settings(BaseSettings):
     screening_interval_seconds: PositiveInt = 15
     screening_batch_size: PositiveInt = 5
     llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
-    llm_budget_profile: Literal["unverified", "deepseek_flash_text"] = "unverified"
-    llm_budget_input_ceiling: int = Field(default=1048576, ge=1, le=1048576)
-    llm_budget_output_cap: int = Field(default=16384, ge=1, le=393216)
-    llm_budget_output_parameter: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
-
-    @model_validator(mode="after")
-    def verified_budget_profile(self):
-        if (
-            self.llm_budget_profile == "deepseek_flash_text"
-            and self.llm_budget_output_parameter != "max_tokens"
-        ):
-            raise ValueError("DeepSeek text profile requires max_tokens")
-        return self
-
     # Forwarded client IP headers are ignored unless a deployment opts in.
     trust_forwarded_for: bool = False
 

@@ -156,8 +156,8 @@ authorization apply to their navigation only.
 
 ## Documentation
 
-Paid AI calls also require an operator-verified `LLM_BUDGET_PROFILE`. The default
-`unverified` profile blocks paid calls; it does not change the configured provider.
+Model token bounds are discovered automatically from the provider/proxy and shown
+as read-only information in Admin AI Usage. No token-bound env settings are needed.
 See [AI usage and budget operations](docs/guides/local-development.md#ai-usage-and-budget)
 for activation, default prices, unknown usage and screening pause/resume.
 

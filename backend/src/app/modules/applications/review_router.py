@@ -15,6 +15,7 @@ from app.modules.applications.review_schemas import (
     ApplicationFilters,
     CvPreviewOut,
     RejectIn,
+    RetryAiIn,
 )
 from app.modules.applications.review_service import ApplicationReviewService
 
@@ -84,6 +85,21 @@ async def detail(
     response.headers["Cache-Control"] = "private, no-store"
     return await ApplicationReviewService(session, request.app.state.ai_usage_meter).detail(
         principal.account_id, application_id
+    )
+
+
+@router.post("/{application_id}/retry-ai", status_code=202)
+async def retry_ai(
+    application_id: ApplicationId,
+    payload: RetryAiIn,
+    principal: HrPrincipal,
+    session: SessionDep,
+    request: Request,
+    response: Response,
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ApplicationReviewService(session, request.app.state.ai_usage_meter).retry_ai(
+        principal.account_id, application_id, payload.version
     )
 
 

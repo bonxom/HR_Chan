@@ -27,6 +27,12 @@ class MeteringService:
         self.provider_key = provider_key
         self.model = model
         self.capability = capability
+        self.capability_loader = None
+
+    async def refresh_capability(self):
+        if self.capability_loader is not None:
+            self.capability = await self.capability_loader()
+        return self.capability
 
     async def reserve(
         self, *, context, operation, provider_key, provider_alias, model, capability, deadline
@@ -38,7 +44,7 @@ class MeteringService:
             or (context.execution_source == "API") != (context.actor_id is not None)
             or not re.fullmatch(r"[a-f0-9]{64}", provider_key)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,199}", model)
-            or not 0 < capability.input_ceiling <= 1048576
+            or not 0 < capability.input_ceiling <= 2**31 - 1
             or not 0 < capability.output_cap <= 393216
         ):
             raise AiAccountingUnavailable()
@@ -268,10 +274,11 @@ class MeteringService:
         except SQLAlchemyError:
             raise AiAccountingUnavailable() from None
 
-    async def screening_admission_available(self, now):
-        if self.capability is None or not self.capability.ready:
-            return False
-        await self.recover_expired(now)
+    async def check_admission(self):
+        capability = await self.refresh_capability()
+        if capability is None or not capability.ready:
+            raise AiBudgetUnverifiable()
+        await self.recover_expired(clock.utcnow())
         try:
             async with self.sessions() as session, session.begin():
                 policy = await repo.lock_policy(session)
@@ -279,11 +286,22 @@ class MeteringService:
                     session, clock.utcnow(), policy.monthly_limit_usd
                 )
                 price = await repo.resolve_price(session, self.provider_key, self.model)
-                return (
-                    repo.available_usd(period) > 0
-                    and await repo.first_unacknowledged_anomaly(session) is None
-                    and reservation_cost(self.capability, repo.rates_from(price))
-                    <= repo.available_usd(period)
-                )
+                if await repo.first_unacknowledged_anomaly(session) is not None:
+                    raise AiAccountingUnavailable()
+                available = repo.available_usd(period)
+                if (
+                    available <= 0
+                    or reservation_cost(capability, repo.rates_from(price)) > available
+                ):
+                    raise AiBudgetDenied()
         except SQLAlchemyError:
             raise AiAccountingUnavailable() from None
+
+    async def screening_admission_available(self, now):
+        from app.modules.ai_usage.contracts import AiUsageError
+
+        try:
+            await self.check_admission()
+            return True
+        except AiUsageError:
+            return False

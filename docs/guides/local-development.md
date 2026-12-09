@@ -542,30 +542,36 @@ These fixed rates do not follow provider peak hours or invoices. Changing a rate
 affects new admissions only. A budget edit changes the current and recurring
 limit; a decrease below existing charges and reservations is rejected.
 
-An operator must verify the provider's input/output bounds before enabling paid
-calls. The initial supported text profile is configured as follows:
+Model bounds are read automatically from the configured endpoint's authenticated
+`GET /models`. The model ID must match exactly. Supported metadata includes
+`context_length` / `context_window`, proxy `capabilities.contextWindow` and
+`capabilities.maxOutput`, and OpenRouter-style `top_provider` output limits.
+Counts must be positive integers; conflicting or invalid metadata blocks calls.
+The direct DeepSeek Flash endpoint also has a built-in catalog matching its
+published text contract when its model list omits bounds.
 
-```dotenv
-LLM_BUDGET_PROFILE=deepseek_flash_text
-LLM_BUDGET_INPUT_CEILING=1048576
-LLM_BUDGET_OUTPUT_CAP=16384
-LLM_BUDGET_OUTPUT_PARAMETER=max_tokens
-```
-
-Use this profile only for an endpoint verified to enforce those DeepSeek-compatible
-text bounds and accounting semantics. The default `unverified` profile blocks calls
-with `ai_budget_unverifiable`; selecting DeepSeek prices does not select or certify
-the provider. The existing `BASE_URL`, `API_KEY` and `MODEL` still choose the endpoint.
-Other provider profiles require verified matching capability support. Never put
-keys in the frontend or change profiles merely to bypass a block.
+Admin sees model context/output maxima, the input ceiling used for reservations,
+the effective output cap, its parameter, source, checked time and readiness reason
+in a read-only panel. Only the existing budget and price controls are editable.
+The application caps output at 16,384 tokens or the model's lower declared maximum,
+and selects the supported Chat Completions output parameter automatically.
+Metadata lookups are bounded to five seconds and one MiB, cached for 60 seconds
+(five seconds after failure), and never issue a paid completion to inspect limits.
+API and worker refresh independently before admission without restarting. Startup
+and health checks do not require a reachable model endpoint. Only `BASE_URL`,
+`API_KEY` and `MODEL` choose the integration; the former `LLM_BUDGET_*` variables
+are ignored. Provider URLs and credentials are never exposed in Admin usage data.
 
 Admission reserves against the whole input ceiling and maximum output, assuming
-no cache discount. At initial rates the reservation is USD 0.3342336 per call. A
-smaller positive available balance can therefore be insufficient for a new call.
+no cache discount. At initial rates, a 1,000,000-token input ceiling and
+16,384-token output cap reserve USD 0.3196608 per call. The direct catalog ceiling
+of 1,048,576 reserves USD 0.3342336. A smaller positive available balance can therefore be insufficient for a new call.
 Known usage releases the unused amount. Timeout, cancellation, malformed/missing
 usage or an interrupted dispatched call retains a provisional upper-bound charge;
 this is shown separately and still consumes the budget. Missing cache details are
-unknown, not zero. Paid invalid AI content still consumes known usage.
+unknown, not zero. A proxy model alias does not establish cache-write billing
+semantics: omitted writes stay unknown and the remaining input uses conservative
+Admin prices. Paid invalid AI content still consumes known usage.
 
 The API and worker recover expired leases; the worker recovery interval is 60
 seconds. Never delete accounting rows or refund unknown usage by hand. Late known
@@ -610,3 +616,17 @@ The scenario verifies budget editing, one known-usage call, a denied call withou
 an extra provider request, Admin history, employee API denial and desktop/mobile
 screenshots under `frontend/test-results/`. Normal startup never runs a migration
 or implicitly reseeds an edited budget.
+
+### HR-requested screening retry
+
+For a failed/needs-review AI result while an application still awaits HR review,
+the review dialog offers **Chấm lại bằng AI**. `POST
+/api/v1/applications/{application_id}/retry-ai` accepts only the optimistic
+`version`. It requires HR, available AI accounting/budget and a clean scanned CV;
+stale, already-processing, already-scored or decided applications return conflict.
+The action queues `SCORING` / `PENDING`, resets attempts, clears the failed AI result,
+and records `application.ai_retry_requested` atomically. Duplicate concurrent
+requests can queue only once. The worker still reserves separately for every
+provider attempt; availability checked at enqueue time does not promise a future
+reservation. Parsed CV data, HR notes and the existing review deadline survive
+retry. The dialog polls while AI is pending and displays the new score or reason.

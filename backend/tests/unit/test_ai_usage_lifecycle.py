@@ -11,11 +11,11 @@ async def test_factory_injects_meter_without_network_io():
         base_url="https://ai.example.test/v1",
         api_key="synthetic-key",
         model="synthetic-model",
-        llm_budget_profile="deepseek_flash_text",
     )
     llm = build_screening_llm(settings, meter=meter)
     assert llm._meter is meter
-    assert llm._capability.ready
+    assert not llm._capability.ready
+    assert meter.capability_loader == llm.refresh_capability
     await llm.aclose()
 
 

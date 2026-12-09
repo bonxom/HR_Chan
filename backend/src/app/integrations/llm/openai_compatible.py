@@ -16,6 +16,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core import clock
+from app.integrations.llm.capabilities import CapabilityDiscovery, unavailable
 from app.integrations.llm.metering import current_ai_call_context
 from app.integrations.llm.screening import (
     CANDIDATE_COMPARE_PROMPT_VERSION,
@@ -141,9 +142,7 @@ class OpenAICompatibleScreeningLLM:
         if not math.isfinite(timeout) or not 0 < timeout <= 1800:
             raise ValueError("Screening timeout must be positive and at most 1800 seconds")
         self._meter = meter
-        self._capability = capability or Capability(
-            "unverified", 1048576, 16384, "max_tokens", False
-        )
+        self._capability = capability or unavailable("not_checked")
         self.provider_key = hashlib.sha256(root.encode()).hexdigest()
         self._accounting_tasks = set()
         self.model = model
@@ -155,6 +154,35 @@ class OpenAICompatibleScreeningLLM:
             transport=transport,
             follow_redirects=False,
         )
+        self._discovery = (
+            CapabilityDiscovery(root, model, self._fetch_models) if capability is None else None
+        )
+
+    async def _fetch_models(self):
+        token = _private_request.set(True)
+        try:
+            async with (
+                asyncio.timeout(5),
+                self._client.stream(
+                    "GET", self._url.removesuffix("/chat/completions") + "/models", timeout=5
+                ) as response,
+            ):
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise ValueError("Model metadata too large")
+                    body.extend(chunk)
+            return _json_object(bytes(body))
+        finally:
+            _private_request.reset(token)
+
+    async def refresh_capability(self):
+        if self._discovery is not None:
+            self._capability = await self._discovery.get()
+        if self._meter is not None:
+            self._meter.capability = self._capability
+        return self._capability
 
     async def aclose(self) -> None:
         if self._accounting_tasks:
@@ -323,9 +351,10 @@ class OpenAICompatibleScreeningLLM:
     ) -> dict:
         if self._meter is None:
             raise AiAccountingUnavailable()
-        if not self._capability.ready:
-            raise AiBudgetUnverifiable()
         context = current_ai_call_context()
+        capability = await self.refresh_capability()
+        if not capability.ready:
+            raise AiBudgetUnverifiable()
         duration = self._timeout if timeout is None else min(self._timeout, timeout)
         started = time.monotonic()
         reservation = await self._meter.reserve(
@@ -334,7 +363,7 @@ class OpenAICompatibleScreeningLLM:
             provider_key=self.provider_key,
             provider_alias="Configured AI provider",
             model=self.model,
-            capability=self._capability,
+            capability=capability,
             deadline=clock.utcnow() + timedelta(seconds=duration),
         )
         dispatched = False
@@ -344,7 +373,9 @@ class OpenAICompatibleScreeningLLM:
             dispatched = await self._meter.mark_dispatched(reservation)
             if not dispatched:
                 raise AiAccountingUnavailable()
-            result = await self._request(system, data, timeout=duration, accounting=accounting)
+            result = await self._request(
+                system, data, timeout=duration, accounting=accounting, capability=capability
+            )
             status = TransportStatus.SUCCEEDED
             return result
         except ScreeningProviderError as exc:
@@ -380,7 +411,13 @@ class OpenAICompatibleScreeningLLM:
                 raise AiAccountingUnavailable() from None
 
     async def _request(
-        self, system: str, data: dict, *, timeout: float | None, accounting: dict
+        self,
+        system: str,
+        data: dict,
+        *,
+        timeout: float | None,
+        accounting: dict,
+        capability: Capability,
     ) -> dict:
         # Một lời gọi tương tác có thể đặt hạn ngắn hơn, không bao giờ dài hơn cấu hình.
         deadline = self._timeout if timeout is None else min(self._timeout, timeout)
@@ -392,7 +429,7 @@ class OpenAICompatibleScreeningLLM:
                     self._url,
                     timeout=deadline,
                     json={
-                        self._capability.output_parameter: self._capability.output_cap,
+                        capability.output_parameter: capability.output_cap,
                         "model": self.model,
                         "messages": [
                             {"role": "system", "content": system},
@@ -422,7 +459,7 @@ class OpenAICompatibleScreeningLLM:
                 accounting["reported_model"] = reported
             accounting["usage"] = normalize_usage(
                 reply.get("usage"),
-                writes_are_separate=self._capability.profile != "deepseek_flash_text",
+                writes_are_separate=capability.profile != "deepseek_flash_text",
             )
             choices = reply["choices"]
             if not isinstance(choices, list) or len(choices) != 1:

@@ -12,7 +12,6 @@ from app.integrations.antivirus.client import ClamAVScanner
 from app.integrations.captcha.client import TurnstileVerifier
 from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
-from app.integrations.llm.capabilities import resolve_capability
 from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
 from app.integrations.storage.encrypted_local import EncryptedLocalStorage
 
@@ -27,12 +26,12 @@ def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleSc
             settings.model,
             timeout=settings.llm_timeout_seconds,
             meter=meter,
-            capability=resolve_capability(settings),
         )
         if meter is not None:
             meter.provider_key = adapter.provider_key
             meter.model = settings.model
-            meter.capability = resolve_capability(settings)
+            meter.capability = adapter._capability
+            meter.capability_loader = adapter.refresh_capability
         return adapter
     except ValueError:
         # Invalid optional configuration must not prevent API/worker startup.

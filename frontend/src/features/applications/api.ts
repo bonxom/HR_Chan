@@ -26,6 +26,12 @@ import type {
 
 const GENERIC_ERROR = "Không thể hoàn tất thao tác. Vui lòng thử lại.";
 
+export async function retryApplicationAi(token: string, applicationId: number, version: number): Promise<void> {
+  await apiRequest(`/api/v1/applications/${applicationId}/retry-ai`, {
+    method: 'POST', accessToken: token, body: {version},
+  });
+}
+
 export function describeApplicationError(error: unknown): string {
   if (error instanceof ApiError) {
     // 422 do FastAPI kiểm tra request không có error.message (code mặc định request_failed).

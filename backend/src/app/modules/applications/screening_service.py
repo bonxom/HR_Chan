@@ -230,12 +230,13 @@ class ScreeningService:
                 row.ai_status = (
                     AiScoreStatus.NEEDS_REVIEW if reason in REVIEW_REASONS else AiScoreStatus.FAILED
                 )
-            row.hr_note = (
-                QUALIFIED_NOTE
-                if reason is None and result.recommendation == Recommendation.INVITE_RECOMMENDED
-                else None
-            )
-            row.review_due_at = due
+            if row.hr_note is None:
+                row.hr_note = (
+                    QUALIFIED_NOTE
+                    if reason is None and result.recommendation == Recommendation.INVITE_RECOMMENDED
+                    else None
+                )
+            row.review_due_at = row.review_due_at or due
             row.status = ApplicationStatus.PENDING_HR_REVIEW
             row.version += 1
             row.updated_at = now

@@ -7,6 +7,7 @@ import { describeUsageError } from './api';
 import { formatCompanyTime, formatTokens, formatUsd } from './format';
 import { aiUsageKeys, useAiUsageQueries } from './queries';
 import { BudgetPricingForm } from './BudgetPricingForm';
+import { ModelCapabilitiesPanel } from './ModelCapabilitiesPanel';
 import { BudgetAllocation, UsageCharts } from './UsageCharts';
 import { UsageFilters } from './UsageFilters';
 import { UsageHistory } from './UsageHistory';
@@ -35,6 +36,7 @@ export function AiUsagePage() {
         <p className="text-xs leading-relaxed text-ink-muted">Chi phí tạm tính giữ mức tối đa đã dự trù khi provider chưa trả usage. Ngân sách đang giữ dành cho lượt gọi chưa hoàn tất. Các khoản này được tính vào hạn mức.</p>
       </>}
     </Card>
+    {queries.settings.data && <ModelCapabilitiesPanel settings={queries.settings.data} />}
     <Card className="p-4"><UsageFilters onApply={setFilters} /></Card>
     {queries.summary.isError ? <p role="alert" className="text-sm text-danger-ink">{describeUsageError(queries.summary.error)}</p> : queries.summary.isPending ? <p role="status" className="text-sm text-ink-muted">Đang tải báo cáo…</p> : queries.summary.data && <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[
