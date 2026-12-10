@@ -5,8 +5,10 @@ import copy
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+
 from app.modules.audit.models import AuditEvent, AuditOutcome
-from app.modules.audit.schemas import AuditEventRead
+from app.modules.audit.schemas import AuditAction, AuditEventRead, sanitize_metadata
 
 
 def make_event(*, action: str, target_type: str, metadata: dict) -> AuditEvent:
@@ -129,3 +131,21 @@ def test_other_fields_are_copied_from_the_event() -> None:
     assert visible.timestamp == event.timestamp
     assert visible.target_type == "job_posting"
     assert visible.target_id == "42"
+
+
+def test_report_exported_action_and_metadata_sanitization() -> None:
+    assert AuditAction.REPORT_EXPORTED == "report.exported"
+    allowed = {
+        "report_type": "ai-screening",
+        "export_format": "xlsx",
+        "from_date": "2026-11-11",
+        "to_date": "2026-12-10",
+        "department_id": 1,
+        "job_id": 10,
+        "criteria_set_id": 21,
+    }
+    assert sanitize_metadata(allowed) == allowed
+
+    for forbidden_key in ("email", "cv_name", "candidate_name", "phone"):
+        with pytest.raises(ValueError):
+            sanitize_metadata({**allowed, forbidden_key: "secret"})

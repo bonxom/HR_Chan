@@ -83,6 +83,10 @@ EXPECTED_PATHS = {
     "/api/v1/talent-pool",
     "/api/v1/talent-pool/{candidate_id}/cv",
     "/api/v1/talent-pool/{candidate_id}/cv/preview",
+    "/api/v1/reports/filters",
+    "/api/v1/reports/ai-screening",
+    "/api/v1/reports/funnel",
+    "/api/v1/reports/{report_type}/export",
 }
 
 
@@ -103,6 +107,12 @@ def test_health_docs_and_cors(app):
         assert set(client.get("/openapi.json").json()["paths"]) == EXPECTED_PATHS
         response = client.get("/health", headers={"Origin": "http://localhost:5173"})
         assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+        exposed = {
+            h.strip().lower()
+            for h in response.headers.get("access-control-expose-headers", "").split(",")
+            if h.strip()
+        }
+        assert "content-disposition" in exposed
         response = client.get("/health", headers={"Origin": "https://untrusted.example"})
         assert "access-control-allow-origin" not in response.headers
 

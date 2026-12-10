@@ -145,11 +145,12 @@ Do not stop another service to free port 5432.
 | CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
 | HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |
+| HR reports (`/app/hr/reports`): AI screening effectiveness, recruitment funnel, and audited Excel/PDF export | Real API (`/api/v1/reports/*`); probation tab (`UC1.14`) remains MOCK |
 | Interview schedule (HR), assigned interviews & grading (Interviewer), HR reschedule/cancel (`/api/v1/interviews`) | Real API; the worker advances started interviews and emails daily overdue digests |
 | Candidate responses at `/r/{token}` (interview confirm/decline/reschedule, talent-pool consent) | Real API |
 | Google Calendar/Meet | Development fake stored in `FAKE_GOOGLE_DB_PATH`; no real Google events |
 | Consent withdrawal | Not implemented |
-| Other workspace screens (probation, reports; marked MOCK) | Bundled demonstration data |
+| Other workspace screens (probation; marked MOCK) | Bundled demonstration data |
 
 Screens marked MOCK are not backed by protected APIs; authentication and
 authorization apply to their navigation only.
