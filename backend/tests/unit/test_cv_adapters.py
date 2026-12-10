@@ -1,16 +1,16 @@
-# Adapter của luồng nộp CV: kho file AES-GCM riêng tư, ClamAV INSTREAM (máy chủ giả trên
+# Adapter của luồng nộp CV: kho MinIO mã hóa AES-GCM, ClamAV INSTREAM (máy chủ giả trên
 # loopback), Cloudflare Turnstile (httpx MockTransport). Không gọi dịch vụ thật.
-"""Storage, antivirus and CAPTCHA adapters (plan task 6).
+"""Storage, antivirus and CAPTCHA adapters.
 
 Contracts:
 
-* ``app.integrations.storage.encrypted_local.EncryptedLocalStorage(root: Path, key: bytes)``
-  with ``await put(data) -> str`` (random opaque key, 32–100 chars of ``[A-Za-z0-9_-]``),
-  ``await get(key) -> bytes``, ``await delete(key)`` (idempotent). Files live directly in
-  ``root``; content is AES-GCM encrypted with a random nonce and the storage key as
-  associated data. Errors: ``StorageError`` base, ``StorageKeyError`` (malformed key /
-  path traversal), ``StorageIntegrityError`` (tampered file or wrong key). A key shorter
-  than 32 bytes is refused with ``ValueError``.
+* ``app.integrations.storage.minio_storage.EncryptedMinioStorage(...)`` with
+  ``await put(data) -> str`` (random opaque key, 32–100 chars of ``[A-Za-z0-9_-]``),
+  ``await get(key) -> bytes``, ``await delete(key)`` (idempotent), ``await list_keys()``,
+  ``await stale_keys(older_than, limit)``, and ``await put_raw(key, blob)``. Content is
+  AES-GCM encrypted (``HRCV1``) with a random nonce and the storage key as associated
+  data before upload. Errors: ``StorageError`` base, ``StorageKeyError`` (malformed key /
+  path traversal), ``StorageIntegrityError`` (missing, tampered or wrong key).
 * ``app.integrations.antivirus.client.ClamAVScanner(host, port, *, timeout=10.0)``;
   ``await scan(data) -> ScanVerdict`` (CLEAN/INFECTED) using ``zINSTREAM`` with 4-byte
   big-endian chunk lengths and a zero-length terminator; any timeout, disconnect or error
@@ -24,28 +24,32 @@ Contracts:
 import asyncio
 import contextlib
 import struct
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from fake_minio import FakeMinioClient
+from pydantic import SecretStr
 
 from app.core.config import Settings
 
 KEY = b"k" * 32
+BUCKET = "hr-chan-cvs"
 CV = b"%PDF-1.4 private CV of Nguyen Van A, phone 0912345678"
 
 
-# ---- encrypted local storage ----------------------------------------------------------
+# ---- encrypted MinIO storage -----------------------------------------------------------
 
 
-def storage(root: Path, key: bytes = KEY):
-    from app.integrations.storage.encrypted_local import EncryptedLocalStorage
+def storage(client: FakeMinioClient | None = None, key: bytes = KEY, bucket: str = BUCKET):
+    from app.integrations.storage.minio_storage import EncryptedMinioStorage
 
-    return EncryptedLocalStorage(root, key)
+    fake = client if client is not None else FakeMinioClient()
+    return EncryptedMinioStorage(client=fake, bucket=bucket, key=key), fake
 
 
-async def test_storage_round_trip_encrypts_with_random_names_and_nonces(tmp_path) -> None:
-    store = storage(tmp_path)
+async def test_storage_round_trip_encrypts_with_random_names_and_nonces() -> None:
+    store, fake = storage()
     first = await store.put(CV)
     second = await store.put(CV)
 
@@ -53,45 +57,48 @@ async def test_storage_round_trip_encrypts_with_random_names_and_nonces(tmp_path
     for key in (first, second):
         assert 32 <= len(key) <= 100
         assert all(char.isalnum() or char in "-_" for char in key)
-    files = sorted(path for path in tmp_path.rglob("*") if path.is_file())
-    assert len(files) == 2
-    contents = [path.read_bytes() for path in files]
-    assert contents[0] != contents[1]  # random nonce per file
-    for blob in contents:
+    raw = fake.raw_objects(BUCKET)
+    assert len(raw) == 2
+    blobs = list(raw.values())
+    assert blobs[0] != blobs[1]  # random nonce per object
+    for blob in blobs:
+        assert blob.startswith(b"HRCV1")
         assert CV not in blob and b"Nguyen Van A" not in blob
     assert await store.get(first) == CV
     assert await store.get(second) == CV
 
 
-async def test_storage_detects_tampering_and_wrong_keys(tmp_path) -> None:
-    from app.integrations.storage.encrypted_local import StorageIntegrityError
+async def test_storage_detects_tampering_wrong_keys_and_missing_objects() -> None:
+    from app.integrations.storage.client import StorageIntegrityError
 
-    store = storage(tmp_path)
+    store, fake = storage()
     key = await store.put(CV)
-    with pytest.raises(StorageIntegrityError):
-        await storage(tmp_path, b"x" * 32).get(key)
 
-    [path] = [p for p in tmp_path.rglob("*") if p.is_file()]
-    blob = bytearray(path.read_bytes())
+    wrong_store, _ = storage(fake, b"x" * 32)
+    with pytest.raises(StorageIntegrityError):
+        await wrong_store.get(key)
+
+    blob = bytearray(fake.raw_objects(BUCKET)[key])
     blob[-1] ^= 0x01
-    path.write_bytes(bytes(blob))
+    fake.set_raw(BUCKET, key, bytes(blob))
     with pytest.raises(StorageIntegrityError):
         await store.get(key)
 
+    with pytest.raises(StorageIntegrityError):
+        await store.get("a" * 43)
 
-async def test_ciphertext_is_bound_to_its_storage_key(tmp_path) -> None:
-    from app.integrations.storage.encrypted_local import StorageIntegrityError
 
-    store = storage(tmp_path)
+async def test_ciphertext_is_bound_to_its_storage_key() -> None:
+    from app.integrations.storage.client import StorageIntegrityError
+
+    store, fake = storage()
     first = await store.put(CV)
     second = await store.put(b"another document")
-    files = {p.name: p for p in tmp_path.rglob("*") if p.is_file()}
-    # Swap the encrypted files: associated data (the key) must reject the swap.
-    a = next(p for name, p in files.items() if first in name)
-    b = next(p for name, p in files.items() if second in name)
-    a_bytes, b_bytes = a.read_bytes(), b.read_bytes()
-    a.write_bytes(b_bytes)
-    b.write_bytes(a_bytes)
+    a_bytes = fake.raw_objects(BUCKET)[first]
+    b_bytes = fake.raw_objects(BUCKET)[second]
+    # Swap the encrypted objects: associated data (the key) must reject the swap.
+    fake.set_raw(BUCKET, first, b_bytes)
+    fake.set_raw(BUCKET, second, a_bytes)
     with pytest.raises(StorageIntegrityError):
         await store.get(first)
 
@@ -100,34 +107,74 @@ async def test_ciphertext_is_bound_to_its_storage_key(tmp_path) -> None:
     "key",
     ["../outside", "..\\outside", "a/b" * 12, "/etc/passwd", "C:\\x", "", "short", "x" * 101],
 )
-async def test_storage_rejects_malformed_keys_and_path_traversal(tmp_path, key) -> None:
-    from app.integrations.storage.encrypted_local import StorageKeyError
+async def test_storage_rejects_malformed_keys_before_calling_minio(key) -> None:
+    from app.integrations.storage.client import StorageKeyError
 
-    root = tmp_path / "store"
-    root.mkdir()
-    outside = tmp_path / "outside"
-    outside.write_bytes(b"do not touch")
-    store = storage(root)
+    store, fake = storage()
     with pytest.raises(StorageKeyError):
         await store.get(key)
     with pytest.raises(StorageKeyError):
         await store.delete(key)
-    assert outside.read_bytes() == b"do not touch"
+    assert fake.calls == []
 
 
-async def test_delete_is_idempotent_and_only_removes_its_file(tmp_path) -> None:
-    store = storage(tmp_path)
+async def test_delete_is_idempotent_and_only_removes_its_object() -> None:
+    store, fake = storage()
     keep = await store.put(b"keep me")
     gone = await store.put(b"remove me")
     await store.delete(gone)
     await store.delete(gone)
     assert await store.get(keep) == b"keep me"
-    assert len([p for p in tmp_path.rglob("*") if p.is_file()]) == 1
+    assert list(fake.raw_objects(BUCKET)) == [keep]
 
 
-def test_storage_refuses_a_short_key(tmp_path) -> None:
+async def test_stale_keys_filters_by_pattern_and_cutoff_and_handles_missing_bucket() -> None:
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    store, fake = storage()
+    # Missing bucket returns empty list rather than failing orphan sweep.
+    assert await store.stale_keys(now, 10) == []
+
+    old_key = await store.put(b"old cv")
+    new_key = await store.put(b"new cv")
+    fake.set_raw(BUCKET, old_key, fake.raw_objects(BUCKET)[old_key], mtime=now - timedelta(hours=3))
+    fake.set_raw(
+        BUCKET, new_key, fake.raw_objects(BUCKET)[new_key], mtime=now - timedelta(minutes=10)
+    )
+    # Unrelated object in bucket must be ignored completely.
+    fake.set_raw(BUCKET, "unrelated.pdf", b"not ours", mtime=now - timedelta(days=5))
+
+    stale = await store.stale_keys(now - timedelta(hours=1), 10)
+    assert stale == [old_key]
+
+
+def test_storage_refuses_a_short_key() -> None:
     with pytest.raises(ValueError):
-        storage(tmp_path, b"short")
+        storage(key=b"short")
+
+
+def test_build_cv_storage_fails_closed_when_minio_config_incomplete_or_invalid() -> None:
+    from app.integrations.factories import build_cv_storage
+
+    base = Settings(
+        _env_file=None,
+        minio_endpoint="127.0.0.1:9100",
+        minio_access_key=SecretStr("hr_chan_minio"),
+        minio_secret_key=SecretStr("local_dev_only_minio"),
+        minio_bucket="hr-chan-cvs",
+        cv_encryption_key=SecretStr("k" * 32),
+    )
+    assert build_cv_storage(base) is not None
+
+    for bad_update in (
+        {"minio_endpoint": None},
+        {"minio_endpoint": "http://127.0.0.1:9100"},
+        {"minio_access_key": None},
+        {"minio_secret_key": None},
+        {"minio_bucket": None},
+        {"cv_encryption_key": None},
+        {"cv_encryption_key": SecretStr("short")},
+    ):
+        assert build_cv_storage(base.model_copy(update=bad_update)) is None
 
 
 # ---- ClamAV INSTREAM over loopback -----------------------------------------------------
@@ -316,7 +363,10 @@ def test_application_secrets_have_no_defaults(monkeypatch) -> None:
         "SUBMISSION_TOKEN_SECRET",
         "OTP_SECRET",
         "TURNSTILE_SECRET_KEY",
-        "CV_STORAGE_DIR",
+        "MINIO_ENDPOINT",
+        "MINIO_ACCESS_KEY",
+        "MINIO_SECRET_KEY",
+        "MINIO_BUCKET",
     ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
@@ -324,7 +374,10 @@ def test_application_secrets_have_no_defaults(monkeypatch) -> None:
     assert settings.submission_token_secret is None
     assert settings.otp_secret is None
     assert settings.turnstile_secret_key is None
-    assert settings.cv_storage_dir is None
+    assert settings.minio_endpoint is None
+    assert settings.minio_access_key is None
+    assert settings.minio_secret_key is None
+    assert settings.minio_bucket is None
     assert settings.clamav_timeout_seconds <= 10
 
 

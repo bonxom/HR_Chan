@@ -7,15 +7,16 @@ Production contract assumed by these helpers (approved spec/plan, defined in the
 * ``create_app(settings=None, email_client=None, *, email_service=None, storage=None,
   scanner=None, captcha=None)``; existing calls ``create_app(settings, email_client=...)``
   keep working. Nothing is contacted at startup (``/health`` needs no scanner/email).
-* Settings (no secret defaults): ``cv_storage_dir``, ``cv_encryption_key``,
+* Settings (no secret defaults): ``minio_endpoint``, ``minio_access_key``,
+  ``minio_secret_key``, ``minio_bucket``, ``cv_encryption_key``,
   ``submission_token_secret``, ``otp_secret``, ``turnstile_secret_key``,
   ``turnstile_expected_hostname``, ``turnstile_expected_action``, ``clamav_host``,
   ``clamav_port``, ``clamav_timeout_seconds``, ``consent_policy_version``
   (plus ``outbox_encryption_key`` from task 3).
 * ``app.integrations.antivirus.client``: ``ScanVerdict`` (CLEAN/INFECTED),
   ``ScannerUnavailableError``; ``app.integrations.captcha.client``:
-  ``CaptchaUnavailableError``; ``app.integrations.storage.encrypted_local``:
-  ``EncryptedLocalStorage(root, key)``.
+  ``CaptchaUnavailableError``; ``app.integrations.storage.minio_storage``:
+  ``EncryptedMinioStorage(client=..., bucket=..., key=...)``.
 * Every new service reads time through ``app.core.clock.utcnow()`` (module attribute),
   so ``frozen_clock`` moves time for TTL/cooldown/lock/24 h tests.
 
@@ -29,7 +30,6 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from apply_support import (
@@ -41,6 +41,7 @@ from apply_support import (
     now_utc,
 )
 from cv_samples import make_pdf
+from fake_minio import FakeMinioClient
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -68,9 +69,21 @@ OTP_PATTERN = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 # ---- settings / clock -------------------------------------------------------------------
 
 
-def flow_settings(settings, cv_dir: Path, **overrides):
+TEST_MINIO_BUCKET = "hr-chan-cvs"
+
+
+def flow_settings(settings, **overrides):
     values = {name: SecretStr(value) for name, value in TEST_KEYS.items()}
-    values.update({"cv_storage_dir": cv_dir, "consent_policy_version": "2026-11"})
+    values.update(
+        {
+            "minio_endpoint": "127.0.0.1:9100",
+            "minio_access_key": SecretStr("hr_chan_minio"),
+            "minio_secret_key": SecretStr("local_dev_only_minio"),
+            "minio_bucket": TEST_MINIO_BUCKET,
+            "minio_secure": False,
+            "consent_policy_version": "2026-11",
+        }
+    )
     values.update(overrides)
     return settings.model_copy(update=values)
 
@@ -139,12 +152,23 @@ def captcha_unavailable():
     return CaptchaUnavailableError("captcha_timeout")
 
 
-def make_storage(settings):
-    from app.integrations.storage.encrypted_local import EncryptedLocalStorage
+def make_storage(settings, client: FakeMinioClient):
+    from app.integrations.storage.minio_storage import EncryptedMinioStorage
 
-    return EncryptedLocalStorage(
-        Path(settings.cv_storage_dir), settings.cv_encryption_key.get_secret_value().encode()
+    return EncryptedMinioStorage(
+        client=client,
+        bucket=settings.minio_bucket,
+        key=settings.cv_encryption_key.get_secret_value().encode(),
     )
+
+
+@dataclass
+class StoredObject:
+    name: str
+    data: bytes
+
+    def read_bytes(self) -> bytes:
+        return self.data
 
 
 @dataclass
@@ -155,13 +179,12 @@ class FlowApp:
     captcha: FakeCaptcha
     settings: object
     storage: object
+    minio: FakeMinioClient
 
 
 @pytest.fixture
-async def flow_cleanup(apply_cleanup, tmp_path) -> AsyncIterator[Path]:
-    cv_dir = tmp_path / "private-cv-store"
-    cv_dir.mkdir()
-    yield cv_dir
+async def flow_cleanup(apply_cleanup) -> AsyncIterator[FakeMinioClient]:
+    yield FakeMinioClient()
 
 
 @pytest.fixture
@@ -177,15 +200,24 @@ async def flow_factory(flow_cleanup, settings, session_factory):
     contexts = []
 
     async def make(*, client_ip: str = "127.0.0.1", **settings_overrides) -> FlowApp:
-        config = flow_settings(settings, flow_cleanup, **settings_overrides)
+        config = flow_settings(settings, **settings_overrides)
         email = ScriptedEmailService()
         # Transport kịch bản mô phỏng gửi thật thành công; guard 503 của API vẫn áp dụng cho Fake.
         email.simulated = False
         scanner = FakeScanner()
         captcha = FakeCaptcha()
         # Thiếu cấu hình kho: không inject, để app tự dựng và phải từ chối an toàn (503).
-        configured = config.cv_storage_dir is not None and config.cv_encryption_key is not None
-        storage = make_storage(config) if configured else None
+        configured = all(
+            getattr(config, name) is not None
+            for name in (
+                "minio_endpoint",
+                "minio_access_key",
+                "minio_secret_key",
+                "minio_bucket",
+                "cv_encryption_key",
+            )
+        )
+        storage = make_storage(config, flow_cleanup) if configured else None
         app = create_app(
             config, email_service=email, storage=storage, scanner=scanner, captcha=captcha
         )
@@ -198,7 +230,7 @@ async def flow_factory(flow_cleanup, settings, session_factory):
             headers=ORIGIN,
         )
         contexts.append((lifespan, client))
-        return FlowApp(client, email, scanner, captcha, config, storage)
+        return FlowApp(client, email, scanner, captcha, config, storage, flow_cleanup)
 
     try:
         yield make
@@ -213,8 +245,8 @@ async def flow(flow_factory) -> FlowApp:
     return await flow_factory()
 
 
-def stored_files(cv_dir: Path) -> list[Path]:
-    return [path for path in Path(cv_dir).rglob("*") if path.is_file()]
+def stored_files(minio: FakeMinioClient, bucket: str = TEST_MINIO_BUCKET) -> list[StoredObject]:
+    return [StoredObject(name=k, data=v) for k, v in minio.raw_objects(bucket).items()]
 
 
 # ---- HTTP helpers ------------------------------------------------------------------------

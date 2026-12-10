@@ -27,18 +27,19 @@ you need to keep.
 ### 1. Services and configuration
 
 Create local configuration files only if they do not already exist, then start
-PostgreSQL, the Mailpit capture mailbox and the ClamAV virus scanner (its first start
-downloads signatures and can take several minutes):
+PostgreSQL, MinIO (CV object storage), the Mailpit capture mailbox and the ClamAV
+virus scanner (its first start downloads signatures and can take several minutes):
 
 ```sh
 cp -n backend/.env.example backend/.env
 cp -n frontend/.env.example frontend/.env
 docker compose up -d --wait db
+docker compose up -d minio
 docker compose --profile mail --profile scan up -d
 ```
 
-Generate independent secrets (at least 32 characters each) and the CV storage
-directory. Values appended later in `backend/.env` override the empty placeholders
+Generate independent secrets (at least 32 characters each) and configure MinIO
+object storage. Values appended later in `backend/.env` override the empty placeholders
 from the example. Keep them stable: changing `CV_ENCRYPTION_KEY` makes stored CVs
 unreadable, and changing `OUTBOX_ENCRYPTION_KEY` makes queued mail undeliverable.
 
@@ -48,8 +49,13 @@ for name in JWT_SECRET LIMITER_SECRET OUTBOX_ENCRYPTION_KEY CV_ENCRYPTION_KEY \
   SUBMISSION_TOKEN_SECRET OTP_SECRET; do
   printf '%s=%s\n' "$name" "$(openssl rand -base64 48)" >> .env
 done
-mkdir -p .local/cv
-printf 'CV_STORAGE_DIR=%s\n' "$(cd .local/cv && (pwd -W 2>/dev/null || pwd))" >> .env
+cat >> .env <<'EOF'
+MINIO_ENDPOINT=127.0.0.1:9100
+MINIO_ACCESS_KEY=hr_chan_minio
+MINIO_SECRET_KEY=local_dev_only_minio
+MINIO_BUCKET=hr-chan-cvs
+MINIO_SECURE=false
+EOF
 cd ..
 ```
 
@@ -61,8 +67,10 @@ printf 'TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\nTURNSTILE_EXPE
 printf 'VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA\n' >> frontend/.env
 ```
 
-Never commit `.env` files. `backend/.local/` (CV files and the development calendar
-file) is ignored by Git.
+Never commit `.env` files. `backend/.local/` (the development calendar file) is
+ignored by Git. MinIO Console is available at `http://127.0.0.1:9101` (configurable
+via `MINIO_API_PORT` / `MINIO_CONSOLE_PORT`). To migrate pre-existing local encrypted
+CVs into MinIO, run `cd backend && uv run python -m app.cli migrate-local-cvs --source /path/to/.local/cv`.
 
 ### 2. Backend
 

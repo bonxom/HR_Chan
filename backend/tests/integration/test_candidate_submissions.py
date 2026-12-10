@@ -65,7 +65,7 @@ async def submission_count(session_factory) -> int:
 
 async def assert_nothing_stored(flow_app, session_factory) -> None:
     assert await submission_count(session_factory) == 0
-    assert stored_files(flow_app.settings.cv_storage_dir) == []
+    assert stored_files(flow_app.minio) == []
 
 
 # ---- success ----------------------------------------------------------------------------
@@ -87,7 +87,8 @@ async def test_clean_cv_creates_a_temporary_submission(
     expires = datetime.fromisoformat(body["expires_at"].replace("Z", "+00:00"))
     assert expires == frozen_clock.now + timedelta(hours=24)
     assert len(body["submission_token"]) >= 32
-    assert str(flow.settings.cv_storage_dir) not in response.text
+    assert flow.settings.minio_bucket not in response.text
+    assert flow.settings.minio_endpoint not in response.text
 
     [row] = await rows(
         session_factory,
@@ -104,8 +105,8 @@ async def test_clean_cv_creates_a_temporary_submission(
     assert row.expires_at - row.created_at == timedelta(hours=24)
     assert row.cv_original_name == name
     assert row.cv_storage_key not in response.text
-    # One encrypted file, named by the opaque key, never by the original name or email.
-    [stored] = stored_files(flow.settings.cv_storage_dir)
+    # One encrypted object, named by the opaque key, never by the original name or email.
+    [stored] = stored_files(flow.minio)
     assert row.cv_storage_key in stored.name
     assert name not in stored.name and "ung.vien" not in stored.name
     assert data not in stored.read_bytes()
@@ -268,7 +269,15 @@ async def test_database_failure_removes_the_stored_file(flow, session_factory) -
 
 
 @pytest.mark.parametrize(
-    "missing", ["cv_encryption_key", "submission_token_secret", "cv_storage_dir"]
+    "missing",
+    [
+        "cv_encryption_key",
+        "submission_token_secret",
+        "minio_endpoint",
+        "minio_access_key",
+        "minio_secret_key",
+        "minio_bucket",
+    ],
 )
 async def test_missing_configuration_fails_closed(flow_factory, session_factory, missing) -> None:
     app = await flow_factory(**{missing: None})

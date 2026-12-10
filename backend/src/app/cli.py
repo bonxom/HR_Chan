@@ -10,6 +10,7 @@ import json
 import sys
 from collections.abc import Sequence
 from datetime import timedelta
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -19,6 +20,9 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, Failure
 from app.integrations.email.client import build_email_client
 from app.integrations.email.service import build_email_service
+from app.integrations.factories import build_cv_storage
+from app.integrations.storage.client import StorageError
+from app.integrations.storage.minio_storage import KEY_PATTERN
 from app.modules.accounts import repository as account_repository
 from app.modules.accounts import service as account_service
 from app.modules.accounts.dev_fixtures import DEV_ACCOUNTS, DEV_SEED_PASSWORD
@@ -63,6 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     test_email.add_argument("--to", required=True)
     test_email.add_argument("--template", default=TemplateCode.OTP_APPLY.value)
+
+    migrate_cvs = subcommands.add_parser(
+        "migrate-local-cvs",
+        help="Validate and copy existing encrypted HRCV1 files from a local folder into MinIO",
+    )
+    migrate_cvs.add_argument("--source", required=True)
     return parser
 
 
@@ -299,6 +309,45 @@ async def run_send_test_email(values: argparse.Namespace, settings: Settings) ->
     }
 
 
+async def run_migrate_local_cvs(values: argparse.Namespace, settings: Settings) -> tuple[int, dict]:
+    """Validate HRCV1 files in --source and upload missing blobs to MinIO."""
+    source = Path(values.source)
+    if source.is_symlink() or not source.is_dir():
+        return 1, {"status": "failed", "error_code": "source_not_found"}
+
+    storage = build_cv_storage(settings)
+    if storage is None:
+        return 1, {"status": "failed", "error_code": "storage_not_configured"}
+
+    migrated = 0
+    skipped = 0
+    failed = 0
+    for entry in sorted(source.iterdir(), key=lambda p: p.name):
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        if not KEY_PATTERN.fullmatch(entry.name):
+            continue
+        key = entry.name
+        try:
+            if await storage.exists(key):
+                skipped += 1
+                continue
+            blob = entry.read_bytes()
+            await storage.put_raw(key, blob)
+            migrated += 1
+        except (OSError, StorageError):
+            failed += 1
+
+    if failed > 0:
+        return 1, {
+            "status": "completed_with_errors",
+            "migrated": migrated,
+            "skipped": skipped,
+            "failed": failed,
+        }
+    return 0, {"status": "ok", "migrated": migrated, "skipped": skipped, "failed": 0}
+
+
 async def dispatch(values: argparse.Namespace, settings: Settings) -> tuple[int, dict]:
     if values.command == "bootstrap-admin":
         return await run_bootstrap(values, settings)
@@ -308,6 +357,8 @@ async def dispatch(values: argparse.Namespace, settings: Settings) -> tuple[int,
         return await run_seed_templates(settings)
     if values.command == "send-test-email":
         return await run_send_test_email(values, settings)
+    if values.command == "migrate-local-cvs":
+        return await run_migrate_local_cvs(values, settings)
     return await run_cleanup(values, settings)
 
 
