@@ -43,10 +43,10 @@ TIMEOUT = 10.0
 @pytest.fixture
 def store(flow_cleanup):
     class _Config:
-        cv_storage_dir = flow_cleanup
+        minio_bucket = "hr-chan-cvs"
         cv_encryption_key = SecretStr("test-cv-storage-encryption-key-0123456789ab")
 
-    return make_storage(_Config)
+    return make_storage(_Config, flow_cleanup)
 
 
 async def make_submission(session_factory, store, *, age: timedelta, email: str) -> dict:
@@ -167,12 +167,16 @@ async def test_missing_file_does_not_block_row_cleanup(session_factory, store) -
 
 
 async def test_files_not_owned_by_the_store_are_untouched(
-    session_factory, store, flow_cleanup, tmp_path
+    session_factory, store, flow_cleanup
 ) -> None:
-    outsider = tmp_path / "unrelated.pdf"
-    outsider.write_bytes(b"belongs to someone else")
+    flow_cleanup.set_raw(
+        "hr-chan-cvs",
+        "unrelated.pdf",
+        b"belongs to someone else",
+        mtime=now_utc() - timedelta(days=3),
+    )
     await make_submission(
         session_factory, store, age=timedelta(hours=30), email="ngoai.kho@example.test"
     )
     await run_cleanup(session_factory, store)
-    assert outsider.read_bytes() == b"belongs to someone else"
+    assert flow_cleanup.raw_objects("hr-chan-cvs")["unrelated.pdf"] == b"belongs to someone else"

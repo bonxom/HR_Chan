@@ -99,8 +99,13 @@ class Settings(BaseSettings):
     email_outbox_batch_size: PositiveInt = 20
 
     # Ứng tuyển. Mọi khóa/bí mật không có mặc định; thiếu thì chức năng trả 503 khi dùng,
-    # /health và OpenAPI vẫn hoạt động. Kho CV phải là thư mục riêng, ngoài public/static.
-    cv_storage_dir: Path | None = None
+    # /health và OpenAPI vẫn hoạt động. CV được mã hóa AES-GCM lưu trong bucket MinIO riêng tư.
+    minio_endpoint: str | None = None
+    minio_access_key: SecretStr | None = None
+    minio_secret_key: SecretStr | None = None
+    minio_bucket: str | None = None
+    minio_secure: bool = False
+    minio_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     cv_encryption_key: SecretStr | None = None
     submission_token_secret: SecretStr | None = None
     otp_secret: SecretStr | None = None
@@ -143,7 +148,10 @@ class Settings(BaseSettings):
         "base_url",
         "api_key",
         "model",
-        "cv_storage_dir",
+        "minio_endpoint",
+        "minio_access_key",
+        "minio_secret_key",
+        "minio_bucket",
         "turnstile_expected_hostname",
         "turnstile_expected_action",
         mode="before",

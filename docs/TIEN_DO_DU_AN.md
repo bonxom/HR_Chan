@@ -63,7 +63,7 @@
 
 | Mã / Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
-| `UC2.01` Nộp CV, kiểm tra định dạng thật, quét virus & CAPTCHA | Hoàn thành (Real API) | `POST /api/v1/candidates/submissions` kiểm tra PDF/DOCX (`pypdf`, `defusedxml`), ClamAV, Turnstile, mã hóa AES-GCM lưu cục bộ; worker dọn CV tạm quá 24h. |
+| `UC2.01` Nộp CV, kiểm tra định dạng thật, quét virus & CAPTCHA | Hoàn thành (Real API) | `POST /api/v1/candidates/submissions` kiểm tra PDF/DOCX (`pypdf`, `defusedxml`), ClamAV, Turnstile, mã hóa AES-GCM (`HRCV1`) lưu trên MinIO (`cgr.dev/chainguard/minio:latest`); worker dọn CV tạm quá 24h. |
 | `UC2.02` Trích xuất dữ liệu có cấu trúc từ CV | Hoàn thành (Real API) | `extract_cv_text` (PDF/DOCX) + LLM parser (`ParsedProfile` cache trong `cv_submissions.parsed_data`). |
 | `UC2.03` Gợi ý việc làm phù hợp cho ứng viên | Hoàn thành (Real API) | `POST /api/v1/recommendations` so khớp từ khóa tất định giữa văn bản CV và tin đang mở (tối đa 5 tin đạt `recommendation_threshold`, mặc định 40, kèm lý do); bước gợi ý trong `ApplyModal`. Chưa dùng LLM/embedding (`JobMatcher` cho phép thay sau). |
 | `UC2.04` Xem danh sách & chi tiết tin công khai | Hoàn thành (Real API) | `GET /api/v1/public/jobs`, `JobBoard.tsx`, `JobDetail.tsx`. |

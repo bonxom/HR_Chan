@@ -4,8 +4,6 @@ A feature whose configuration is missing gets ``None`` and answers 503 when used
 API and worker still start, so ``/health`` and OpenAPI stay available.
 """
 
-from pathlib import Path
-
 from app.core.config import BACKEND_DIR, Settings
 from app.core.exceptions import AppError
 from app.integrations.antivirus.client import ClamAVScanner
@@ -13,7 +11,7 @@ from app.integrations.captcha.client import TurnstileVerifier
 from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
 from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
-from app.integrations.storage.encrypted_local import EncryptedLocalStorage
+from app.integrations.storage.minio_storage import EncryptedMinioStorage
 
 
 def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleScreeningLLM | None:
@@ -38,15 +36,28 @@ def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleSc
         return None
 
 
-def build_cv_storage(settings: Settings) -> EncryptedLocalStorage | None:
-    # Chỉ nhận đường dẫn tuyệt đối: tránh vô tình ghi CV vào thư mục làm việc/public.
-    if settings.cv_storage_dir is None or not Path(settings.cv_storage_dir).is_absolute():
+def build_cv_storage(settings: Settings) -> EncryptedMinioStorage | None:
+    # Thiếu bất kỳ tham số MinIO hoặc khóa mã hóa nào thì trả None (fail-closed 503 khi dùng).
+    if (
+        settings.minio_endpoint is None
+        or settings.minio_access_key is None
+        or settings.minio_secret_key is None
+        or settings.minio_bucket is None
+    ):
         return None
     try:
         key = settings.require_cv_encryption_key()
-    except AppError:
+        return EncryptedMinioStorage.from_connection(
+            endpoint=settings.minio_endpoint,
+            access_key=settings.minio_access_key.get_secret_value(),
+            secret_key=settings.minio_secret_key.get_secret_value(),
+            bucket=settings.minio_bucket,
+            key=key,
+            secure=settings.minio_secure,
+            timeout=settings.minio_timeout_seconds,
+        )
+    except (AppError, ValueError):
         return None
-    return EncryptedLocalStorage(Path(settings.cv_storage_dir), key)
 
 
 def build_captcha(settings: Settings) -> TurnstileVerifier | None:

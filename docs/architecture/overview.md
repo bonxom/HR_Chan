@@ -75,7 +75,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/recommendations/` | Interfaces for future job recommendations |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
 | `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
-| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted local CV storage, CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
+| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
 | `alembic/` | Migration history (`0001`–`0008`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), and durable screening claims/results |

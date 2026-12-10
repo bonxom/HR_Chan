@@ -106,7 +106,7 @@ criterion. Scores equal to the floor pass.
 | --- | --- |
 | `EMAIL_PROVIDER=smtp`, `SMTP_*` | Real delivery. `fake` is simulation only: OTP requests then return 503 and nothing is sent |
 | `OUTBOX_ENCRYPTION_KEY` | Encrypts secret values (links) while a mail is queued |
-| `CV_STORAGE_DIR`, `CV_ENCRYPTION_KEY` | Encrypted CV store, outside any public path |
+| `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`, `MINIO_SECURE`, `CV_ENCRYPTION_KEY` | Encrypted MinIO CV object store (app-layer AES-256-GCM `HRCV1`); missing config fails closed |
 | `SUBMISSION_TOKEN_SECRET`, `OTP_SECRET` | Sign upload capabilities (24 h) and hash OTPs |
 | `TURNSTILE_SECRET_KEY` (+ `TURNSTILE_EXPECTED_HOSTNAME`) | Server-side CAPTCHA check; missing config fails closed |
 | `CLAMAV_HOST`/`CLAMAV_PORT` | Virus scan of every CV before it is stored |
@@ -461,7 +461,7 @@ instruction to wait indefinitely once claimed.
 | Document reader | 5 MiB input; at most 50 PDF pages; 200,000 text characters, with a truncation flag on reaching the cap |
 | Provider response | At most 1 MiB; oversized output is `invalid_ai_output` |
 
-The worker uses `CV_STORAGE_DIR` and `CV_ENCRYPTION_KEY` shared with intake. It
+The worker uses the MinIO bucket (`MINIO_*`) and `CV_ENCRYPTION_KEY` shared with intake. It
 requires a clean scan, decrypts/unpacks the stored envelope, checks the CV hash
 and runs shared safe extraction in a thread. Only CV text goes to AI; pending
 contact fields stay out of prompts and verified identity remains authoritative.
