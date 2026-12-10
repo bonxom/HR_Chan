@@ -83,6 +83,7 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+        expose_headers=["Content-Disposition"],
     )
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
