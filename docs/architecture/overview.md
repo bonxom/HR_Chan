@@ -16,7 +16,8 @@ operational detail.
 
 The backend is a feature-based modular monolith. The
 [application factory](../../backend/src/app/main.py) configures credentialed CORS
-for explicit origins, centralized errors, logging, API routing, and an async
+for explicit origins (exposing `Content-Disposition` for cross-origin binary downloads),
+centralized errors, logging, API routing, and an async
 database engine managed by lifespan. The engine is disposed at shutdown; a
 [dependency](../../backend/src/app/db/session.py) supplies async sessions.
 
@@ -38,6 +39,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
 | Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
 | Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only) |
+| Reports (HR only) | `/api/v1/reports`: `filters`, `ai-screening`, `funnel`, `{report_type}/export` (synchronous `.xlsx`/`.pdf` with `report.exported` audit) |
 | Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
 HR can permanently delete DRAFT postings with `DELETE /api/v1/jobs/{id}` and the
@@ -70,6 +72,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/departments/`, `settings/` | Read-only department reference data; `system_settings` parameters |
 | `src/app/modules/candidates/`, `applications/` | Validated CV upload/text extraction, encrypted storage, OTP submission with automatic talent-pool consent (`SUBMISSION_FORM`), typed AI screening, durable claims, HR review/decisions, and review reminders |
 | `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, and active-consent CV download/preview |
+| `src/app/modules/reports/` | HR-only recruitment reports (`REPEATABLE READ, READ ONLY` snapshots, non-PII SQL projections, AI screening effectiveness, recruitment funnel, audited `.xlsx`/`.pdf` exporters with bundled Liberation Sans fonts) |
 | `src/app/modules/interviews/`, `core/interview_scheduler.py`, `core/response_links.py` | Interview persistence, shared scheduling and single-use response links |
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
 | `src/app/modules/recommendations/` | Interfaces for future job recommendations |
@@ -78,7 +81,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
-| `alembic/` | Migration history (`0001`–`0008`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), and durable screening claims/results |
+| `alembic/` | Migration history (`0001`–`0013`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), and HR report read indexes (`0013`) |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and
@@ -162,7 +165,8 @@ portal from the guarded internal workspace.
 | `features/hr/` | HR overview (`/app/hr`) backed by `/api/v1/applications/counts`, applications, jobs, and `/api/v1/interviews` |
 | `features/interviews/` | Read-only HR schedule (`/app/hr/interviews`) backed by `GET /api/v1/interviews`; `InterviewerDashboard` still uses `MockApplicationReviewModal` and bundled mock data |
 | `features/responses/` | Public `/r/:token` candidate response flow (interview confirm/decline/reschedule and talent-pool consent), clearing the token from the URL |
-| `probation/`, `reports/` | Demonstration screens backed by bundled mock data |
+| `features/reports/` | HR reporting workspace (`/app/hr/reports`): real AI screening effectiveness, recruitment funnel, and Excel/PDF exports backed by `/api/v1/reports/*`; deferred Probation tab remains explicitly marked `MOCK` |
+| `probation/` | Demonstration screens backed by bundled mock data |
 | `shared/layouts/` | Candidate portal and authenticated dashboard shell |
 | `shared/services/` | Typed HTTP transport with structured errors, plus the mock store for demonstration data |
 | `shared/components/ui/` | Reusable Input, Button, Card, Modal, Badge, Toast |

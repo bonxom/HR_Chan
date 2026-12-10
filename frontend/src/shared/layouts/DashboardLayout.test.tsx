@@ -68,4 +68,13 @@ describe("DashboardLayout — nhãn dữ liệu MOCK", () => {
     expect(poolLink).toHaveAttribute("href", "/app/hr/talent-pool");
     expect(within(poolLink).queryByText("MOCK")).not.toBeInTheDocument();
   });
+
+  it("không còn gắn MOCK cho Báo cáo & Phễu tuyển dụng đã dùng API thật", async () => {
+    renderLayout();
+    await screen.findByText("Nội dung trang");
+    const nav = screen.getByRole("navigation");
+    const reportsLink = within(nav).getByRole("link", { name: /Báo cáo & Phễu tuyển dụng/ });
+    expect(reportsLink).toHaveAttribute("href", "/app/hr/reports");
+    expect(within(reportsLink).queryByText("MOCK")).not.toBeInTheDocument();
+  });
 });

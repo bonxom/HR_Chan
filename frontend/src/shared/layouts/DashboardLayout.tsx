@@ -74,7 +74,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon },
         { label: "Kho ứng viên tiềm năng", path: "/app/hr/talent-pool", icon: Archive },
         { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar },
-        { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText, isMock: true },
+        { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText },
       ],
     });
   }

@@ -24,6 +24,14 @@ METADATA_ALLOWLIST = frozenset(
         # Job posting history: {field: {"before": ..., "after": ...}} for changed fields.
         "changes",
         "version_no",
+        # HR report exports (non-PII operational metadata only).
+        "report_type",
+        "export_format",
+        "from_date",
+        "to_date",
+        "department_id",
+        "job_id",
+        "criteria_set_id",
     }
 )
 
@@ -100,6 +108,7 @@ class AuditAction(StrEnum):
     TALENT_POOL_LISTED = "talent_pool.listed"
     TALENT_POOL_CV_DOWNLOADED = "talent_pool.cv_downloaded"
     TALENT_POOL_CV_PREVIEWED = "talent_pool.cv_previewed"
+    REPORT_EXPORTED = "report.exported"
 
 
 class AuditEventInput(BaseModel):
