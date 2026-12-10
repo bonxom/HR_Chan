@@ -1,7 +1,12 @@
 .venv
 .env
 .env.*
+.local
+.git
+.gitignore
 __pycache__
 .pytest_cache
 .ruff_cache
 tests
+*.log
+.DS_Store

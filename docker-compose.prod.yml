@@ -1,0 +1,116 @@
+name: hr-chan
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: hr-chan-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hr_chan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-hr_chan}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hr_chan} -d ${POSTGRES_DB:-hr_chan}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: hr-chan-minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+
+  clamav:
+    image: clamav/clamav:stable
+    container_name: hr-chan-clamav
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+
+  migrate:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/hr-chan-backend:${IMAGE_TAG:-latest}
+    profiles: ["migrate"]
+    restart: "no"
+    env_file:
+      - ./backend/.env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/hr-chan-backend:${IMAGE_TAG:-latest}
+    container_name: hr-chan-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    volumes:
+      - hr_chan_local:/app/.local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${HR_CHAN_BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/hr-chan-backend:${IMAGE_TAG:-latest}
+    container_name: hr-chan-worker
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    volumes:
+      - hr_chan_local:/app/.local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["python", "-m", "app.worker"]
+    stop_grace_period: 60s
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+
+  frontend:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/hr-chan-frontend:${IMAGE_TAG:-latest}
+    container_name: hr-chan-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HR_CHAN_PORT:-3737}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  minio_data:
+  clamav_data:
+  hr_chan_local:

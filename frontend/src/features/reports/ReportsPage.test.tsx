@@ -320,6 +320,9 @@ describe("ReportsPage", () => {
       });
 
       await screen.findByText(/Dữ liệu tính đến/);
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /Xuất Excel/ })).toBeEnabled();
+      });
 
       // First export attempt fails -> shows error banner with retry
       fireEvent.click(screen.getByRole("button", { name: /Xuất Excel/ }));
