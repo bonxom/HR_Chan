@@ -112,6 +112,12 @@ export const JobBoard: React.FC = () => {
               >
                 Tải CV lên
               </Button>
+              <Link
+                to="/goi-y-viec-lam"
+                className="inline-flex h-11 items-center gap-2 rounded-control px-3 text-[15px] font-medium text-brand hover:underline"
+              >
+                Gợi ý việc làm cho bạn
+              </Link>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">

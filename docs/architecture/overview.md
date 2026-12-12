@@ -75,7 +75,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/reports/` | HR-only recruitment reports (`REPEATABLE READ, READ ONLY` snapshots, non-PII SQL projections, AI screening effectiveness, recruitment funnel, audited `.xlsx`/`.pdf` exporters with bundled Liberation Sans fonts) |
 | `src/app/modules/interviews/`, `core/interview_scheduler.py`, `core/response_links.py` | Interview persistence, shared scheduling and single-use response links |
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
-| `src/app/modules/recommendations/` | Interfaces for future job recommendations |
+| `src/app/modules/job_matching/` | UC2.03 job suggestions: query rewrite, embeddings, pgvector search, explanations and the job-embedding worker step |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
 | `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
 | `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
@@ -126,10 +126,11 @@ sends an interview invitation automatically. See
 [worker operations](../guides/local-development.md#cv-screening-worker) for
 settings, limits, retry delays and shutdown behavior.
 
-[RecommendationService](../../backend/src/app/modules/recommendations/service.py)
-holds injected Protocol clients for deferred cross-job recommendations, while
-`job_postings.embedding` (`vector(1536)`, HNSW cosine) exists per the schema and
-is not written yet. CVs use encrypted storage, and the email worker delivers
+[JobMatchService](../../backend/src/app/modules/job_matching/service.py)
+serves anonymous job suggestions (UC2.03): the worker fills
+`job_postings.embedding` (`vector(1536)`, HNSW cosine) for OPEN postings, and the
+public endpoint rewrites the candidate's needs, embeds them and searches that index.
+CVs use encrypted storage, and the email worker delivers
 messages through the outbox. HR review APIs provide protected application reads
 (with AI recommendations and verified evidence quotes), original CV downloads,
 interview invitations and rejection. The calendar interface uses a fake workspace.

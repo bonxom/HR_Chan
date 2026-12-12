@@ -16,7 +16,7 @@ EXPECTED_PATHS = {
     "/api/v1/admin/ai-usage/acknowledge-anomaly",
     "/api/v1/responses/resolve",
     "/api/v1/responses/submit",
-    "/api/v1/recommendations",
+    "/api/v1/public/job-matches",
     "/api/applications",
     "/api/applications/compare",
     "/api/applications/counts",

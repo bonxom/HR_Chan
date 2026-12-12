@@ -13,6 +13,7 @@ from app.modules.ai_usage.contracts import (
     Reservation,
     TransportStatus,
     UsageCounts,
+    valid_call_context,
 )
 
 _context: ContextVar[CallContext | None] = ContextVar("ai_usage_context", default=None)
@@ -20,9 +21,7 @@ _context: ContextVar[CallContext | None] = ContextVar("ai_usage_context", defaul
 
 def current_ai_call_context() -> CallContext:
     value = _context.get()
-    if value is None or value.execution_source not in {"API", "WORKER"}:
-        raise AiAccountingUnavailable()
-    if (value.execution_source == "API") != (value.actor_id is not None):
+    if value is None or not valid_call_context(value.execution_source, value.actor_id):
         raise AiAccountingUnavailable()
     return value
 

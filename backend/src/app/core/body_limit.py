@@ -1,6 +1,7 @@
 """ASGI body guard for the public CV upload, applied before the multipart parser.
 
-Only ``POST /api/v1/candidates/submissions`` is limited (CV 5 MiB + 64 KiB of metadata).
+Only the CV-carrying ``POST /api/v1/candidates/submissions`` and
+``POST /api/v1/public/job-matches`` are limited (CV 5 MiB + 64 KiB of metadata).
 The body is buffered up to the limit; a larger body, declared or streamed without
 ``Content-Length``, is answered with 413 without being parsed or logged.
 """
@@ -12,6 +13,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.modules.candidates.documents import MAX_CV_BYTES
 
 UPLOAD_PATH = "/api/v1/candidates/submissions"
+JOB_MATCH_PATH = "/api/v1/public/job-matches"
+UPLOAD_PATHS = frozenset({UPLOAD_PATH, JOB_MATCH_PATH})
 METADATA_ALLOWANCE = 64 * 1024
 MAX_BODY_BYTES = MAX_CV_BYTES + METADATA_ALLOWANCE
 _BODY = json.dumps(
@@ -28,7 +31,7 @@ class UploadBodyLimitMiddleware:
         if (
             scope["type"] != "http"
             or scope["method"] != "POST"
-            or scope["path"].rstrip("/") != UPLOAD_PATH
+            or scope["path"].rstrip("/") not in UPLOAD_PATHS
         ):
             await self.app(scope, receive, send)
             return

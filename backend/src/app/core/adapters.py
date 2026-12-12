@@ -51,6 +51,11 @@ def get_llm(request: Request):
 get_job_draft_llm = get_llm
 
 
+def get_embedding_client(request: Request):
+    """The optional embedding client; ``None`` makes job matching fall back to open jobs."""
+    return getattr(request.app.state, "embedding_client", None)
+
+
 def get_ai_usage_admin_service(request: Request):
     return request.app.state.ai_usage_admin_service
 

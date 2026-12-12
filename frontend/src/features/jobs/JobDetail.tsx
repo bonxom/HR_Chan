@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams, Link } from 'react-router';
+import { useParams, useSearchParams, Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, Calendar, Users, CheckCircle2, Gift, Building } from 'lucide-react';
 import { Button } from '../../shared/components/ui/Button';
@@ -11,7 +11,17 @@ import { formatDate } from './format';
 export const JobDetail: React.FC = () => {
   const { id } = useParams();
   const jobId = Number(id);
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // "Ứng tuyển" từ trang gợi ý việc làm dẫn tới ?apply=1: mở ngay form ứng tuyển (UC2.05).
+  const [isApplyModalOpen, setIsApplyModalOpen] = useState(searchParams.get('apply') === '1');
+  const closeApply = () => {
+    setIsApplyModalOpen(false);
+    if (searchParams.has('apply')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('apply');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const jobQuery = useQuery({
     queryKey: ['public-job', jobId],
@@ -147,7 +157,7 @@ export const JobDetail: React.FC = () => {
 
       <ApplyModal
         isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
+        onClose={closeApply}
         preselectedJob={{ id: job.id, title: job.title }}
       />
     </div>

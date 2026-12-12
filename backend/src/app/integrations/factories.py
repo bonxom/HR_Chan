@@ -8,6 +8,7 @@ from app.core.config import BACKEND_DIR, Settings
 from app.core.exceptions import AppError
 from app.integrations.antivirus.client import ClamAVScanner
 from app.integrations.captcha.client import TurnstileVerifier
+from app.integrations.embeddings.openai_compatible import OpenAICompatibleEmbeddingClient
 from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
 from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
@@ -33,6 +34,24 @@ def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleSc
         return adapter
     except ValueError:
         # Invalid optional configuration must not prevent API/worker startup.
+        return None
+
+
+def build_embedding_client(
+    settings: Settings, *, meter=None
+) -> OpenAICompatibleEmbeddingClient | None:
+    if settings.base_url is None or settings.api_key is None or settings.embedding_model is None:
+        return None
+    try:
+        return OpenAICompatibleEmbeddingClient(
+            settings.base_url,
+            settings.api_key.get_secret_value(),
+            settings.embedding_model,
+            timeout=settings.embedding_timeout_seconds,
+            max_input_tokens=settings.embedding_max_input_tokens,
+            meter=meter,
+        )
+    except ValueError:
         return None
 
 

@@ -150,10 +150,12 @@ class AiUsageReportingService:
                 day = func.to_char(func.timezone("Asia/Ho_Chi_Minh", c.started_at), "YYYY-MM-DD")
                 actor = case(
                     (c.execution_source == "WORKER", "SYSTEM"),
+                    (c.execution_source == "PUBLIC", "PUBLIC"),
                     else_=func.coalesce(cast(c.actor_id, String), "DELETED"),
                 )
                 actor_label = case(
                     (c.execution_source == "WORKER", "Hệ thống"),
+                    (c.execution_source == "PUBLIC", "Ứng viên (công khai)"),
                     else_=func.coalesce(Account.full_name, "Tài khoản đã xóa"),
                 )
                 return AiUsageSummaryRead(

@@ -35,3 +35,14 @@ def test_api_cannot_impersonate_system():
     with pytest.raises(AiAccountingUnavailable):
         with ai_call_context(CallContext("API", None)):
             current_ai_call_context()
+
+
+def test_public_candidate_calls_are_anonymous():
+    with ai_call_context(CallContext("PUBLIC", None)):
+        assert current_ai_call_context().execution_source == "PUBLIC"
+    with pytest.raises(AiAccountingUnavailable):
+        with ai_call_context(CallContext("PUBLIC", uuid4())):
+            pass
+    with pytest.raises(AiAccountingUnavailable):
+        with ai_call_context(CallContext("ANON", None)):
+            pass

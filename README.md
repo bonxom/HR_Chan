@@ -149,7 +149,7 @@ Do not stop another service to free port 5432.
 | Admin AI Usage (`/app/admin/ai-usage`) | Real API: token/cache history, internal USD prices, shared $100 monthly budget, reservations and automatic admission blocking |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
-| Job recommendations after a CV upload (UC2.03, `POST /api/v1/recommendations`) | Real API with a **deterministic keyword matcher** over the CV text (top 5 above `recommendation_threshold`, default 40), not an AI model |
+| Job suggestions page (UC2.03, `/goi-y-viec-lam`, `POST /api/v1/public/job-matches`) | Real API: needs + optional in-memory CV, PII removal, LLM query rewrite, pgvector semantic search over OPEN jobs and LLM explanations; falls back to open jobs when AI is unavailable or `EMBEDDING_MODEL` is unset |
 | CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
 | HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |
