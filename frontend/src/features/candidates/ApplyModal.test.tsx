@@ -7,7 +7,8 @@
  *   <ApplyModal isOpen onClose preselectedJob?: { id: number; title: string } | null />
  *  - Fields by label: /họ và tên/i, /^email/i, /số điện thoại/i, /tệp cv/i (input file,
  *    accept .pdf,.docx), checkbox /đồng ý/i, <TurnstileWidget siteKey={env.turnstileSiteKey}
- *    onToken resetKey />. Submit button /tải cv lên/i.
+ *    onToken resetKey />. Submit button /tải cv lên/i with a preselected job, otherwise
+ *    /việc làm phù hợp/i (plus an optional needs textarea) which then lists job matches.
  *  - Client checks: required fields, email format, 10-digit phone, PDF/DOCX extension,
  *    size <= 5 MB, consent, CAPTCHA token. Invalid inputs get aria-invalid="true" and an
  *    aria-describedby Vietnamese message; the first invalid field receives focus.
@@ -87,6 +88,21 @@ function renderApply(preselectedJob: { id: number; title: string } | null = JOB)
   );
 }
 
+function matchJson(overrides: Record<string, unknown> = {}) {
+  return {
+    job_id: 11,
+    title: "Kỹ sư dữ liệu",
+    department_name: "Phòng Kỹ thuật",
+    work_mode: "Toàn thời gian",
+    location: "Hà Nội",
+    deadline: "2026-12-30",
+    fit_level: "HIGH",
+    reasons: ["Bạn có 3 năm kinh nghiệm SQL"],
+    missing_requirements: ["Chứng chỉ AWS"],
+    ...overrides,
+  };
+}
+
 function happyRoutes(overrides: Record<string, (request: FlowRequest) => Response> = {}) {
   let submission = 0;
   return {
@@ -100,6 +116,12 @@ function happyRoutes(overrides: Record<string, (request: FlowRequest) => Respons
       ),
     "POST /api/v1/applications/otp": () => jsonResponse(OTP_ISSUED_JSON),
     "POST /api/v1/applications": () => jsonResponse(APPLICATION_CREATED_JSON, 201),
+    // Mặc định: chưa gợi ý được, trả các vị trí đang tuyển (giống backend khi AI chưa sẵn sàng).
+    "POST /api/v1/public/job-matches": () =>
+      jsonResponse({
+        status: "fallback",
+        items: [matchJson({ fit_level: null, reasons: [], missing_requirements: [] }), matchJson({ job_id: 12, title: "Nhân viên kinh doanh", fit_level: null, reasons: [], missing_requirements: [] })],
+      }),
     "GET /api/v1/public/jobs": () =>
       jsonResponse(
         publicPage([publicJobJson(), publicJobJson({ id: 12, title: "Nhân viên kinh doanh" })]),
@@ -124,7 +146,7 @@ async function fillValid(
 }
 
 const submitUpload = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole("button", { name: /tải cv lên/i }));
+  user.click(screen.getByRole("button", { name: /tải cv lên|việc làm phù hợp/i }));
 
 describe("ApplyModal — kiểm tra tại client", () => {
   it("form trống: mọi ô bắt buộc báo lỗi tiếng Việt, focus ô đầu, không gọi API", async () => {
@@ -511,19 +533,103 @@ describe("ApplyModal — hoàn tất, đóng và đổi liên hệ", () => {
   });
 });
 
-describe("ApplyModal — chọn vị trí (gợi ý việc làm là trang riêng)", () => {
-  it("chưa chọn tin: hiện danh sách vị trí đang tuyển, không gọi API gợi ý", async () => {
+describe("ApplyModal — việc làm phù hợp (UC2.03)", () => {
+  const MATCHES = "POST /api/v1/public/job-matches";
+
+  it("chưa chọn tin: nút Việc làm phù hợp tải CV rồi gợi ý kèm mức phù hợp, lý do; chọn rồi gửi mã", async () => {
     const user = userEvent.setup();
-    const { calls } = stubFlowFetch(happyRoutes());
+    const { calls } = stubFlowFetch(
+      happyRoutes({
+        [MATCHES]: () =>
+          jsonResponse({
+            status: "ok",
+            items: [matchJson(), matchJson({ job_id: 22, title: "Data Engineer", fit_level: "MEDIUM", reasons: [], missing_requirements: [] })],
+          }),
+      }),
+    );
+    renderApply(null);
+    await fillValid(user);
+    await user.type(screen.getByLabelText(/mong muốn công việc/i), "Data, làm tại Hà Nội");
+    await user.click(screen.getByRole("button", { name: /việc làm phù hợp/i }));
+
+    const best = await screen.findByRole("radio", { name: /kỹ sư dữ liệu/i });
+    expect(screen.getByText("Rất phù hợp")).toBeInTheDocument();
+    expect(screen.getByText("Phù hợp")).toBeInTheDocument();
+    expect(screen.getByText("Bạn có 3 năm kinh nghiệm SQL")).toBeInTheDocument();
+    expect(screen.getByText("Chứng chỉ AWS")).toBeInTheDocument();
+    expect(screen.queryByText(/điểm|ngưỡng/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /xem chi tiết kỹ sư dữ liệu/i })).toHaveAttribute("href", "/jobs/11");
+    expect(byPath(calls, "POST", "/api/v1/public/job-matches")[0].json).toEqual({
+      submission_id: SUBMISSION_JSON.submission_id,
+      submission_token: SUBMISSION_JSON.submission_token,
+      needs: "Data, làm tại Hà Nội",
+    });
+    expect(byPath(calls, "GET", "/api/v1/public/jobs")).toHaveLength(0);
+
+    await user.click(best);
+    await user.click(screen.getByRole("button", { name: /gửi mã xác thực/i }));
+
+    expect(await screen.findByLabelText(/mã xác thực/i)).toBeInTheDocument();
+    expect((byPath(calls, "POST", "/api/v1/applications/otp")[0].json as { job_id: number }).job_id).toBe(11);
+  });
+
+  it("fallback: báo nhẹ và cho chọn trong các vị trí đang tuyển", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes());
     renderApply(null);
     await fillValid(user);
     await submitUpload(user);
 
-    await user.click(await screen.findByRole("radio", { name: /nhân viên kinh doanh/i }));
-    await user.click(screen.getByRole("button", { name: /gửi mã xác thực/i }));
+    expect(await screen.findByText(/hiện chưa gợi ý được theo hồ sơ của bạn/i)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /nhân viên kinh doanh/i })).toBeInTheDocument();
+    expect(screen.queryByText("Rất phù hợp")).not.toBeInTheDocument();
+  });
 
-    expect(await screen.findByLabelText(/mã xác thực/i)).toBeInTheDocument();
-    expect((byPath(calls, "POST", "/api/v1/applications/otp")[0].json as { job_id: number }).job_id).toBe(12);
-    expect(calls.some((call) => call.path.includes("recommendations") || call.path.includes("job-matches"))).toBe(false);
+  it("Xem tất cả vị trí chuyển sang danh sách đầy đủ", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes({ [MATCHES]: () => jsonResponse({ status: "ok", items: [matchJson({ job_id: 30, title: "Chuyên viên BI" })] }) }));
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    await user.click(await screen.findByRole("button", { name: /xem tất cả vị trí/i }));
+
+    expect(await screen.findByRole("radio", { name: /nhân viên kinh doanh/i })).toBeInTheDocument();
+    expect(screen.queryByText("Chuyên viên BI")).not.toBeInTheDocument();
+  });
+
+  it("lỗi gợi ý: vẫn hiện danh sách tất cả vị trí", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes({ [MATCHES]: () => appError(503, "unavailable", "Tạm thời không khả dụng.") }));
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    expect(await screen.findByText(/chưa tìm được việc làm phù hợp lúc này/i)).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: /nhân viên kinh doanh/i })).toBeInTheDocument();
+  });
+
+  it("phiên nộp hết hạn (403): yêu cầu tải CV lại", async () => {
+    const user = userEvent.setup();
+    stubFlowFetch(happyRoutes({ [MATCHES]: () => appError(403, "invalid_submission", "Phiên nộp hồ sơ đã hết hạn.") }));
+    renderApply(null);
+    await fillValid(user);
+    await submitUpload(user);
+
+    expect(await screen.findByText(/vui lòng tải cv lên lại/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /tải lại cv/i }));
+    expect(screen.getByRole("button", { name: /việc làm phù hợp/i })).toBeInTheDocument();
+  });
+
+  it("đã chọn sẵn tin: không có ô mong muốn, không gọi gợi ý", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFlowFetch(happyRoutes());
+    renderApply(JOB);
+    expect(screen.queryByLabelText(/mong muốn công việc/i)).not.toBeInTheDocument();
+    await fillValid(user);
+    await submitUpload(user);
+
+    await screen.findByLabelText(/mã xác thực/i);
+    expect(byPath(calls, "POST", "/api/v1/public/job-matches")).toHaveLength(0);
   });
 });

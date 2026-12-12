@@ -37,7 +37,8 @@ export interface JobMatchResult {
 }
 
 export interface JobMatchInput {
+  /** Capability returned by the CV upload; the CV itself is not sent again. */
+  submissionId: number;
+  submissionToken: string;
   needs: string;
-  file: File | null;
-  captchaToken: string;
 }

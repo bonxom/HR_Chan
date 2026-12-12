@@ -6,7 +6,6 @@ import { DashboardLayout } from '@/shared/layouts/DashboardLayout';
 // Candidate Portal Features
 import { JobBoard } from '@/features/jobs/JobBoard';
 import { JobDetail } from '@/features/jobs/JobDetail';
-import { JobMatchPage } from '@/features/job-matching/JobMatchPage';
 
 // HR & Interviewer Features
 import { HrDashboardOverview } from '@/features/hr/HrDashboardOverview';
@@ -57,7 +56,6 @@ const browserRouter = createBrowserRouter([
     children: [
       { path: '/', element: <JobBoard /> },
       { path: '/jobs/:id', element: <JobDetail /> },
-      { path: '/goi-y-viec-lam', element: <JobMatchPage /> },
     ],
   },
 

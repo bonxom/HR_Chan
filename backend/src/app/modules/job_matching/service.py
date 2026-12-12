@@ -1,36 +1,36 @@
-"""UC2.03 job suggestions for an anonymous candidate.
+"""UC2.03 job suggestions inside the apply form, before choosing a posting.
 
-Order: per-IP limit (committed at once) -> fields -> server-side CAPTCHA -> optional CV
-checks (type, size, readable text) -> ClamAV -> PII removal -> Agent Rewrite -> query
-embedding -> pgvector top-K over OPEN postings -> one LLM call explaining the top results.
+The candidate has already filled in contact details and uploaded a CV: that upload
+checked format, size and text, scanned the file with ClamAV and verified CAPTCHA. This
+service proves the upload with its capability, then: per-IP limit (committed at once) ->
+read the encrypted CV in memory -> merge it with the typed needs -> PII removal (header
+lines plus the typed name, email and phone) -> Agent Rewrite -> query embedding ->
+pgvector top-K over OPEN postings -> one LLM call explaining the top results.
 
-The CV stays in memory and is never stored or logged. Any AI, budget or configuration
-failure returns the newest open postings instead (``status="fallback"``); internal
-similarities and thresholds are never part of the response.
+Any AI, budget or configuration failure, or an unreadable CV without typed needs,
+returns the newest open postings instead (``status="fallback"``); internal similarities
+and thresholds are never part of the response.
 """
 
 import asyncio
 import logging
-from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.adapters import field_error, field_errors
 from app.core.config import Settings
 from app.core.exceptions import AppError
-from app.integrations.antivirus.client import ScannerUnavailableError, ScanVerdict
-from app.integrations.captcha.client import CaptchaUnavailableError
 from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
 from app.modules.ai_usage.contracts import AiUsageError, CallContext, Operation
+from app.modules.applications.service import ApplicationService
 from app.modules.auth.rate_limits import LimitRule, consume
 from app.modules.auth.tokens import limiter_identifier
-from app.modules.candidates.documents import MAX_CV_BYTES, CvRejected, extract_cv_text
+from app.modules.candidates.documents import extract_cv_text
+from app.modules.candidates.envelope import unpack
 from app.modules.job_matching import repository
 from app.modules.job_matching.rules import (
     MIN_SIMILARITY,
-    NEEDS_MAX,
     build_query_context,
     explanation_context,
     fit_level,
@@ -38,42 +38,19 @@ from app.modules.job_matching.rules import (
     parse_query,
     query_text,
 )
-from app.modules.job_matching.schemas import MatchItemOut, MatchOut
+from app.modules.job_matching.schemas import MatchIn, MatchItemOut, MatchOut
 from app.modules.recruitment.retention import COMPANY_TZ
 
 logger = logging.getLogger(__name__)
 
-MATCH_LIMIT = LimitRule(max_attempts=10, window_seconds=3600)
+MATCH_LIMIT = LimitRule(max_attempts=20, window_seconds=3600)
 SEARCH_K = 10
 MAX_RESULTS = 5
 AI_TIMEOUT_SECONDS = 30.0
 
 
-@dataclass(frozen=True)
-class MatchForm:
-    needs: str | None
-    captcha_token: str | None
-    filename: str | None
-    data: bytes | None
-
-
 class _NoSemanticResult(Exception):
-    """Nothing indexed yet or AI unavailable; answer with open postings."""
-
-
-def _validate(form: MatchForm) -> tuple[str, str, bytes | None]:
-    errors: dict[str, str] = {}
-    needs = " ".join((form.needs or "").split())
-    has_file = form.data is not None and bool(form.filename)
-    if len(needs) > NEEDS_MAX:
-        errors["needs"] = f"Nhu cầu tìm việc tối đa {NEEDS_MAX} ký tự."
-    elif not needs and not has_file:
-        errors["needs"] = "Vui lòng mô tả công việc bạn đang tìm hoặc đính kèm CV."
-    if not (form.captcha_token or "").strip():
-        errors["captcha_token"] = "Vui lòng hoàn thành CAPTCHA."
-    if errors:
-        raise field_errors(errors)
-    return needs, form.captcha_token.strip(), form.data if has_file else None
+    """Nothing indexed yet, nothing to search with, or AI unavailable."""
 
 
 def _item(job, **extra) -> MatchItemOut:
@@ -99,65 +76,34 @@ class JobMatchService:
         await self.session.commit()
         if decision.blocked:
             raise AppError(
-                "Bạn đã tìm việc quá nhiều lần trong một giờ. Vui lòng thử lại sau.",
+                "Bạn đã tìm việc phù hợp quá nhiều lần trong một giờ. Vui lòng thử lại sau.",
                 status_code=429,
                 code="rate_limited",
                 headers={"Retry-After": str(decision.retry_after or 60)},
             )
 
-    async def _verify_captcha(self, captcha, token: str, client_ip: str) -> None:
-        try:
-            human = await captcha.verify(token, client_ip)
-        except CaptchaUnavailableError:
-            raise AppError(
-                "Không kiểm tra được CAPTCHA lúc này. Vui lòng thử lại.",
-                status_code=503,
-                code="captcha_unavailable",
-            ) from None
-        if not human:
-            raise field_error(
-                "captcha_token", "Xác minh CAPTCHA không thành công. Vui lòng thử lại."
-            )
-
     @staticmethod
-    async def _read_cv(data: bytes, filename: str, scanner) -> str:
-        if len(data) > MAX_CV_BYTES:
-            raise AppError(
-                "Tệp CV vượt quá dung lượng tối đa 5 MB.", status_code=413, code="cv_too_large"
-            )
+    async def _read_cv(storage, submission) -> tuple[str | None, list[str]]:
+        """CV text and the typed contact details; the file never leaves memory."""
         try:
-            extracted = await asyncio.to_thread(extract_cv_text, data, filename)
-        except CvRejected as rejection:
-            if rejection.status_code == 413:
-                raise AppError(rejection.message, status_code=413, code="cv_too_large") from None
-            if rejection.status_code == 415:
-                raise AppError(
-                    rejection.message, status_code=415, code="cv_unsupported_type"
-                ) from None
-            raise field_error("file", rejection.message) from None
-        try:
-            verdict = await scanner.scan(data)
-        except ScannerUnavailableError:
-            raise AppError(
-                "Không kiểm tra được an toàn tệp lúc này. Vui lòng thử lại.",
-                status_code=503,
-                code="scanner_unavailable",
-            ) from None
-        if verdict is not ScanVerdict.CLEAN:
-            raise field_error(
-                "file", "Tệp CV không an toàn (phát hiện mã độc) nên không được nhận."
+            data, contact = unpack(await storage.get(submission.cv_storage_key))
+            extracted = await asyncio.to_thread(
+                extract_cv_text, data, submission.cv_original_name or ""
             )
-        return extracted.text
+        except Exception as exc:  # CvRejected, StorageError, EnvelopeFormatError, OSError...
+            logger.warning("CV text unavailable for job matching (%s)", type(exc).__name__)
+            return None, []
+        return extracted.text, [contact.full_name, contact.email, contact.phone]
 
-    async def match(
-        self, form: MatchForm, *, scanner, captcha, llm, embedder, client_ip: str
-    ) -> MatchOut:
+    async def match(self, payload: MatchIn, *, storage, llm, embedder, client_ip: str) -> MatchOut:
         await self._consume_quota(client_ip)
-        needs, token, data = _validate(form)
-        await self._verify_captcha(captcha, token, client_ip)
-        cv_text = await self._read_cv(data, form.filename or "", scanner) if data else None
-        context = build_query_context(needs, cv_text)
-        del cv_text, data
+        submission = await ApplicationService(self.session, self.settings).verified_submission(
+            payload.submission_id, payload.submission_token
+        )
+        needs = " ".join((payload.needs or "").split())
+        cv_text, pii = await self._read_cv(storage, submission)
+        context = build_query_context(needs, cv_text, pii)
+        del cv_text
         today = clock.utcnow().astimezone(COMPANY_TZ).date()
         try:
             return await self._semantic(context, today, llm=llm, embedder=embedder)
@@ -173,7 +119,7 @@ class JobMatchService:
         return MatchOut(status=status, items=[_item(job) for job in jobs])
 
     async def _semantic(self, context: dict, today, *, llm, embedder) -> MatchOut:
-        if llm is None or embedder is None:
+        if llm is None or embedder is None or not (context["needs"] or context["cv"]):
             raise _NoSemanticResult
         with ai_call_context(CallContext("PUBLIC", None)):
             query = parse_query(await llm.rewrite_job_query(context, timeout=AI_TIMEOUT_SECONDS))

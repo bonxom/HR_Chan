@@ -71,10 +71,3 @@ def test_short_but_real_text_is_accepted() -> None:
     from app.modules.candidates.documents import PDF_MIME, _check_text
 
     assert _check_text("Nguyen An", PDF_MIME).text_length == 9
-
-
-async def test_job_match_upload_is_limited_too():
-    from app.core.body_limit import JOB_MATCH_PATH
-
-    status, _ = await _call(JOB_MATCH_PATH, [b""], [(b"content-length", b"99999999")])
-    assert status == 413

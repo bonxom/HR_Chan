@@ -11,6 +11,16 @@ FitLevel = Literal["HIGH", "MEDIUM", "LOW"]
 MatchStatus = Literal["ok", "no_match", "fallback"]
 
 
+class MatchIn(BaseModel):
+    """The submission capability from the CV upload (sent in the body, never in the URL)
+    plus optional free-text job needs merged with the CV."""
+
+    model_config = ConfigDict(extra="forbid")
+    submission_id: int = Field(ge=1, le=9_223_372_036_854_775_807)
+    submission_token: str = Field(min_length=1, max_length=200)
+    needs: str | None = Field(default=None, max_length=1000)
+
+
 class MatchItemOut(BaseModel):
     job_id: int
     title: str

@@ -22,14 +22,12 @@ and embeddings only.
    - Guarded `store_embedding`.
    - `index_open_jobs` and the `embed-open-jobs` worker job.
    - Clear `embedding` on text or criteria changes.
-7. **Service and router.** `POST /api/v1/public/job-matches`, the body limit path, and
-   the fallback paths.
+7. **Service and router.** `POST /api/v1/public/job-matches` with the upload
+   capability, reading the stored CV in memory, and the fallback paths.
 8. **Remove the keyword matcher.** Backend module, route and tests.
-9. **Frontend.**
-   - The `features/job-matching` page and API, the route, and the nav and board links.
-   - `JobDetail ?apply=1`.
-   - Remove the recommendation step from `ApplyModal` and delete
-     `features/recommendations`.
+9. **Frontend.** In `ApplyModal` without a preselected job: the "Mong muốn công việc"
+   field, the "Việc làm phù hợp" button, `MatchResults` after the upload, show-all and
+   fallback. Delete `features/recommendations`.
 10. **Docs.** `.env.example` and `TIEN_DO_DU_AN.md`.
 11. **Verification.** `alembic upgrade`/`downgrade` on the test DB, full `pytest`, ruff,
     `vitest`, `tsc` and `vite build`.

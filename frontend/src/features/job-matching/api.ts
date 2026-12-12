@@ -1,13 +1,17 @@
 import { apiRequest } from '@/shared/services/client';
 import type { JobMatchInput, JobMatchJson, JobMatchResult } from './types';
 
-// Không tự thử lại: mỗi lần gọi dùng một token CAPTCHA và tính vào giới hạn theo IP.
+// Gợi ý việc làm cho CV vừa tải lên (UC2.03); capability nằm trong body, không trên URL.
 export async function findJobMatches(input: JobMatchInput): Promise<JobMatchResult> {
-  const form = new FormData();
-  if (input.needs.trim()) form.append('needs', input.needs.trim());
-  if (input.file) form.append('file', input.file, input.file.name);
-  form.append('captcha_token', input.captchaToken);
-  const data = await apiRequest<JobMatchJson>('/api/v1/public/job-matches', { method: 'POST', body: form });
+  const needs = input.needs.trim();
+  const data = await apiRequest<JobMatchJson>('/api/v1/public/job-matches', {
+    method: 'POST',
+    body: {
+      submission_id: input.submissionId,
+      submission_token: input.submissionToken,
+      ...(needs ? { needs } : {}),
+    },
+  });
   return {
     status: data.status,
     items: data.items.map((item) => ({

@@ -134,3 +134,15 @@ def test_normalize_explanations_bounds_and_ignores_unknown_refs():
     assert len(result["J1"][1][0]) <= 300
     assert "J9" not in result and "J2" not in result
     assert normalize_explanations({"bad": 1}, ["J1"]) == {}
+
+
+def test_query_context_removes_typed_contact_details_everywhere():
+    context = build_query_context(
+        "Gọi Trần Thị Bình qua 0901234567",
+        "Kinh nghiệm\nTrần Thị Bình dẫn dắt nhóm 5 người. Liên hệ binh@mail.test",
+        ["Trần Thị Bình", "binh@mail.test", "0901234567"],
+    )
+    dumped = repr(context)
+    for secret in ("Trần Thị Bình", "binh@mail.test", "0901234567"):
+        assert secret not in dumped
+    assert "dẫn dắt nhóm 5 người" in context["cv"]

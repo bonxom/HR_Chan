@@ -10,27 +10,30 @@ CV that had already been uploaded against the open postings, which caused three 
 - It never used `job_postings.embedding`, even though that column already had an HNSW
   index for OPEN postings.
 
-The new design makes job suggestions their own page on the Candidate Portal, separate
-from the formal application. A candidate describes the job they want, can attach a CV,
-and gets suggested postings with a fit level, reasons and missing requirements.
-Pressing "Ứng tuyển" hands over to the normal application flow (UC2.05).
+The new design keeps suggestions in the CV upload form but runs a semantic pipeline. On
+the job board the candidate presses "Tải CV lên", fills in contact details, uploads a CV,
+optionally describes the job they want, and presses **"Việc làm phù hợp"**. The upload
+creates the submission as before; the form then lists suggested postings with a fit
+level, reasons and missing requirements. Choosing one and pressing "Gửi mã xác thực"
+continues the formal application (UC2.05). With a preselected job (from a job detail
+page) the form keeps "Tải CV lên" and skips suggestions.
 
-Actor: an anonymous candidate. No account is needed and nothing is stored.
+Actor: an anonymous candidate. No account is needed.
 
 ## Flow
 
-`POST /api/v1/public/job-matches` is a multipart request with the fields `needs`,
-`file` (optional) and `captcha_token`:
-
-1. **Admission.** A per-IP limit of 10 requests per hour is committed first. Then the
-   fields are validated: `needs` is at most 1000 characters, and either `needs` or a CV
-   is required. Turnstile is checked last.
-2. **CV (optional).** The file goes through the same checks as the upload flow: size up
-   to 5 MB, PDF/DOCX detected from the content, readable text layer, then a ClamAV scan.
-   The text is used in memory only. It is never stored or logged.
-3. **PII removal.** `strip_cv_header` drops header lines that look like a name, plus
-   lines labelled with personal data such as date of birth, address or gender. It also
-   replaces full dates. `scrub_pii` removes emails, phone numbers and links.
+1. **Intake and validation.** `POST /api/v1/candidates/submissions` (unchanged) checks
+   size up to 5 MB, PDF/DOCX from content, a readable text layer, ClamAV and Turnstile,
+   then stores the CV encrypted. It returns the submission capability.
+2. **Request.** `POST /api/v1/public/job-matches` takes JSON
+   `{submission_id, submission_token, needs?}` (`needs` at most 1000 characters). A
+   per-IP limit of 20 per hour is committed first; an invalid or expired capability is
+   403 `invalid_submission`. The CV is read from the encrypted store and its text
+   extracted in memory only, then merged with `needs`. Nothing new is stored or logged.
+3. **PII removal.** The typed name, email and phone are removed wherever they appear.
+   `strip_cv_header` drops header lines that look like a name, plus lines labelled with
+   personal data such as date of birth, address or gender, and replaces full dates.
+   `scrub_pii` removes other emails, phone numbers and links.
 4. **Agent Rewrite.** `rewrite_job_query` (operation `job_query_rewrite`) returns
    `skills`, `roles`, `experience_years`, `seniority`, preferred locations and work
    modes, and a `search_text`.
@@ -87,21 +90,16 @@ All four new operations go through the AI usage budget:
 | `EMBEDDING_TIMEOUT_SECONDS` | 10 | Per-request deadline. |
 | `JOB_EMBEDDING_INTERVAL_SECONDS` | 120 | Worker sweep interval. |
 
-The page uses the Turnstile action `apply`, so an existing `TURNSTILE_EXPECTED_ACTION`
-keeps working.
-
 ## Frontend
 
-- **Route.** `/goi-y-viec-lam` in `CandidateLayout`. It is linked from the header
-  ("Gợi ý việc làm") and from the JobBoard hero.
-- **Form.** A needs textarea, an optional CV and Turnstile.
-- **Result cards.** Each card shows the fit label (Rất phù hợp / Phù hợp / Có thể phù
-  hợp), "Vì sao phù hợp", "Cần bổ sung", "Xem chi tiết" and "Ứng tuyển".
-- **Fallback.** A short notice and the open postings.
-- **Hand-over.** "Ứng tuyển" opens `/jobs/{id}?apply=1`. `JobDetail` then opens
-  `ApplyModal` for that posting.
-- **Removed.** `ApplyModal` no longer calls the old recommendation API, and
-  `features/recommendations/` was deleted.
+- **Apply form.** Without a preselected job, `ApplyModal` shows an optional "Mong muốn
+  công việc" textarea and the submit button "Việc làm phù hợp".
+- **Suggestions.** After the upload, `MatchResults` shows radio cards with the fit label
+  (Rất phù hợp / Phù hợp / Có thể phù hợp), "Vì sao phù hợp", "Cần bổ sung" and a
+  "Xem chi tiết" link (new tab). "Xem tất cả vị trí đang tuyển" switches to the full list.
+- **Fallback.** `no_match` and `fallback` show a short notice with the open postings; a
+  request error shows the full list; 403 asks to upload the CV again.
+- **Apply.** Choosing a posting and pressing "Gửi mã xác thực" continues the OTP flow.
 
 ## Removed
 
@@ -125,8 +123,9 @@ All tests use fake LLMs and fake embeddings. No real provider is called.
   - Worker indexing.
   - Edits clear vectors.
   - A `PUBLIC` usage row is recorded.
-- **Frontend tests.** The page (multipart request, labels, fallback, errors, apply
-  hand-over), `JobDetail ?apply=1`, and `ApplyModal` without recommendations.
+- **Frontend tests.** `ApplyModal`: the request body, labels, reasons, choosing and
+  sending the OTP, fallback, show-all, errors, 403, and no suggestions with a
+  preselected job.
 
 ## Known Limits
 

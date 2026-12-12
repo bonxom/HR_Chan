@@ -103,20 +103,3 @@ describe("JobDetail", () => {
     expect(screen.getByTestId("apply-modal")).toHaveTextContent("11:Kỹ sư dữ liệu");
   });
 });
-
-describe("JobDetail — đến từ trang gợi ý việc làm", () => {
-  it("?apply=1 mở ngay form ứng tuyển cho đúng tin", async () => {
-    stubFlowFetch({ "GET /api/v1/public/jobs/11": () => jsonResponse(publicJobDetailJson()) });
-    renderDetail("11?apply=1");
-
-    expect(await screen.findByTestId("apply-modal")).toHaveTextContent("11:Kỹ sư dữ liệu");
-  });
-
-  it("không có ?apply thì chưa mở form", async () => {
-    stubFlowFetch({ "GET /api/v1/public/jobs/11": () => jsonResponse(publicJobDetailJson()) });
-    renderDetail();
-
-    await screen.findByRole("heading", { name: "Kỹ sư dữ liệu" });
-    expect(screen.queryByTestId("apply-modal")).not.toBeInTheDocument();
-  });
-});

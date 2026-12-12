@@ -66,12 +66,17 @@ def strip_cv_header(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def build_query_context(needs: str, cv_text: str | None) -> dict:
-    """The only candidate data the Rewrite agent sees: scrubbed needs and CV text."""
+def build_query_context(needs: str, cv_text: str | None, pii: list[str] | None = None) -> dict:
+    """The only candidate data the Rewrite agent sees: scrubbed needs and CV text.
+
+    ``pii`` holds the contact details the candidate typed (name, email, phone) so they
+    are removed wherever they appear, not only in the CV header.
+    """
+    known = [value for value in (pii or []) if value]
     cv = None
     if cv_text:
-        cv = scrub_pii(strip_cv_header(cv_text), [])[:MAX_CV_CHARS]
-    return {"needs": scrub_pii(needs, [])[:NEEDS_MAX], "cv": cv}
+        cv = scrub_pii(strip_cv_header(cv_text), known)[:MAX_CV_CHARS]
+    return {"needs": scrub_pii(needs, known)[:NEEDS_MAX], "cv": cv}
 
 
 def parse_query(raw: object) -> LlmJobQuery:

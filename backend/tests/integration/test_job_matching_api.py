@@ -1,10 +1,11 @@
-"""UC2.03 semantic job suggestions: ``POST /api/v1/public/job-matches``.
+"""UC2.03 job suggestions inside the apply form: ``POST /api/v1/public/job-matches``.
 
-Contract: public multipart (``needs``, optional ``file``, ``captcha_token``). The CV is
-validated, scanned and read in memory only. Response ``{status, items}``: ``ok`` lists at
-most five OPEN, unexpired postings nearest to the rewritten query with a fit level,
-reasons and missing requirements; ``no_match``/``fallback`` list the newest open postings.
-Similarities and thresholds never appear in the response.
+Contract: public JSON ``{submission_id, submission_token, needs?}``. The capability comes
+from the CV upload, which already checked format/size, scanned the file and verified
+CAPTCHA. The CV is read from the encrypted store in memory only. Response
+``{status, items}``: ``ok`` lists at most five OPEN, unexpired postings nearest to the
+rewritten query with a fit level, reasons and missing requirements; ``no_match`` and
+``fallback`` list the newest open postings. Similarities and thresholds never appear.
 """
 
 from datetime import timedelta
@@ -14,16 +15,15 @@ from application_flow_support import (
     apply_cleanup,
     close_job,
     error_code,
-    field_errors,
     flow_cleanup,
     flow_factory,
     frozen_clock,
     insert_open_job,
     rows,
-    scalar,
     set_deadline,
+    upload_ok,
 )
-from cv_samples import PNG_BYTES, make_pdf
+from cv_samples import make_pdf
 from job_match_support import FakeEmbedder, FakeJobMatchLlm
 from sqlalchemy import text
 
@@ -38,12 +38,13 @@ pytestmark = pytest.mark.database
 __all__ = ["apply_cleanup", "flow_cleanup", "flow_factory", "frozen_clock"]
 
 URL = "/api/v1/public/job-matches"
-NEEDS = "Mình tìm việc backend Python, PostgreSQL. Liên hệ an@example.test, 0912345678"
+NEEDS = "Mình muốn làm backend Python. Liên hệ khác: an@example.test, 0912000111"
 CV = (
     "Nguyễn Văn An\n"
     "Email: an.nguyen@example.test | SĐT: 0987 654 321\n"
     "Ngày sinh: 01/02/1998\n\n"
     "KINH NGHIỆM\n3 năm Python backend, PostgreSQL tại Công ty ABC.\n"
+    "Tham khảo: anh Nguyễn Văn An đã dẫn dắt nhóm, gọi 0912345678.\n"
 )
 
 
@@ -75,12 +76,24 @@ async def app_with(flow_factory, *, llm=None, embedder=None, **kwargs):
     )
 
 
-async def post(client, *, needs=NEEDS, file=None, captcha="captcha-pass"):
-    data = {
-        key: value for key, value in {"needs": needs, "captcha_token": captcha}.items() if value
+async def upload_cv(app, body=CV):
+    return await upload_ok(
+        app.client,
+        full_name="Nguyễn Văn An",
+        phone="0912345678",
+        file=("cv.pdf", make_pdf(body), "application/pdf"),
+    )
+
+
+async def post(app, submission=None, *, needs=NEEDS):
+    submission = submission or await upload_cv(app)
+    body = {
+        "submission_id": submission["submission_id"],
+        "submission_token": submission["submission_token"],
     }
-    files = {"file": file} if file is not None else None
-    return await client.post(URL, data=data, files=files)
+    if needs is not None:
+        body["needs"] = needs
+    return await app.client.post(URL, json=body)
 
 
 async def test_ranks_open_jobs_by_meaning_with_reasons_and_no_scores(
@@ -91,7 +104,7 @@ async def test_ranks_open_jobs_by_meaning_with_reasons_and_no_scores(
     assert await index_open_jobs(session_factory, embedder) == 3
     app = await app_with(flow_factory, llm=llm, embedder=embedder)
 
-    response = await post(app.client)
+    response = await post(app)
 
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
@@ -113,23 +126,42 @@ async def test_ranks_open_jobs_by_meaning_with_reasons_and_no_scores(
     assert embedder.calls[-1][1] == "query_embedding"
 
 
-async def test_cv_is_read_in_memory_scrubbed_and_never_stored(flow_factory, session_factory, jobs):
+async def test_cv_and_needs_are_merged_without_personal_data(flow_factory, session_factory, jobs):
     embedder, llm = FakeEmbedder(), FakeJobMatchLlm()
     await index_open_jobs(session_factory, embedder)
     app = await app_with(flow_factory, llm=llm, embedder=embedder)
-    before = await scalar(session_factory, "SELECT count(*) FROM cv_submissions")
+    submission = await upload_cv(app)
+    stored = len(app.minio.raw_objects("hr-chan-cvs"))
 
-    response = await post(app.client, needs=None, file=("cv.pdf", make_pdf(CV), "application/pdf"))
+    response = await post(app, submission)
 
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "ok"
-    assert app.scanner.scanned, "CV must be scanned"
     sent = llm.contexts[0]
-    assert "Python backend" in sent["cv"]
-    for secret in ("Nguyễn Văn An", "an.nguyen@example.test", "0987 654 321", "01/02/1998"):
-        assert secret not in repr(sent)
-    assert await scalar(session_factory, "SELECT count(*) FROM cv_submissions") == before
-    assert app.minio.raw_objects("hr-chan-cvs") == {}
+    assert "Python backend" in sent["cv"] and "backend Python" in sent["needs"]
+    for secret in (
+        "Nguyễn Văn An",
+        "an.nguyen@example.test",
+        "0987 654 321",
+        "01/02/1998",
+        "0912345678",
+        "an@example.test",
+        "0912000111",
+        "ung.vien@example.test",
+    ):
+        assert secret not in repr(sent), secret
+    # Matching reads the uploaded CV; it never writes another copy.
+    assert len(app.minio.raw_objects("hr-chan-cvs")) == stored
+
+
+async def test_needs_are_optional(flow_factory, session_factory, jobs):
+    embedder, llm = FakeEmbedder(), FakeJobMatchLlm()
+    await index_open_jobs(session_factory, embedder)
+    app = await app_with(flow_factory, llm=llm, embedder=embedder)
+
+    body = (await post(app, needs=None)).json()
+
+    assert body["status"] == "ok"
+    assert llm.contexts[0]["needs"] == ""
 
 
 async def test_only_open_unexpired_postings_are_suggested(flow_factory, session_factory, jobs):
@@ -140,7 +172,7 @@ async def test_only_open_unexpired_postings_are_suggested(flow_factory, session_
     await set_deadline(session_factory, accountant.id, company_today() - timedelta(days=1))
     app = await app_with(flow_factory, llm=FakeJobMatchLlm(), embedder=embedder)
 
-    body = (await post(app.client)).json()
+    body = (await post(app)).json()
 
     assert [item["job_id"] for item in body["items"]] == [marketing.id]
 
@@ -153,7 +185,7 @@ async def test_nothing_similar_enough_lists_open_jobs(flow_factory, session_fact
     )
     app = await app_with(flow_factory, llm=llm, embedder=embedder)
 
-    body = (await post(app.client, needs="Tài xế xe tải")).json()
+    body = (await post(app, needs="Tài xế xe tải")).json()
 
     assert body["status"] == "no_match"
     assert len(body["items"]) == 3
@@ -184,7 +216,7 @@ async def test_ai_failures_fall_back_to_newest_open_jobs(
     adapters = {"llm": None, "embedder": FakeEmbedder(), **failure}
     app = await app_with(flow_factory, **adapters)
 
-    response = await post(app.client)
+    response = await post(app)
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -196,7 +228,7 @@ async def test_ai_failures_fall_back_to_newest_open_jobs(
 
 async def test_no_indexed_postings_falls_back(flow_factory, jobs):
     app = await app_with(flow_factory, llm=FakeJobMatchLlm(), embedder=FakeEmbedder())
-    body = (await post(app.client)).json()
+    body = (await post(app)).json()
     assert body["status"] == "fallback" and len(body["items"]) == 3
 
 
@@ -206,46 +238,30 @@ async def test_failed_explanations_still_return_suggestions(flow_factory, sessio
     llm = FakeJobMatchLlm(explain_error=ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT))
     app = await app_with(flow_factory, llm=llm, embedder=embedder)
 
-    body = (await post(app.client)).json()
+    body = (await post(app)).json()
 
     assert body["status"] == "ok"
     assert body["items"][0]["fit_level"] == "HIGH"
     assert all(item["reasons"] == [] for item in body["items"])
 
 
-async def test_input_validation(flow_factory, jobs):
+async def test_requires_a_valid_upload_capability(flow_factory, jobs):
     app = await app_with(flow_factory, llm=FakeJobMatchLlm(), embedder=FakeEmbedder())
+    submission = await upload_cv(app)
 
-    empty = await post(app.client, needs=None)
-    assert empty.status_code == 422
-    assert "needs" in field_errors(empty)
+    forged = await post(app, {**submission, "submission_token": "forged-token"})
+    assert forged.status_code == 403 and error_code(forged) == "invalid_submission"
 
-    too_long = await post(app.client, needs="x" * 1001)
-    assert too_long.status_code == 422 and "needs" in field_errors(too_long)
-
-    image = await post(app.client, file=("cv.png", PNG_BYTES, "image/png"))
-    assert image.status_code == 415 and error_code(image) == "cv_unsupported_type"
-
-    no_captcha = await post(app.client, captcha=None)
-    assert no_captcha.status_code == 422 and "captcha_token" in field_errors(no_captcha)
-
-    app.captcha.result = False
-    rejected = await post(app.client)
-    assert rejected.status_code == 422 and "captcha_token" in field_errors(rejected)
-
-
-async def test_infected_cv_is_rejected(flow_factory, jobs):
-    app = await app_with(flow_factory, llm=FakeJobMatchLlm(), embedder=FakeEmbedder())
-    app.scanner.verdict = "INFECTED"
-    response = await post(app.client, file=("cv.pdf", make_pdf(CV), "application/pdf"))
-    assert response.status_code == 422 and "file" in field_errors(response)
+    too_long = await post(app, submission, needs="x" * 1001)
+    assert too_long.status_code == 422
 
 
 async def test_rate_limited_per_ip(flow_factory, jobs):
     app = await app_with(flow_factory, client_ip="203.0.113.9")
-    for _ in range(10):
-        assert (await post(app.client)).status_code == 200
-    blocked = await post(app.client)
+    submission = await upload_cv(app)
+    for _ in range(20):
+        assert (await post(app, submission)).status_code == 200
+    blocked = await post(app, submission)
     assert blocked.status_code == 429 and error_code(blocked) == "rate_limited"
 
 
