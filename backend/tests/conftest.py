@@ -36,6 +36,17 @@ AUTH_TABLES = (
 TEST_ORIGIN = "http://localhost:5173"
 
 
+@pytest.fixture
+async def usage_env(clean_database, session_factory, admin_account, monkeypatch):
+    from datetime import UTC, datetime
+
+    from integration.ai_usage_support import UsageEnvironment
+
+    now = datetime(2026, 12, 8, 12, tzinfo=UTC)
+    monkeypatch.setattr("app.core.clock.utcnow", lambda: now)
+    return UsageEnvironment(session_factory, now, admin_account.id)
+
+
 def _test_database_url() -> str:
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
@@ -86,6 +97,7 @@ async def clean_database(
     them; they are seeded again (idempotently) before each database test because every
     account email now goes through the outbox.
     """
+    from app.modules.ai_usage.seeds import seed_ai_usage_policy
     from app.modules.notifications.seeds import seed_email_templates
 
     async with session_factory() as seed:
@@ -104,9 +116,16 @@ async def clean_database(
             )
         )
         await seed_email_templates(seed)
+        await seed_ai_usage_policy(seed)
         await seed.commit()
     yield
     async with session_factory() as cleanup:
+        await cleanup.execute(
+            text(
+                "TRUNCATE ai_usage_calls, ai_price_overrides, ai_usage_policy, "
+                "ai_price_revisions, ai_budget_periods"
+            )
+        )
         await cleanup.execute(text(f"TRUNCATE TABLE {', '.join(AUTH_TABLES)} CASCADE"))
         await cleanup.commit()
 

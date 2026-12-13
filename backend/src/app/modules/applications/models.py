@@ -96,6 +96,7 @@ class Application(Base):
     ai_result: Mapped[dict | None] = mapped_column(JSONB)
     ai_attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     ai_next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_budget_waiting_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_claim_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     ai_claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_failure_reason: Mapped[str | None] = mapped_column(Text)

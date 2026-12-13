@@ -7,8 +7,20 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from ai_usage_unit_support import RecordingMeter
 
+from app.integrations.llm.metering import ai_call_context
+from app.modules.ai_usage.contracts import CallContext, Capability
 from app.modules.applications.screening_contracts import ParsedCv, ReasonCode, ScoringContext
+
+CAP = Capability("deepseek_flash_text", 1048576, 16384, "max_tokens", True)
+
+
+@pytest.fixture(autouse=True)
+def usage_context():
+    with ai_call_context(CallContext("WORKER", None)):
+        yield
+
 
 CV = "Python\n  ＡＰＩ engineering"
 PROFILE = {"education": [], "skills": ["Python"], "experience": [], "certificates": []}
@@ -64,6 +76,8 @@ def adapter(handler, **options):
         "fake-secret",
         "screen-model",
         transport=httpx.MockTransport(handler),
+        meter=RecordingMeter(),
+        capability=CAP,
         **options,
     )
 
@@ -333,7 +347,12 @@ async def test_reuses_client_and_closes_transport_once():
 
     transport = Transport(lambda request: httpx.Response(200, json=completion(json.dumps(PROFILE))))
     llm = OpenAICompatibleScreeningLLM(
-        "https://provider.example.test/v1", "fake", "m", transport=transport
+        "https://provider.example.test/v1",
+        "fake",
+        "m",
+        transport=transport,
+        meter=RecordingMeter(),
+        capability=CAP,
     )
     await llm.parse_cv(CV)
     await llm.parse_cv(CV)

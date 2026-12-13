@@ -32,6 +32,7 @@ its handoffs and open decisions before writing a feature spec.
 | [Authentication](guides/authentication.md) | Identities, sessions, CSRF, email, audit, and operations |
 | [Authentication decision](architecture/decisions/2026-11-15-stateful-jwt-authentication.md) | Why stateful JWT sessions were chosen |
 | [Local development](guides/local-development.md) | Setup, ports, environment, migrations, and Docker |
+| [CI/CD and deployment](guides/deployment.md) | GitHub Actions CI/CD, Docker Hub publishing, and self-hosted deployment |
 
 ## Work Records and Templates
 

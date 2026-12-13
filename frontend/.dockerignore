@@ -2,3 +2,12 @@ node_modules
 dist
 .env
 .env.*
+.git
+.gitignore
+test-results
+playwright-report
+tests
+playwright.config.ts
+playwright.ai-usage.config.ts
+*.log
+.DS_Store

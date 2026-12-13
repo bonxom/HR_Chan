@@ -41,7 +41,13 @@ export function isOverdue(application: Pick<ApplicationSummary, "status" | "revi
 }
 
 /** Total AI score, or a label when there is none (never shows a fake 0). */
-export function ScoreCell({ application }: { application: Pick<ApplicationSummary, "aiTotalScore" | "aiStatus"> }) {
+export function ScoreCell({ application }: { application: Pick<ApplicationSummary, "aiTotalScore" | "aiStatus" | "aiBudgetWaitingSince" | "aiTemporarilyUnavailable"> }) {
+  if (application.aiStatus === 'PENDING' && application.aiTemporarilyUnavailable) {
+    return <span className="text-xs font-semibold text-slate-500">AI tạm thời chưa sẵn sàng</span>;
+  }
+  if (application.aiStatus === 'PENDING' && application.aiBudgetWaitingSince) {
+    return <span className="text-xs font-semibold text-amber-700">Chờ ngân sách AI</span>;
+  }
   if (application.aiTotalScore === null) {
     const label = application.aiStatus === "SCORED" ? "Chưa có điểm" : AI_STATUS_LABELS[application.aiStatus];
     return <span className="text-xs font-semibold text-slate-500">{label}</span>;

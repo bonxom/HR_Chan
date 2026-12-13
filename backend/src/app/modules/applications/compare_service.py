@@ -16,7 +16,9 @@ from app.core import clock
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.core.pii import scrub_tree
+from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
+from app.modules.ai_usage.contracts import CallContext
 from app.modules.applications.compare_schemas import (
     ASSESSMENT_MAX,
     LABELS,
@@ -261,9 +263,10 @@ class ApplicationCompareService:
 
         timeout = min(self.settings.llm_timeout_seconds, INTERACTIVE_TIMEOUT_SECONDS)
         try:
-            comparison = normalize_comparison(
-                await self.llm.compare_candidates(context, timeout=timeout), labels
-            )
+            with ai_call_context(CallContext("API", actor_id)):
+                comparison = normalize_comparison(
+                    await self.llm.compare_candidates(context, timeout=timeout), labels
+                )
         except ScreeningProviderError as exc:
             logger.warning("Candidate comparison provider failure (%s)", exc.reason.value)
             if exc.reason is ReasonCode.INVALID_AI_OUTPUT:

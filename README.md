@@ -27,18 +27,19 @@ you need to keep.
 ### 1. Services and configuration
 
 Create local configuration files only if they do not already exist, then start
-PostgreSQL, the Mailpit capture mailbox and the ClamAV virus scanner (its first start
-downloads signatures and can take several minutes):
+PostgreSQL, MinIO (CV object storage), the Mailpit capture mailbox and the ClamAV
+virus scanner (its first start downloads signatures and can take several minutes):
 
 ```sh
 cp -n backend/.env.example backend/.env
 cp -n frontend/.env.example frontend/.env
 docker compose up -d --wait db
+docker compose up -d minio
 docker compose --profile mail --profile scan up -d
 ```
 
-Generate independent secrets (at least 32 characters each) and the CV storage
-directory. Values appended later in `backend/.env` override the empty placeholders
+Generate independent secrets (at least 32 characters each) and configure MinIO
+object storage. Values appended later in `backend/.env` override the empty placeholders
 from the example. Keep them stable: changing `CV_ENCRYPTION_KEY` makes stored CVs
 unreadable, and changing `OUTBOX_ENCRYPTION_KEY` makes queued mail undeliverable.
 
@@ -48,8 +49,13 @@ for name in JWT_SECRET LIMITER_SECRET OUTBOX_ENCRYPTION_KEY CV_ENCRYPTION_KEY \
   SUBMISSION_TOKEN_SECRET OTP_SECRET; do
   printf '%s=%s\n' "$name" "$(openssl rand -base64 48)" >> .env
 done
-mkdir -p .local/cv
-printf 'CV_STORAGE_DIR=%s\n' "$(cd .local/cv && (pwd -W 2>/dev/null || pwd))" >> .env
+cat >> .env <<'EOF'
+MINIO_ENDPOINT=127.0.0.1:9100
+MINIO_ACCESS_KEY=hr_chan_minio
+MINIO_SECRET_KEY=local_dev_only_minio
+MINIO_BUCKET=hr-chan-cvs
+MINIO_SECURE=false
+EOF
 cd ..
 ```
 
@@ -61,8 +67,10 @@ printf 'TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\nTURNSTILE_EXPE
 printf 'VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA\n' >> frontend/.env
 ```
 
-Never commit `.env` files. `backend/.local/` (CV files and the development calendar
-file) is ignored by Git.
+Never commit `.env` files. `backend/.local/` (the development calendar file) is
+ignored by Git. MinIO Console is available at `http://127.0.0.1:9101` (configurable
+via `MINIO_API_PORT` / `MINIO_CONSOLE_PORT`). To migrate pre-existing local encrypted
+CVs into MinIO, run `cd backend && uv run python -m app.cli migrate-local-cvs --source /path/to/.local/cv`.
 
 ### 2. Backend
 
@@ -138,22 +146,29 @@ Do not stop another service to free port 5432.
 | Area | Status |
 | --- | --- |
 | Login, sessions, password flows, Admin accounts and audit log | Real API |
+| Admin AI Usage (`/app/admin/ai-usage`) | Real API: token/cache history, internal USD prices, shared $100 monthly budget, reservations and automatic admission blocking |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
 | Job recommendations after a CV upload (UC2.03, `POST /api/v1/recommendations`) | Real API with a **deterministic keyword matcher** over the CV text (top 5 above `recommendation_threshold`, default 40), not an AI model |
 | CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
 | HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |
+| HR reports (`/app/hr/reports`): AI screening effectiveness, recruitment funnel, and audited Excel/PDF export | Real API (`/api/v1/reports/*`); probation tab (`UC1.14`) remains MOCK |
 | Interview schedule (HR), assigned interviews & grading (Interviewer), HR reschedule/cancel (`/api/v1/interviews`) | Real API; the worker advances started interviews and emails daily overdue digests |
 | Candidate responses at `/r/{token}` (interview confirm/decline/reschedule, talent-pool consent) | Real API |
 | Google Calendar/Meet | Development fake stored in `FAKE_GOOGLE_DB_PATH`; no real Google events |
 | Consent withdrawal | Not implemented |
-| Other workspace screens (probation, reports; marked MOCK) | Bundled demonstration data |
+| Other workspace screens (probation; marked MOCK) | Bundled demonstration data |
 
 Screens marked MOCK are not backed by protected APIs; authentication and
 authorization apply to their navigation only.
 
 ## Documentation
+
+Model token bounds are discovered automatically from the provider/proxy and shown
+as read-only information in Admin AI Usage. No token-bound env settings are needed.
+See [AI usage and budget operations](docs/guides/local-development.md#ai-usage-and-budget)
+for activation, default prices, unknown usage and screening pause/resume.
 
 See the [documentation index](docs/README.md) for the workflow, conventions,
 architecture, and templates. The

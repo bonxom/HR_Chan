@@ -1,130 +1,266 @@
-import React from 'react';
-import { Download, TrendingUp, Sparkles, CheckCircle2 } from 'lucide-react';
-import { Button } from '../../shared/components/ui/Button';
-import { Card } from '../../shared/components/ui/Card';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
-import { showToast } from '../../shared/components/ui/Toast';
+import React, { useEffect, useMemo, useState } from "react";
+import { Download, RefreshCw, Sparkles, TrendingUp, CheckCircle2 } from "lucide-react";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { Button } from "@/shared/components/ui/Button";
+import { MockDataBadge } from "@/shared/components/ui/MockDataIndicator";
+import { showToast } from "@/shared/components/ui/Toast";
+import { AiScreeningReportView } from "./AiScreeningReportView";
+import { exportReport } from "./api";
+import { fallbackExportFilename, shiftIsoDate, todayVietnamIso, validateDateRange } from "./format";
+import { ProbationMockView } from "./ProbationMockView";
+import { useAiScreeningReport, useFunnelReport, useReportFilters } from "./queries";
+import { RecruitmentFunnelReportView } from "./RecruitmentFunnelReportView";
+import { ReportFiltersBar } from "./ReportFiltersBar";
+import type { BreakdownGroupBy, ExportFormat, ReportFilterParams, ReportTab } from "./types";
+
+function initialFilters(): ReportFilterParams {
+  const toDate = todayVietnamIso();
+  return {
+    fromDate: shiftIsoDate(toDate, -29),
+    toDate,
+    departmentId: null,
+    jobId: null,
+    criteriaSetId: null,
+    groupBy: "job",
+  };
+}
 
 export const ReportsPage: React.FC = () => {
-  const handleExport = (format: 'Excel' | 'PDF') => {
-    showToast({
-      type: 'success',
-      title: 'Đang xuất báo cáo tổng hợp',
-      message: `Báo cáo dạng ${format} đã được tạo và ghi nhận vào nhật ký kiểm toán.`,
+  const { authorized } = useAuth();
+  const [activeTab, setActiveTab] = useState<ReportTab>("ai-screening");
+  const [filters, setFilters] = useState<ReportFilterParams>(initialFilters);
+  const [defaultsApplied, setDefaultsApplied] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
+  const [exportError, setExportError] = useState<{ format: ExportFormat; message: string } | null>(
+    null,
+  );
+
+  const filtersQuery = useReportFilters();
+
+  useEffect(() => {
+    if (!defaultsApplied && filtersQuery.data) {
+      setFilters((prev) => ({
+        ...prev,
+        fromDate: filtersQuery.data.default_from_date,
+        toDate: filtersQuery.data.default_to_date,
+      }));
+      setDefaultsApplied(true);
+    }
+  }, [defaultsApplied, filtersQuery.data]);
+
+  const dateValidationError = useMemo(
+    () => validateDateRange(filters.fromDate, filters.toDate),
+    [filters.fromDate, filters.toDate],
+  );
+  const filtersValid = dateValidationError === null;
+
+  const aiQuery = useAiScreeningReport(filters, activeTab === "ai-screening" && filtersValid);
+  const funnelQuery = useFunnelReport(filters, activeTab === "funnel" && filtersValid);
+
+  const activeTotalApplications =
+    activeTab === "ai-screening"
+      ? (aiQuery.data?.summary.total_applications ?? 0)
+      : activeTab === "funnel"
+        ? (funnelQuery.data?.summary.total_applications ?? 0)
+        : 0;
+
+  const exportDisabled =
+    activeTab === "probation" ||
+    !filtersValid ||
+    exportingFormat !== null ||
+    activeTotalApplications === 0 ||
+    (activeTab === "ai-screening" && (aiQuery.isLoading || Boolean(aiQuery.error))) ||
+    (activeTab === "funnel" && (funnelQuery.isLoading || Boolean(funnelQuery.error)));
+
+  const handleReset = () => {
+    const defFrom = filtersQuery.data?.default_from_date ?? shiftIsoDate(todayVietnamIso(), -29);
+    const defTo = filtersQuery.data?.default_to_date ?? todayVietnamIso();
+    setFilters({
+      fromDate: defFrom,
+      toDate: defTo,
+      departmentId: null,
+      jobId: null,
+      criteriaSetId: null,
+      groupBy: "job",
     });
+    setExportError(null);
   };
 
+  const handleGroupByChange = (next: BreakdownGroupBy) => {
+    setFilters((prev) => ({ ...prev, groupBy: next }));
+  };
+
+  const handleExport = async (format: ExportFormat) => {
+    if (activeTab === "probation") return;
+    setExportError(null);
+    setExportingFormat(format);
+    try {
+      const reportType = activeTab;
+      const result = await authorized((token) => exportReport(token, reportType, format, filters));
+      const filename =
+        result.filename ??
+        fallbackExportFilename(reportType, format, filters.fromDate, filters.toDate);
+      const url = URL.createObjectURL(result.blob);
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      showToast({
+        type: "success",
+        title: "Xuất báo cáo thành công",
+        message: `Đã tải xuống ${filename} và ghi nhận vào nhật ký kiểm toán.`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Không thể xuất tệp báo cáo. Vui lòng thử lại.";
+      setExportError({ format, message });
+      showToast({
+        type: "error",
+        title: "Xuất báo cáo thất bại",
+        message,
+      });
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const tabs: { key: ReportTab; label: string; icon: typeof Sparkles; isMock?: boolean }[] = [
+    { key: "ai-screening", label: "Hiệu quả chấm điểm AI", icon: Sparkles },
+    { key: "funnel", label: "Phễu tuyển dụng", icon: TrendingUp },
+    { key: "probation", label: "Hiệu quả thử việc", icon: CheckCircle2, isMock: true },
+  ];
+
   return (
-    <div className="space-y-6">
-      <MockDataBanner description="Các số liệu phễu tuyển dụng, sàng lọc AI, thử việc và xuất báo cáo hiện là dữ liệu tĩnh giả lập." />
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900">Báo cáo &amp; Phân tích Tuyển dụng</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Số liệu thống kê phễu tuyển dụng, mức độ chuẩn hóa của mô hình AI và hiệu quả thử việc (UC1.11 &mdash; UC1.15).
+          <h2 className="text-xl font-extrabold text-ink">Báo cáo &amp; Phân tích Tuyển dụng</h2>
+          <p className="mt-1 text-xs text-ink-subtle">
+            Đánh giá hiệu quả chấm điểm AI, phân tích phễu tuyển dụng theo thời gian thực và xuất
+            báo cáo Excel/PDF có kiểm toán (UC1.11 – UC1.15).
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => handleExport('Excel')} leftIcon={<Download className="w-3.5 h-3.5" />}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportDisabled}
+            isLoading={exportingFormat === "xlsx"}
+            onClick={() => void handleExport("xlsx")}
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+          >
             Xuất Excel (.xlsx)
           </Button>
-          <Button size="sm" onClick={() => handleExport('PDF')} leftIcon={<Download className="w-3.5 h-3.5" />}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={exportDisabled}
+            isLoading={exportingFormat === "pdf"}
+            onClick={() => void handleExport("pdf")}
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+          >
             Xuất PDF
           </Button>
         </div>
       </div>
 
-      {/* Recruitment Funnel (UC1.12) */}
-      <Card className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">Phễu Tuyển dụng Toàn diện (Recruitment Funnel)</h3>
-          </div>
-          <span className="text-xs text-slate-400 font-medium">Khoảng thời gian: 30 ngày gần nhất</span>
-        </div>
-
-        <div className="space-y-3 pt-2">
-          {[
-            { stage: '1. Gửi hồ sơ ban đầu (CV Submission)', count: 42, pct: '100%', color: 'bg-slate-700' },
-            { stage: '2. Nộp hồ sơ chính thức (Xác thực OTP)', count: 35, pct: '83.3%', color: 'bg-emerald-800' },
-            { stage: '3. Được mời phỏng vấn (AI & HR duyệt)', count: 18, pct: '51.4%', color: 'bg-emerald-600' },
-            { stage: '4. Đã tham gia phỏng vấn', count: 15, pct: '83.3%', color: 'bg-teal-600' },
-            { stage: '5. Đạt kết quả phỏng vấn', count: 8, pct: '53.3%', color: 'bg-teal-500' },
-            { stage: '6. Đồng ý lời mời thử việc & Cấp tài khoản', count: 6, pct: '75.0%', color: 'bg-sky-500' },
-            { stage: '7. Đạt thử việc chính thức', count: 5, pct: '83.3%', color: 'bg-indigo-600' },
-          ].map((item, idx) => (
-            <div key={idx} className="space-y-1">
-              <div className="flex justify-between text-xs font-semibold text-slate-700">
-                <span>{item.stage}</span>
-                <span className="font-mono">
-                  {item.count} ứng viên <span className="text-slate-400 font-normal">({item.pct})</span>
-                </span>
-              </div>
-              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                <div className={`h-full ${item.color} rounded-full transition-all`} style={{ width: item.pct }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* Two Column Analytics (AI Accuracy & Probation metrics) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* AI Screening Accuracy (UC1.13) */}
-        <Card className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">Thống kê Sàng lọc AI (UC1.13)</h3>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Tỷ lệ tự động mời phỏng vấn (&ge; 80đ):</span>
-              <span className="font-extrabold text-emerald-700 text-sm">48.6%</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Tỷ lệ chuyển HR xem xét thủ công:</span>
-              <span className="font-extrabold text-amber-700 text-sm">51.4%</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Mức độ tương thích giữa AI và HR:</span>
-              <span className="font-extrabold text-teal-700 text-sm">88.5%</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Thời gian trung bình từ nộp đến mời PV:</span>
-              <span className="font-extrabold text-slate-900 text-sm">1.8 giờ</span>
-            </div>
-          </div>
-        </Card>
-
-        {/* Probation Success Metrics (UC1.14) */}
-        <Card className="space-y-4">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-teal-600" />
-            <h3 className="text-sm font-bold text-slate-900">Hiệu quả Thử việc (UC1.14)</h3>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Tỷ lệ Đạt thử việc chính thức:</span>
-              <span className="font-extrabold text-teal-700 text-sm">83.3%</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Tỷ lệ nộp task đúng hạn:</span>
-              <span className="font-extrabold text-emerald-700 text-sm">92.0%</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Số task trung bình mỗi đợt thử việc:</span>
-              <span className="font-extrabold text-slate-900 text-sm">8 task</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-              <span className="text-slate-600">Thời gian thử việc trung bình:</span>
-              <span className="font-extrabold text-slate-900 text-sm">60 ngày</span>
-            </div>
-          </div>
-        </Card>
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Loại báo cáo tuyển dụng"
+        className="flex flex-wrap gap-1.5 border-b border-line pb-2"
+      >
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const selected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => {
+                setActiveTab(tab.key);
+                setExportError(null);
+              }}
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-control px-3.5 py-2 text-xs font-semibold transition-colors ${
+                selected
+                  ? "bg-brand text-white shadow-sm"
+                  : "bg-white/70 text-ink-muted hover:bg-white hover:text-ink"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+              {tab.isMock && <MockDataBadge variant="sidebar" />}
+            </button>
+          );
+        })}
       </div>
+
+      {exportError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-ink/20 bg-danger-soft px-4 py-3 text-xs text-danger-ink"
+        >
+          <span>
+            <strong>Lỗi xuất báo cáo:</strong> {exportError.message}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleExport(exportError.format)}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Thử xuất lại
+          </Button>
+        </div>
+      )}
+
+      {activeTab !== "probation" && (
+        <ReportFiltersBar
+          value={filters}
+          options={filtersQuery.data}
+          showCriteriaVersion={activeTab === "ai-screening"}
+          onChange={(next) => {
+            setFilters(next);
+            setExportError(null);
+          }}
+          onReset={handleReset}
+        />
+      )}
+
+      {activeTab === "ai-screening" && (
+        <AiScreeningReportView
+          report={aiQuery.data}
+          isLoading={aiQuery.isLoading}
+          error={aiQuery.error instanceof Error ? aiQuery.error : null}
+          canGroupByCriteriaVersion={filters.jobId !== null}
+          groupBy={filters.groupBy}
+          onGroupByChange={handleGroupByChange}
+          onRetry={() => void aiQuery.refetch()}
+        />
+      )}
+
+      {activeTab === "funnel" && (
+        <RecruitmentFunnelReportView
+          report={funnelQuery.data}
+          isLoading={funnelQuery.isLoading}
+          error={funnelQuery.error instanceof Error ? funnelQuery.error : null}
+          onRetry={() => void funnelQuery.refetch()}
+        />
+      )}
+
+      {activeTab === "probation" && <ProbationMockView />}
     </div>
   );
 };

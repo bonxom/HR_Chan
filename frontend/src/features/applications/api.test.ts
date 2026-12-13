@@ -43,6 +43,8 @@ describe("listApplications", () => {
       submittedAt: "2026-11-27T00:25:19.606934+00:00",
       status: "PENDING_HR_REVIEW",
       aiStatus: "SCORED",
+      aiBudgetWaitingSince: null,
+      aiTemporarilyUnavailable: false,
       aiTotalScore: 43.4,
       reviewDueAt: "2026-12-04T10:30:00+00:00",
       emailIssue: null,

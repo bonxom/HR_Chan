@@ -51,6 +51,18 @@ def get_llm(request: Request):
 get_job_draft_llm = get_llm
 
 
+def get_ai_usage_admin_service(request: Request):
+    return request.app.state.ai_usage_admin_service
+
+
+def get_ai_usage_reporting_service(request: Request):
+    from app.modules.ai_usage.reporting import AiUsageReportingService
+
+    return AiUsageReportingService(
+        request.app.state.session_factory, request.app.state.ai_usage_meter
+    )
+
+
 def field_error(field: str, message: str) -> RequestValidationError:
     """422 in FastAPI's default shape, with the field last in ``loc`` and a Vietnamese msg.
 

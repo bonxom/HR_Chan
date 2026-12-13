@@ -21,6 +21,49 @@ pytestmark = pytest.mark.database
 __all__ = ["apply_cleanup", "flow", "flow_cleanup", "flow_factory", "frozen_clock"]
 
 
+async def test_rescoring_preserves_hr_note_and_existing_review_deadline(flow, session_factory):
+    from app.modules.applications.worker import screen_due_batch
+
+    app_id = await queued_application(flow, session_factory)
+    due = datetime.now(UTC) + timedelta(days=2)
+    async with session_factory.begin() as session:
+        row = await session.get(Application, app_id)
+        row.hr_note = "HR follow-up note"
+        row.review_due_at = due
+    assert await screen_due_batch(session_factory, flow.storage, ScriptedLLM(), flow.settings) == 1
+    async with session_factory() as session:
+        row = await session.get(Application, app_id)
+        assert row.hr_note == "HR follow-up note"
+        assert row.review_due_at == due
+
+
+async def test_hr_retry_reuses_parsed_cv_and_finishes_with_new_scores(flow, session_factory):
+    from test_application_ai_retry import Admission
+
+    from app.integrations.llm.screening import ScreeningProviderError
+    from app.modules.applications.review_service import ApplicationReviewService
+    from app.modules.applications.screening_contracts import ReasonCode
+    from app.modules.applications.worker import screen_due_batch
+    from app.modules.recruitment.models import JobPosting
+
+    app_id = await queued_application(flow, session_factory)
+    llm = ScriptedLLM(errors=[ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT)])
+    assert await screen_due_batch(session_factory, flow.storage, llm, flow.settings) == 1
+    async with session_factory() as session:
+        row = await session.get(Application, app_id)
+        assert row.ai_status == "NEEDS_REVIEW"
+        actor = (await session.get(JobPosting, row.job_id)).created_by
+        version = row.version
+    async with session_factory() as session:
+        await ApplicationReviewService(session, Admission()).retry_ai(actor, app_id, version)
+    assert await screen_due_batch(session_factory, flow.storage, llm, flow.settings) == 1
+    async with session_factory() as session:
+        row = await session.get(Application, app_id)
+        assert row.ai_status == "SCORED" and row.ai_total_score is not None
+        assert row.ai_attempt_count == 1
+    assert llm.parse_calls == 1 and llm.score_calls == 2
+
+
 async def test_full_submission_to_screening_is_atomic_and_human_reviewed(flow, session_factory):
     from app.modules.applications.worker import screen_due_batch
 

@@ -59,6 +59,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
           { label: "Quản lý Người dùng & Quyền", path: "/app/admin/users", icon: UserCog },
           { label: "Cấp tài khoản thử việc", path: "/app/admin/trainee-provisioning", icon: UserPlus },
           { label: "Nhật ký kiểm toán", path: "/app/admin/logs", icon: Shield },
+          { label: "AI Usage", path: "/app/admin/ai-usage", icon: BarChart3 },
         ],
       },
       { label: "Cá nhân", items: [ACCOUNT_ITEM] },
@@ -75,7 +76,7 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         { label: "Pipeline Hồ sơ ứng tuyển", path: "/app/hr/applications", icon: UsersIcon },
         { label: "Kho ứng viên tiềm năng", path: "/app/hr/talent-pool", icon: Archive },
         { label: "Lịch phỏng vấn", path: "/app/hr/interviews", icon: Calendar },
-        { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText, isMock: true },
+        { label: "Báo cáo & Phễu tuyển dụng", path: "/app/hr/reports", icon: FileText },
       ],
     });
   }

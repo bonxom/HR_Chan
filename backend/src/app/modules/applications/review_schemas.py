@@ -59,6 +59,11 @@ class RejectReason(StrEnum):
     OTHER = "OTHER"
 
 
+class RetryAiIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
 class RejectIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     reason_code: RejectReason

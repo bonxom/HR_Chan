@@ -15,6 +15,19 @@ services:
       timeout: 5s
       retries: 10
 
+  # Private encrypted CV object storage (same Chainguard distroless MinIO image as todoapp).
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-hr_chan_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local_dev_only_minio}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9100}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - minio_data:/data
+
   # Development-only SMTP capture mailbox. Start with: docker compose --profile mail up -d
   mailpit:
     image: axllent/mailpit:v1.27.8
@@ -41,4 +54,5 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
   clamav_data:

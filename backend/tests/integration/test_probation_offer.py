@@ -40,12 +40,12 @@ def downgrade(connection, first, last):
                 revision.module.downgrade()
 
 
-async def test_schema_0012_probations_constraints_and_downgrade(db_engine):
+async def test_schema_0014_probations_constraints_and_downgrade(db_engine):
     async with create_async_engine(db_engine.url, poolclass=NullPool).connect() as connection:
         schema = "probation_c_" + uuid4().hex
         await connection.execute(text(f"CREATE SCHEMA {schema}"))
         await connection.execute(text(f"SET LOCAL search_path = {schema}, public"))
-        await connection.run_sync(upgrade, "base", "0012")
+        await connection.run_sync(upgrade, "base", "0014")
         department = await insert_department(connection)
         manager = await insert_account(connection, roles=["DEPT_MANAGER"])
         trainee = await insert_account(connection, roles=["PROBATION"], status="PENDING_SETUP")
@@ -91,7 +91,7 @@ async def test_schema_0012_probations_constraints_and_downgrade(db_engine):
                 await connection.execute(insert, good)
         assert await connection.scalar(text("SELECT status::text FROM probations")) == "ONGOING"
 
-        await connection.run_sync(downgrade, "0012", "0011")
+        await connection.run_sync(downgrade, "0014", "0013")
         assert await connection.scalar(text(f"SELECT to_regclass('{schema}.probations')")) is None
         assert (
             await connection.scalar(text(f"SELECT to_regtype('{schema}.probation_status')")) is None

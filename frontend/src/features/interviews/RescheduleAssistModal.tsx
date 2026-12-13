@@ -1,3 +1,4 @@
+import { describeAiUsageError } from "@/shared/utils/aiUsageError";
 import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Sparkles } from "lucide-react";
@@ -48,11 +49,14 @@ export function RescheduleAssistModal({
   const [notice, setNotice] = useState<string | null>(null);
   const messageId = useId();
 
+  const aiQueryKey = ["interview", item.id, "reschedule-suggestions"];
   const query = useQuery({
-    queryKey: ["interview", item.id, "reschedule-suggestions"],
+    queryKey: aiQueryKey,
     queryFn: () => authorized((token) => suggestReschedule(token, item.id)),
     staleTime: Infinity,
-    gcTime: 0,
+    gcTime: Infinity,
+    retryOnMount: describeAiUsageError(queryClient.getQueryState(aiQueryKey)?.error) === null,
+    refetchOnMount: query => describeAiUsageError(query.state.error) === null ? "always" : false,
     retry: false,
     refetchOnWindowFocus: false,
   });

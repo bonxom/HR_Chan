@@ -11,6 +11,8 @@ RESPONSE_PATHS = {"/api/v1/responses/resolve", "/api/v1/responses/submit"}
 
 
 def response_headers(request):
+    if request.url.path.startswith("/api/v1/admin/ai-usage"):
+        return {"Cache-Control": "private, no-store"}
     if request.url.path in RESPONSE_PATHS:
         return {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
     return {}

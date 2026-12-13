@@ -110,6 +110,8 @@ export function applicationSummaryJson(
     submitted_at: "2026-11-27T00:25:19.606934+00:00",
     status: "PENDING_HR_REVIEW",
     ai_status: "SCORED",
+    ai_budget_waiting_since: null,
+    ai_temporarily_unavailable: false,
     ai_total_score: 43.4,
     review_due_at: "2026-12-04T10:30:00+00:00",
     email_issue: null,

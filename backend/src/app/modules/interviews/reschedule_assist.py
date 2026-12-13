@@ -18,7 +18,9 @@ from app.core.exceptions import AppError
 from app.core.interview_scheduler import COMPANY_TZ, InterviewScheduler
 from app.core.pii import scrub_pii
 from app.integrations.google_workspace.client import GoogleWorkspaceError
+from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
+from app.modules.ai_usage.contracts import CallContext
 from app.modules.applications.screening_contracts import ReasonCode
 from app.modules.auth.rate_limits import LimitRule, consume
 from app.modules.auth.tokens import limiter_identifier
@@ -223,9 +225,10 @@ class RescheduleAssistService:
 
         timeout = min(self.settings.llm_timeout_seconds, INTERACTIVE_TIMEOUT_SECONDS)
         try:
-            parsed = LlmRescheduleParse.model_validate(
-                await self.llm.extract_reschedule(context, timeout=timeout)
-            )
+            with ai_call_context(CallContext("API", actor_id)):
+                parsed = LlmRescheduleParse.model_validate(
+                    await self.llm.extract_reschedule(context, timeout=timeout)
+                )
         except ScreeningProviderError as exc:
             logger.warning("Reschedule assistant provider failure (%s)", exc.reason.value)
             if exc.reason is ReasonCode.INVALID_AI_OUTPUT:

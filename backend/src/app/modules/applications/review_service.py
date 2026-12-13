@@ -2,13 +2,13 @@ import asyncio
 from urllib.parse import quote
 
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import delete, null, select, text
 
 from app.core import clock
 from app.core.exceptions import AppError
 from app.integrations.storage.client import StorageError
 from app.modules.applications import review_repository as repository
-from app.modules.applications.models import AiScoreStatus, ApplicationStatus
+from app.modules.applications.models import AiScoreStatus, ApplicationScore, ApplicationStatus
 from app.modules.applications.review_schemas import CvPreviewOut
 from app.modules.applications.screening_contracts import AiResult
 from app.modules.audit.models import AuditOutcome
@@ -43,7 +43,14 @@ def _saved_ai_result(application) -> AiResult | None:
         return None
 
 
-def summary(application, candidate, job, criteria_set=None, ai_result: AiResult | None = None):
+def summary(
+    application,
+    candidate,
+    job,
+    criteria_set=None,
+    ai_result: AiResult | None = None,
+    ai_temporarily_unavailable=False,
+):
     result = ai_result if ai_result is not None else _saved_ai_result(application)
     job_threshold = (
         result.job_threshold
@@ -59,6 +66,10 @@ def summary(application, candidate, job, criteria_set=None, ai_result: AiResult 
         submitted_at=application.submitted_at,
         status=application.status,
         ai_status=application.ai_status,
+        ai_budget_waiting_since=application.ai_budget_waiting_since,
+        ai_temporarily_unavailable=(
+            ai_temporarily_unavailable if application.ai_status == AiScoreStatus.PENDING else False
+        ),
         ai_total_score=application.ai_total_score,
         job_threshold=job_threshold,
         recommendation=result.recommendation.value if result is not None else None,
@@ -69,8 +80,80 @@ def summary(application, candidate, job, criteria_set=None, ai_result: AiResult 
 
 
 class ApplicationReviewService:
-    def __init__(self, session):
+    def __init__(self, session, ai_usage_meter=None):
         self.session = session
+        self.ai_usage_meter = ai_usage_meter
+
+    async def _ai_unavailable(self):
+        from app.modules.ai_usage.contracts import AiBudgetDenied, AiUsageError
+
+        meter = self.ai_usage_meter
+        if meter is None:
+            return False
+        try:
+            await meter.check_admission()
+            return False
+        except AiBudgetDenied:
+            return False
+        except AiUsageError:
+            return True
+
+    async def retry_ai(self, actor_id, application_id, version):
+        from app.modules.ai_usage.contracts import AiBudgetUnverifiable
+
+        # Metadata/network and accounting checks must finish before locking the
+        # application. The worker still reserves atomically for every actual call.
+        if self.ai_usage_meter is None:
+            raise AiBudgetUnverifiable()
+        await self.ai_usage_meter.check_admission()
+        try:
+            application, _, cv, _ = await self._load(application_id, lock=True)
+            if application.version != version:
+                raise AppError("Hồ sơ đã thay đổi, vui lòng tải lại", 409, "version_conflict")
+            if (
+                application.status != ApplicationStatus.PENDING_HR_REVIEW
+                or application.ai_status not in {AiScoreStatus.NEEDS_REVIEW, AiScoreStatus.FAILED}
+            ):
+                raise AppError(
+                    "Hồ sơ không ở trạng thái cho phép chấm lại AI",
+                    409,
+                    "invalid_application_state",
+                )
+            now = clock.utcnow()
+            if application.ai_claim_token is not None and application.ai_claim_expires_at > now:
+                raise AppError("Hồ sơ đang được AI xử lý", 409, "invalid_application_state")
+            if cv.cv_scan_status.value != "CLEAN":
+                raise AppError("CV chưa sẵn sàng để chấm lại", 409, "cv_unavailable")
+            await self.session.execute(
+                text("SELECT set_config('app.actor_id', :actor, true)"), {"actor": str(actor_id)}
+            )
+            application.status = ApplicationStatus.SCORING
+            application.ai_status = AiScoreStatus.PENDING
+            application.ai_total_score = application.ai_failure_reason = None
+            application.ai_result = null()
+            application.ai_attempt_count = 0
+            application.ai_next_attempt_at = now
+            application.ai_claim_token = application.ai_claim_expires_at = None
+            application.ai_budget_waiting_since = None
+            application.version += 1
+            application.updated_at = now
+            await self.session.execute(
+                delete(ApplicationScore).where(ApplicationScore.application_id == application_id)
+            )
+            await audit_access(
+                self.session, actor_id, AuditAction.APPLICATION_AI_RETRY_REQUESTED, application_id
+            )
+            result = dict(
+                application_id=application_id,
+                status=application.status,
+                ai_status=application.ai_status,
+                version=application.version,
+            )
+            await self.session.commit()
+            return result
+        except Exception:
+            await self.session.rollback()
+            raise
 
     async def _load(self, application_id, *, lock=False):
         row = await repository.joined_application(self.session, application_id, lock=lock)
@@ -80,8 +163,13 @@ class ApplicationReviewService:
 
     async def list(self, actor_id, filters):
         rows, total = await repository.list_applications(self.session, filters, clock.utcnow())
+        unavailable = (
+            await self._ai_unavailable()
+            if any(row[0].ai_status == AiScoreStatus.PENDING for row in rows)
+            else False
+        )
         result = dict(
-            items=[summary(*row) for row in rows],
+            items=[summary(*row, ai_temporarily_unavailable=unavailable) for row in rows],
             total=total,
             page=filters.page,
             page_size=filters.page_size,
@@ -113,7 +201,19 @@ class ApplicationReviewService:
             if ai_result is not None
             else {}
         )
-        result = summary(application, candidate, job, criteria_set, ai_result)
+        unavailable = (
+            await self._ai_unavailable()
+            if application.ai_status == AiScoreStatus.PENDING
+            else False
+        )
+        result = summary(
+            application,
+            candidate,
+            job,
+            criteria_set,
+            ai_result,
+            ai_temporarily_unavailable=unavailable,
+        )
         explanations = []
         for score, criterion in await repository.score_explanations(self.session, application_id):
             item = dict(

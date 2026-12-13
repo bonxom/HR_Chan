@@ -7,7 +7,9 @@ COPY . .
 # Prefer an empty value and a same-origin reverse proxy for /api; an absolute URL
 # is only for deployments that also configure CORS and trusted origins.
 ARG VITE_API_BASE_URL=
+ARG VITE_TURNSTILE_SITE_KEY=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 RUN pnpm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine

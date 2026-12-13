@@ -16,7 +16,8 @@ operational detail.
 
 The backend is a feature-based modular monolith. The
 [application factory](../../backend/src/app/main.py) configures credentialed CORS
-for explicit origins, centralized errors, logging, API routing, and an async
+for explicit origins (exposing `Content-Disposition` for cross-origin binary downloads),
+centralized errors, logging, API routing, and an async
 database engine managed by lifespan. The engine is disposed at shutdown; a
 [dependency](../../backend/src/app/db/session.py) supplies async sessions.
 
@@ -30,6 +31,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Area | Endpoints |
 | --- | --- |
 | Health | `GET /health` — liveness only, no database or signing dependency |
+| AI usage administration (Admin only) | `/api/v1/admin/ai-usage`: settings, budget, prices/default, prices/override, summary, calls and acknowledge-anomaly |
 | Authentication | `/api/v1/auth`: login, csrf, refresh, logout, me, activity, password change/recovery/complete |
 | Administration | `/api/v1/accounts`: list, create, replace roles, lock, unlock, disable, resend invitation |
 | Audit | `GET /api/v1/audit-events` — read-only, metadata-only, cursor paginated |
@@ -37,6 +39,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
 | Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
 | Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only) |
+| Reports (HR only) | `/api/v1/reports`: `filters`, `ai-screening`, `funnel`, `{report_type}/export` (synchronous `.xlsx`/`.pdf` with `report.exported` audit) |
 | Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
 HR can permanently delete DRAFT postings with `DELETE /api/v1/jobs/{id}` and the
@@ -69,15 +72,16 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/departments/`, `settings/` | Read-only department reference data; `system_settings` parameters |
 | `src/app/modules/candidates/`, `applications/` | Validated CV upload/text extraction, encrypted storage, OTP submission with automatic talent-pool consent (`SUBMISSION_FORM`), typed AI screening, durable claims, HR review/decisions, and review reminders |
 | `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, and active-consent CV download/preview |
+| `src/app/modules/reports/` | HR-only recruitment reports (`REPEATABLE READ, READ ONLY` snapshots, non-PII SQL projections, AI screening effectiveness, recruitment funnel, audited `.xlsx`/`.pdf` exporters with bundled Liberation Sans fonts) |
 | `src/app/modules/interviews/`, `core/interview_scheduler.py`, `core/response_links.py` | Interview persistence, shared scheduling and single-use response links |
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
 | `src/app/modules/recommendations/` | Interfaces for future job recommendations |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
 | `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
-| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted local CV storage, CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
+| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
-| `alembic/` | Migration history (`0001`–`0008`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), and durable screening claims/results |
+| `alembic/` | Migration history (`0001`–`0013`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), and HR report read indexes (`0013`) |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and
@@ -161,7 +165,8 @@ portal from the guarded internal workspace.
 | `features/hr/` | HR overview (`/app/hr`) backed by `/api/v1/applications/counts`, applications, jobs, and `/api/v1/interviews` |
 | `features/interviews/` | Read-only HR schedule (`/app/hr/interviews`) backed by `GET /api/v1/interviews`; `InterviewerDashboard` still uses `MockApplicationReviewModal` and bundled mock data |
 | `features/responses/` | Public `/r/:token` candidate response flow (interview confirm/decline/reschedule and talent-pool consent), clearing the token from the URL |
-| `probation/`, `reports/` | Demonstration screens backed by bundled mock data |
+| `features/reports/` | HR reporting workspace (`/app/hr/reports`): real AI screening effectiveness, recruitment funnel, and Excel/PDF exports backed by `/api/v1/reports/*`; deferred Probation tab remains explicitly marked `MOCK` |
+| `probation/` | Demonstration screens backed by bundled mock data |
 | `shared/layouts/` | Candidate portal and authenticated dashboard shell |
 | `shared/services/` | Typed HTTP transport with structured errors, plus the mock store for demonstration data |
 | `shared/components/ui/` | Reusable Input, Button, Card, Modal, Badge, Toast |
@@ -204,3 +209,40 @@ reverse proxy. There is no complete production setup.
 
 For execution, migrations, and browser-test setup, see the
 [local development guide](../guides/local-development.md).
+
+## AI Usage Accounting
+
+`modules/ai_usage/` owns one shared USD budget and persistent per-attempt usage.
+The common Chat Completions transport labels six operations, receives scoped
+actor/source context, reserves budget before dispatch, then settles with the
+admitted price snapshot through independent database transactions. API and worker
+instances share PostgreSQL row locks in policy → period → call order. No
+recruitment transaction is held open during provider work.
+
+The recurring limit starts at USD 100 per company calendar month (UTC+7). Admin
+prices fall back to a fixed DeepSeek Flash peak table; they are internal charges,
+not invoice reconciliation. Confirmed cache reads/writes are input subsets, and
+unknown cache categories receive conservative pricing. Unknown dispatched usage
+becomes a provisional charge; expired unsent reservations can be released. Late
+usage replaces a provisional amount idempotently in the original month.
+
+Automatically discovered model bounds and an explicit output cap bound admission
+reservations. `unverified` is the configuration default and prevents paid calls.
+Usage that exceeds the declared bounds records its full charge and flags an
+accounting anomaly. The Admin page exposes operational metadata and safe internal
+account names only; it never exposes CVs, prompts, responses or business scores.
+Budget/price edits use optimistic versions and append audit events.
+
+Screening pauses with pending status on budget/accounting errors, preserves parsed
+profiles and restores the claim attempt increment. Normal sweeps resume when
+admission becomes possible. A separate recovery job finalizes expired accounting
+leases without interrupting other worker jobs. See
+[operational guidance](../guides/local-development.md#ai-usage-and-budget).
+
+Model capabilities are discovered lazily from the configured provider/proxy model
+list, cached per process and displayed read-only to Admin. Limits are not mutable
+settings or env options. A configured provider lacking usable bounds stays
+unavailable for admission; the direct DeepSeek catalog is the documented fallback.
+HR can explicitly requeue a failed AI screening from the review dialog with an
+optimistic version. The guarded, audited transition reuses the worker claim and
+metering path and preserves existing notes and review deadlines.
