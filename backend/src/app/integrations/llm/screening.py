@@ -15,6 +15,8 @@ JOB_DRAFT_PROMPT_VERSION = "job-draft-v1"
 INTERVIEW_PREP_PROMPT_VERSION = "interview-prep-v1"
 CANDIDATE_COMPARE_PROMPT_VERSION = "candidate-compare-v1"
 RESCHEDULE_PROMPT_VERSION = "reschedule-parse-v1"
+JOB_QUERY_PROMPT_VERSION = "job-query-rewrite-v1"
+JOB_MATCH_PROMPT_VERSION = "job-match-explain-v1"
 
 
 class ScreeningProviderError(Exception):
@@ -40,5 +42,9 @@ class ScreeningLLM(Protocol):
     async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict: ...
 
     async def extract_reschedule(self, context: dict, *, timeout: float | None = None) -> dict: ...
+
+    async def rewrite_job_query(self, context: dict, *, timeout: float | None = None) -> dict: ...
+
+    async def explain_job_matches(self, context: dict, *, timeout: float | None = None) -> dict: ...
 
     async def aclose(self) -> None: ...

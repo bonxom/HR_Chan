@@ -129,6 +129,12 @@ class Settings(BaseSettings):
     screening_interval_seconds: PositiveInt = 15
     screening_batch_size: PositiveInt = 5
     llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
+    # Gợi ý việc làm (UC2.03): model embedding dùng chung BASE_URL/API_KEY; để trống thì
+    # trang gợi ý chỉ hiện danh sách tin đang mở. Vector phải có 1536 chiều (khớp pgvector).
+    embedding_model: str | None = None
+    embedding_max_input_tokens: int = Field(default=8192, ge=256, le=1_000_000)
+    embedding_timeout_seconds: float = Field(default=10.0, gt=0, le=120, allow_inf_nan=False)
+    job_embedding_interval_seconds: PositiveInt = 120
     # Forwarded client IP headers are ignored unless a deployment opts in.
     trust_forwarded_for: bool = False
 
@@ -148,6 +154,7 @@ class Settings(BaseSettings):
         "base_url",
         "api_key",
         "model",
+        "embedding_model",
         "minio_endpoint",
         "minio_access_key",
         "minio_secret_key",

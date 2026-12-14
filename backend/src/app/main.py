@@ -15,6 +15,7 @@ from app.integrations.email.service import build_email_service
 from app.integrations.factories import (
     build_captcha,
     build_cv_storage,
+    build_embedding_client,
     build_google_workspace,
     build_scanner,
     build_screening_llm,
@@ -36,6 +37,7 @@ def create_app(
     captcha=None,
     google_workspace=None,
     screening_llm=_UNSET,
+    embedding_client=_UNSET,
 ) -> FastAPI:
     """Build the API. The keyword adapters are injection points used by tests only."""
     config = settings or get_settings()
@@ -65,6 +67,12 @@ def create_app(
             if screening_llm is _UNSET
             else screening_llm
         )
+        # Embedding cho gợi ý việc làm; None nghĩa là trang gợi ý chỉ hiện tin đang mở.
+        app.state.embedding_client = (
+            build_embedding_client(config, meter=app.state.ai_usage_meter)
+            if embedding_client is _UNSET
+            else embedding_client
+        )
         # Thêm mẫu email còn thiếu sau khi triển khai bản mới (không ghi đè mẫu đã sửa).
         await ensure_email_templates(app.state.session_factory)
         try:
@@ -72,6 +80,8 @@ def create_app(
         finally:
             if app.state.screening_llm is not None:
                 await app.state.screening_llm.aclose()
+            if app.state.embedding_client is not None:
+                await app.state.embedding_client.aclose()
             await engine.dispose()
 
     app = FastAPI(title=config.app_name, version="0.1.0", lifespan=lifespan)

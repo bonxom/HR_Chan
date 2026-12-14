@@ -16,6 +16,10 @@ class Operation(StrEnum):
     CANDIDATE_COMPARE = "candidate_compare"
     INTERVIEW_QUESTIONS = "interview_questions"
     RESCHEDULE_EXTRACT = "reschedule_extract"
+    JOB_QUERY_REWRITE = "job_query_rewrite"
+    JOB_MATCH_EXPLAIN = "job_match_explain"
+    JOB_EMBEDDING = "job_embedding"
+    QUERY_EMBEDDING = "query_embedding"
 
 
 class TransportStatus(StrEnum):
@@ -54,6 +58,16 @@ class UsageCounts:
     cache_read_tokens: int | None
     cache_write_tokens: int | None
     cache_detail: str
+
+
+EXECUTION_SOURCES = frozenset({"API", "WORKER", "PUBLIC"})
+
+
+def valid_call_context(execution_source: str, actor_id: UUID | None) -> bool:
+    """API calls carry the signed-in actor; WORKER and anonymous PUBLIC calls never do."""
+    return execution_source in EXECUTION_SOURCES and (execution_source == "API") == (
+        actor_id is not None
+    )
 
 
 @dataclass(frozen=True)
