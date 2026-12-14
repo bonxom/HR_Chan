@@ -81,6 +81,7 @@ EXPECTED_PATHS = {
     "/api/v1/interviewers",
     "/api/v1/departments",
     "/api/v1/talent-pool",
+    "/api/v1/talent-pool/search",
     "/api/v1/talent-pool/{candidate_id}/cv",
     "/api/v1/talent-pool/{candidate_id}/cv/preview",
     "/api/v1/reports/filters",

@@ -100,3 +100,60 @@ export interface TalentPoolCvPreview {
   text: string;
   isTruncated: boolean;
 }
+
+// ---- Agent tìm kiếm ngữ nghĩa trong Talent Pool ---------------------------------
+
+export type TalentFitLevel = "HIGH" | "MEDIUM" | "LOW";
+
+/** Exactly one source: a natural-language request or an OPEN posting. */
+export type TalentSearchInput = { query: string } | { jobId: number };
+
+export interface TalentMatchJson {
+  candidate_id: number;
+  full_name: string;
+  email: string;
+  phone: string;
+  last_job_title: string | null;
+  last_applied_at: string | null;
+  expires_at: string;
+  cv_original_name: string | null;
+  cv_mime_type: string | null;
+  fit_level: TalentFitLevel;
+  matched_skills: string[];
+  reasons: string[];
+  gaps: string[];
+}
+
+export interface TalentSearchJson {
+  indexed: boolean;
+  criteria: { roles: string[]; skills: string[]; experience_years: string | number | null };
+  items: TalentMatchJson[];
+}
+
+export interface TalentMatch {
+  candidateId: number;
+  fullName: string;
+  email: string;
+  phone: string;
+  jobTitle: string | null;
+  lastAppliedAt: string | null;
+  expiresAt: string;
+  cvOriginalName: string | null;
+  cvMimeType: string | null;
+  fitLevel: TalentFitLevel;
+  matchedSkills: string[];
+  reasons: string[];
+  gaps: string[];
+}
+
+export interface TalentSearchResult {
+  indexed: boolean;
+  criteria: { roles: string[]; skills: string[]; experienceYears: number | null };
+  items: TalentMatch[];
+}
+
+/** What the CV modal needs; both list rows and search matches provide it. */
+export type TalentCvTarget = Pick<
+  TalentPoolItem,
+  "candidateId" | "fullName" | "email" | "phone" | "jobTitle" | "expiresAt" | "cvMimeType"
+>;

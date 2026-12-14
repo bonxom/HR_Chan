@@ -40,6 +40,7 @@ from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
 from app.modules.responses.calendar_sync import CalendarCancellationSweep
 from app.modules.responses.expiry import ResponseExpirySweep
+from app.modules.talent_pool.indexing import index_talent_cvs
 
 logger = logging.getLogger(__name__)
 
@@ -248,20 +249,22 @@ class _InterviewAdvance(_Sweeper):
 
 
 class _JobEmbedder(_Sweeper):
-    """Tạo embedding cho tin OPEN chưa có vector (UC2.03); lỗi AI thì để lần sau."""
+    """Tạo embedding cho tin OPEN (UC2.03) và CV trong Talent Pool còn consent chưa có
+    vector; lỗi AI thì để lần sau."""
 
     def __init__(self, session_factory, embedder):
         super().__init__(session_factory)
         self._embedder = embedder
 
     async def _sweep(self):
-        try:
-            indexed = await index_open_jobs(self._session_factory, self._embedder)
-        except Exception as exc:
-            logger.error("Job embedding sweep failed (%s)", type(exc).__name__)
-            return
-        if indexed:
-            logger.info("Embedded %d open job(s)", indexed)
+        for label, step in (("open job", index_open_jobs), ("talent CV", index_talent_cvs)):
+            try:
+                indexed = await step(self._session_factory, self._embedder)
+            except Exception as exc:
+                logger.error("Embedding sweep for %s failed (%s)", label, type(exc).__name__)
+                continue
+            if indexed:
+                logger.info("Embedded %d %s(s)", indexed, label)
 
 
 class _CalendarSync(_Sweeper):

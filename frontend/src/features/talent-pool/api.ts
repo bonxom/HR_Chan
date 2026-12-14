@@ -8,6 +8,9 @@ import type {
   TalentPoolItemJson,
   TalentPoolList,
   TalentPoolListJson,
+  TalentSearchInput,
+  TalentSearchJson,
+  TalentSearchResult,
 } from "./types";
 
 const GENERIC_ERROR = "Không thể hoàn tất thao tác. Vui lòng thử lại.";
@@ -109,5 +112,54 @@ export async function getTalentPoolCvPreview(
     mimeType: data.mime_type,
     text: data.text,
     isTruncated: data.is_truncated,
+  };
+}
+
+export function describeTalentSearchError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 429) return "Bạn đã tìm kiếm quá nhiều lần. Vui lòng thử lại sau ít phút.";
+    if (error.status === 404) return "Tin tuyển dụng không còn mở. Vui lòng chọn tin khác.";
+    if (error.status === 403) return "Bạn không có quyền tìm kiếm trong kho ứng viên tiềm năng.";
+    if (error.status === 422 && error.code === "request_failed") {
+      return "Vui lòng nhập yêu cầu tìm kiếm hoặc chọn một tin tuyển dụng.";
+    }
+    if ([409, 422, 502, 503].includes(error.status)) return error.message;
+  }
+  return GENERIC_ERROR;
+}
+
+export async function searchTalentPool(
+  accessToken: string,
+  input: TalentSearchInput,
+): Promise<TalentSearchResult> {
+  const body = "jobId" in input ? { job_id: input.jobId } : { query: input.query.trim() };
+  const data = await apiRequest<TalentSearchJson>("/api/v1/talent-pool/search", {
+    method: "POST",
+    accessToken,
+    body,
+  });
+  return {
+    indexed: data.indexed,
+    criteria: {
+      roles: data.criteria.roles,
+      skills: data.criteria.skills,
+      experienceYears:
+        data.criteria.experience_years === null ? null : Number(data.criteria.experience_years),
+    },
+    items: data.items.map((item) => ({
+      candidateId: item.candidate_id,
+      fullName: item.full_name,
+      email: item.email,
+      phone: item.phone,
+      jobTitle: item.last_job_title,
+      lastAppliedAt: item.last_applied_at,
+      expiresAt: item.expires_at,
+      cvOriginalName: item.cv_original_name,
+      cvMimeType: item.cv_mime_type,
+      fitLevel: item.fit_level,
+      matchedSkills: item.matched_skills,
+      reasons: item.reasons,
+      gaps: item.gaps,
+    })),
   };
 }

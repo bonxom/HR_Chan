@@ -25,6 +25,8 @@ from app.integrations.llm.screening import (
     PARSER_PROMPT_VERSION,
     RESCHEDULE_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
+    TALENT_MATCH_PROMPT_VERSION,
+    TALENT_QUERY_PROMPT_VERSION,
     ScreeningProviderError,
 )
 from app.modules.ai_usage.contracts import (
@@ -46,6 +48,7 @@ from app.modules.interviews.prep_schemas import LlmPrepQuestions
 from app.modules.interviews.reschedule_schemas import LlmRescheduleParse
 from app.modules.job_matching.schemas import LlmJobQuery, LlmMatchExplanations
 from app.modules.recruitment.draft_schemas import LlmJobDraft
+from app.modules.talent_pool.schemas import LlmTalentExplanations, LlmTalentQuery
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 _private_request = ContextVar("screening_private_request", default=False)
@@ -385,6 +388,47 @@ class OpenAICompatibleScreeningLLM:
                 LlmMatchExplanations.model_json_schema(),
             ),
             {"matching": context},
+            timeout=timeout,
+        )
+
+    async def rewrite_talent_query(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Agent Rewrite for HR: a request or a posting as talent-pool search criteria."""
+        return await self._complete(
+            Operation.TALENT_QUERY_REWRITE,
+            _prompt(
+                TALENT_QUERY_PROMPT_VERSION,
+                "An HR officer is searching the company's pool of past candidates. Rewrite "
+                "their request (field 'request') or the job posting (field 'job') into "
+                "normalized search criteria. skills: concrete technical and professional "
+                "skills, canonical names (e.g. 'PostgreSQL', 'Kế toán thuế'). roles: job titles "
+                "of the wanted candidate. experience_years: minimum relevant years if stated, "
+                "else null. search_text: 2 to 4 sentences, in the language of the input, "
+                "describing the ideal candidate's skills and experience for semantic search "
+                "over CV summaries. Use only the supplied data. Never include names, contact "
+                "details, age, gender, marital status, religion, health or origin.",
+                LlmTalentQuery.model_json_schema(),
+            ),
+            {"talent_search": context},
+            timeout=timeout,
+        )
+
+    async def explain_talent_matches(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Why each past candidate fits an HR search; one call for the whole result list."""
+        return await self._complete(
+            Operation.TALENT_MATCH_EXPLAIN,
+            _prompt(
+                TALENT_MATCH_PROMPT_VERSION,
+                "Explain to an HR officer how each past candidate (identified by ref A, B, ...) "
+                "fits their search criteria. Write every text value in Vietnamese. For every "
+                "ref give matched_skills: up to 5 skills from the candidate's profile that "
+                "match the criteria; reasons: 1 to 3 short sentences citing concrete evidence "
+                "from the profile (roles, years, projects, certificates); gaps: 0 to 3 short "
+                "items the criteria ask for that the profile does not show. Use only the "
+                "supplied profiles; never invent experience, and never mention scores, "
+                "rankings, age, gender or other personal characteristics.",
+                LlmTalentExplanations.model_json_schema(),
+            ),
+            {"talent_matching": context},
             timeout=timeout,
         )
 

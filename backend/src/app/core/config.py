@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     screening_interval_seconds: PositiveInt = 15
     screening_batch_size: PositiveInt = 5
     llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
-    # Embedding cho gợi ý việc làm (UC2.03). Mặc định dùng chung
+    # Embedding cho gợi ý việc làm (UC2.03) và tìm kiếm Talent Pool. Mặc định dùng chung
     # BASE_URL/API_KEY; đặt EMBEDDING_BASE_URL/EMBEDDING_API_KEY khi nhà cung cấp chat không
     # có API embeddings (ví dụ DeepSeek chat + Cohere embed). Để trống EMBEDDING_MODEL thì tắt.
     # Vector phải có 1536 chiều (khớp pgvector).
