@@ -25,7 +25,7 @@ export function UsageFilters({ onApply }: { onApply: (filters: Filters) => void 
     <details><summary className="cursor-pointer text-sm text-ink-muted">Bộ lọc nâng cao</summary><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Input label="Provider key" value={draft.provider_key ?? ''} onChange={e => change('provider_key', e.target.value)} />
       <Input label="Người khởi tạo (UUID)" value={draft.actor_id ?? ''} onChange={e => change('actor_id', e.target.value)} />
-      <label className="text-sm">Nguồn<select className={selectClass} value={draft.execution_source ?? ''} onChange={e => change('execution_source', e.target.value)}><option value="">Tất cả</option><option value="API">Người dùng</option><option value="WORKER">Worker</option></select></label>
+      <label className="text-sm">Nguồn<select className={selectClass} value={draft.execution_source ?? ''} onChange={e => change('execution_source', e.target.value)}><option value="">Tất cả</option><option value="API">Người dùng</option><option value="WORKER">Worker</option><option value="PUBLIC">Ứng viên (công khai)</option></select></label>
       <label className="text-sm">Trạng thái<select className={selectClass} value={draft.status ?? ''} onChange={e => change('status', e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     </div></details>
     <div className="flex items-center gap-3"><Button type="submit" size="sm">Lọc</Button><Button type="button" variant="outline" size="sm" onClick={() => { setDraft({}); onApply({}); }}>Xóa lọc</Button><span className="text-xs text-ink-muted">Mặc định: tháng hiện tại · UTC+7</span></div>

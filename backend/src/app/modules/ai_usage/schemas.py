@@ -124,7 +124,7 @@ class AiUsageFilters(BaseModel):
     provider_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     model: str | None = Field(default=None, max_length=200)
     actor_id: UUID | None = None
-    execution_source: Literal["API", "WORKER"] | None = None
+    execution_source: Literal["API", "WORKER", "PUBLIC"] | None = None
     status: TransportStatus | None = None
 
     @model_validator(mode="after")
@@ -201,7 +201,7 @@ class AiUsageCallRead(AiRatesRead):
     dispatched_at: datetime | None
     finished_at: datetime | None
     operation: Operation
-    execution_source: Literal["API", "WORKER"]
+    execution_source: Literal["API", "WORKER", "PUBLIC"]
     actor_id: UUID | None
     actor_name: str | None = None
     provider_key: str

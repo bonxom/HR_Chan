@@ -7,8 +7,8 @@ import { Input } from '../../shared/components/ui/Input';
 import { env } from '../../configs/env';
 import { useFocusFirstError } from '../jobs/useErrorFocus';
 import { listPublicJobs } from '../jobs/publicApi';
-import { getRecommendations } from '../recommendations/api';
-import { RecommendedJobs } from '../recommendations/RecommendedJobs';
+import { findJobMatches } from '../job-matching/api';
+import { MatchResults } from '../job-matching/MatchResults';
 import { ApiError } from '../../shared/services/client';
 import { createSubmission, requestApplicationOtp } from './api';
 import { OtpModal } from './OtpModal';
@@ -65,7 +65,8 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
   // Capability và OTP chỉ nằm trong bộ nhớ; mất khi đóng, quay lại sửa hoặc đổi liên hệ.
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [chosenJobId, setChosenJobId] = useState<number | null>(null);
-  // UC2.03: mặc định hiện gợi ý theo CV; ứng viên có thể chuyển sang tất cả vị trí.
+  // UC2.03: chưa chọn tin thì sau khi tải CV hiện việc làm phù hợp; có thể xem tất cả vị trí.
+  const [needs, setNeeds] = useState('');
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [targetJob, setTargetJob] = useState<TargetJob | null>(null);
   const [otp, setOtp] = useState<OtpIssued | null>(null);
@@ -83,6 +84,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
     uploadMutation.reset();
     otpMutation.reset();
     setStep('FORM');
+    setNeeds('');
     setShowAllJobs(false);
     setFullName('');
     setEmail('');
@@ -186,32 +188,34 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
     });
   };
 
-  const recsQuery = useQuery({
-    queryKey: ['recommendations', submission?.submissionId],
-    queryFn: () => getRecommendations(submission!),
+  const matchesQuery = useQuery({
+    queryKey: ['job-matches', submission?.submissionId],
+    queryFn: () =>
+      findJobMatches({
+        submissionId: submission!.submissionId,
+        submissionToken: submission!.submissionToken,
+        needs,
+      }),
     enabled: isOpen && step === 'JOB' && !preselectedJob && submission !== null,
     staleTime: Infinity,
+    gcTime: 0,
   });
-  const recsExpired = recsQuery.error instanceof ApiError && recsQuery.error.status === 403;
-  const showRecommendations = !showAllJobs && recsQuery.data?.status === 'ok';
+  const matchesExpired = matchesQuery.error instanceof ApiError && matchesQuery.error.status === 403;
+  const showMatches = !showAllJobs && matchesQuery.isSuccess;
 
   const jobsQuery = useQuery({
     queryKey: ['public-jobs', 'apply-picker'],
     queryFn: ({ signal }) => listPublicJobs({ page: 1, pageSize: 50 }, signal),
-    // Danh sách đầy đủ chỉ tải khi không có gợi ý hoặc ứng viên muốn xem tất cả.
+    // Danh sách đầy đủ chỉ tải khi ứng viên muốn xem tất cả hoặc không gợi ý được.
     enabled:
-      isOpen &&
-      step === 'JOB' &&
-      !preselectedJob &&
-      !recsExpired &&
-      (showAllJobs || recsQuery.isError || (recsQuery.isSuccess && recsQuery.data.status !== 'ok')),
+      isOpen && step === 'JOB' && !preselectedJob && !matchesExpired && (showAllJobs || matchesQuery.isError),
   });
 
   const sendOtp = () => {
-    const recommended = recsQuery.data?.items.find((item) => item.jobId === chosenJobId);
+    const matched = matchesQuery.data?.items.find((item) => item.jobId === chosenJobId);
     const job =
       preselectedJob ??
-      (recommended ? { id: recommended.jobId, title: recommended.title } : null) ??
+      (matched ? { id: matched.jobId, title: matched.title } : null) ??
       jobsQuery.data?.items.find((item) => item.id === chosenJobId) ??
       null;
     if (!submission) return;
@@ -376,6 +380,23 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                 )}
               </div>
 
+              {!preselectedJob && (
+                <div>
+                  <label htmlFor="apply-needs" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Mong muốn công việc (tuỳ chọn)
+                  </label>
+                  <textarea
+                    id="apply-needs"
+                    rows={3}
+                    maxLength={1000}
+                    value={needs}
+                    placeholder="Ví dụ: vị trí backend Python, làm tại Hà Nội, toàn thời gian"
+                    onChange={(e) => setNeeds(e.target.value)}
+                    className="block w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  />
+                </div>
+              )}
+
               <div id={FIELD_IDS.captcha} tabIndex={-1} className="outline-none overflow-x-auto">
                 <TurnstileWidget
                   siteKey={env.turnstileSiteKey}
@@ -391,7 +412,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                   Hủy bỏ
                 </Button>
                 <Button type="submit" isLoading={isBusy}>
-                  Tải CV lên
+                  {preselectedJob ? 'Tải CV lên' : 'Việc làm phù hợp'}
                 </Button>
               </div>
             </form>
@@ -405,20 +426,20 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                   <span className="text-slate-500">Vị trí ứng tuyển:</span>
                   <div className="font-bold text-slate-800 text-sm mt-0.5">{preselectedJob.title}</div>
                 </div>
-              ) : recsQuery.isPending ? (
+              ) : matchesQuery.isPending && !showAllJobs ? (
                 <p role="status" className="text-xs text-slate-500">
-                  Đang tìm vị trí phù hợp với CV của bạn...
+                  Đang tìm việc làm phù hợp với hồ sơ của bạn...
                 </p>
-              ) : recsExpired ? (
+              ) : matchesExpired ? (
                 <div className="space-y-3 text-xs text-slate-600">
                   <p>Phiên nộp hồ sơ đã hết hạn. Vui lòng tải CV lên lại.</p>
                   <Button type="button" size="sm" onClick={backToEdit}>
                     Tải lại CV
                   </Button>
                 </div>
-              ) : showRecommendations ? (
-                <RecommendedJobs
-                  items={recsQuery.data!.items}
+              ) : showMatches ? (
+                <MatchResults
+                  result={matchesQuery.data!}
                   chosenJobId={chosenJobId}
                   onChoose={setChosenJobId}
                   onShowAll={() => {
@@ -431,14 +452,9 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                   <legend className="text-xs font-bold text-slate-600 mb-2">
                     Chọn vị trí ứng tuyển
                   </legend>
-                  {!showAllJobs && recsQuery.data?.status === 'no_match' && (
+                  {!showAllJobs && matchesQuery.isError && (
                     <p className="text-xs text-slate-500">
-                      Chưa có vị trí đạt mức phù hợp với CV của bạn. Bạn vẫn có thể chọn trong tất cả vị trí đang tuyển.
-                    </p>
-                  )}
-                  {!showAllJobs && (recsQuery.isError || recsQuery.data?.status === 'unavailable') && (
-                    <p className="text-xs text-slate-500">
-                      Chưa phân tích được CV để gợi ý vị trí. Bạn vẫn có thể chọn trong tất cả vị trí đang tuyển.
+                      Chưa tìm được việc làm phù hợp lúc này. Bạn vẫn có thể chọn trong tất cả vị trí đang tuyển.
                     </p>
                   )}
                   {jobsQuery.isPending && (

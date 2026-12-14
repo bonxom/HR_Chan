@@ -58,6 +58,9 @@ JOB_FIELDS = (
     "location",
     "deadline",
 )
+# Trường ghép vào văn bản embedding (job_matching.indexing.job_text); đổi thì vector cũ
+# không còn đúng nên phải xoá để worker tạo lại.
+EMBEDDED_FIELDS = {"title", "department_id", "description", "requirements", "work_mode", "location"}
 REQUIRED_TO_OPEN = {
     "description": "mô tả công việc",
     "requirements": "yêu cầu ứng viên",
@@ -247,6 +250,8 @@ class CriteriaService:
         )
         await self.interviewers.replace(job.id, criteria_in.interviewer_ids)
         job.current_criteria_set_id = criteria_set.id
+        # Tên tiêu chí nằm trong văn bản embedding của tin.
+        job.embedding = None
         return criteria_set
 
     # Khóa tin trước khi đọc version để hai người không tạo cùng một số phiên bản.
@@ -520,6 +525,8 @@ class JobPostingService:
 
         for field in changes:
             setattr(job, field, incoming[field])
+        if EMBEDDED_FIELDS & changes.keys():
+            job.embedding = None
         if job.status is JobStatus.OPEN:
             problem = self._open_problem(
                 job, company_today(moment), check_deadline="deadline" in changes

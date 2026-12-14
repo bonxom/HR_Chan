@@ -168,10 +168,11 @@ class AiUsageCall(_Rates, Base):
         *_rate_constraints(),
         CheckConstraint(
             "operation IN ('cv_parse','cv_score','job_draft','candidate_compare',"
-            "'interview_questions','reschedule_extract')",
+            "'interview_questions','reschedule_extract','job_query_rewrite','job_match_explain',"
+            "'job_embedding','query_embedding')",
             name="ai_call_operation",
         ),
-        CheckConstraint("execution_source IN ('API','WORKER')", name="ai_call_source"),
+        CheckConstraint("execution_source IN ('API','WORKER','PUBLIC')", name="ai_call_source"),
         CheckConstraint(
             "transport_status IN ('RESERVED','DISPATCHED','SUCCEEDED','FAILED',"
             "'UNKNOWN','BLOCKED')",
