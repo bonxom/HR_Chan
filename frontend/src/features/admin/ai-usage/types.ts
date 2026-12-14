@@ -1,5 +1,6 @@
 export type Operation = 'cv_parse' | 'cv_score' | 'job_draft' | 'candidate_compare' | 'interview_questions' | 'reschedule_extract'
-  | 'job_query_rewrite' | 'job_match_explain' | 'job_embedding' | 'query_embedding';
+  | 'job_query_rewrite' | 'job_match_explain' | 'job_embedding' | 'query_embedding'
+  | 'cv_embedding' | 'talent_query_rewrite' | 'talent_match_explain';
 export type ExecutionSource = 'API' | 'WORKER' | 'PUBLIC';
 export type CallStatus = 'RESERVED' | 'DISPATCHED' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' | 'BLOCKED';
 export interface PriceRates { input_rate: string; cache_read_rate: string; cache_write_rate: string; output_rate: string }
@@ -55,7 +56,9 @@ export const OPERATION_LABELS: Record<Operation, string> = {
   cv_parse: 'Đọc CV', cv_score: 'Chấm CV', job_draft: 'Soạn tin tuyển dụng',
   candidate_compare: 'So sánh ứng viên', interview_questions: 'Câu hỏi phỏng vấn', reschedule_extract: 'Phân tích đổi lịch',
   job_query_rewrite: 'Chuẩn hoá nhu cầu tìm việc', job_match_explain: 'Giải thích gợi ý việc làm',
-  job_embedding: 'Vector hoá tin tuyển dụng', query_embedding: 'Vector hoá nhu cầu tìm việc',
+  job_embedding: 'Vector hoá tin tuyển dụng', query_embedding: 'Vector hoá truy vấn tìm kiếm',
+  cv_embedding: 'Vector hoá CV kho ứng viên', talent_query_rewrite: 'Chuẩn hoá yêu cầu tìm ứng viên',
+  talent_match_explain: 'Giải thích ứng viên phù hợp',
 };
 export const STATUS_LABELS: Record<CallStatus, string> = {
   RESERVED: 'Đang giữ ngân sách', DISPATCHED: 'Đang gọi AI', SUCCEEDED: 'Đã nhận phản hồi',

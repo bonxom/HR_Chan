@@ -63,6 +63,16 @@ async def semantic_search(
     return [(JobRow(*row[:-1]), 1.0 - float(row[-1])) for row in rows]
 
 
+async def open_job(session, job_id: int) -> JobRow | None:
+    """One OPEN posting (deadline not checked: HR may search for a posting just closing)."""
+    row = (
+        await session.execute(
+            _select().where(JobPosting.id == job_id, JobPosting.status == JobStatus.OPEN)
+        )
+    ).one_or_none()
+    return JobRow(*row) if row is not None else None
+
+
 async def newest_open_jobs(session, today: date, *, limit: int = FALLBACK_LIMIT) -> list[JobRow]:
     rows = await session.execute(
         _select()

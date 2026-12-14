@@ -19,10 +19,11 @@ MAX_JOB_FIELD_CHARS = 3_000
 EXPLANATION_ITEMS = 3
 EXPLANATION_CHARS = 300
 
-# Cosine similarity cut-offs; internal only and never returned to candidates.
-MIN_SIMILARITY = 0.3
-HIGH_SIMILARITY = 0.7
-MEDIUM_SIMILARITY = 0.5
+# Cosine similarity cut-offs; internal only and never returned to users. Calibrated on
+# Cohere embed-v4.0, where unrelated Vietnamese texts still score about 0.35-0.4.
+MIN_SIMILARITY = 0.45
+HIGH_SIMILARITY = 0.65
+MEDIUM_SIMILARITY = 0.55
 
 _HEADER_LINES = 6
 _PERSONAL_LABEL = re.compile(

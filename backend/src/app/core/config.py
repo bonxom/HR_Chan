@@ -129,8 +129,12 @@ class Settings(BaseSettings):
     screening_interval_seconds: PositiveInt = 15
     screening_batch_size: PositiveInt = 5
     llm_timeout_seconds: float = Field(default=10.0, gt=0, le=1800, allow_inf_nan=False)
-    # Gợi ý việc làm (UC2.03): model embedding dùng chung BASE_URL/API_KEY; để trống thì
-    # trang gợi ý chỉ hiện danh sách tin đang mở. Vector phải có 1536 chiều (khớp pgvector).
+    # Embedding cho gợi ý việc làm (UC2.03) và tìm kiếm Talent Pool. Mặc định dùng chung
+    # BASE_URL/API_KEY; đặt EMBEDDING_BASE_URL/EMBEDDING_API_KEY khi nhà cung cấp chat không
+    # có API embeddings (ví dụ DeepSeek chat + Cohere embed). Để trống EMBEDDING_MODEL thì tắt.
+    # Vector phải có 1536 chiều (khớp pgvector).
+    embedding_base_url: str | None = None
+    embedding_api_key: SecretStr | None = None
     embedding_model: str | None = None
     embedding_max_input_tokens: int = Field(default=8192, ge=256, le=1_000_000)
     embedding_timeout_seconds: float = Field(default=10.0, gt=0, le=120, allow_inf_nan=False)
@@ -154,6 +158,8 @@ class Settings(BaseSettings):
         "base_url",
         "api_key",
         "model",
+        "embedding_base_url",
+        "embedding_api_key",
         "embedding_model",
         "minio_endpoint",
         "minio_access_key",

@@ -20,6 +20,9 @@ class Operation(StrEnum):
     JOB_MATCH_EXPLAIN = "job_match_explain"
     JOB_EMBEDDING = "job_embedding"
     QUERY_EMBEDDING = "query_embedding"
+    CV_EMBEDDING = "cv_embedding"
+    TALENT_QUERY_REWRITE = "talent_query_rewrite"
+    TALENT_MATCH_EXPLAIN = "talent_match_explain"
 
 
 class TransportStatus(StrEnum):

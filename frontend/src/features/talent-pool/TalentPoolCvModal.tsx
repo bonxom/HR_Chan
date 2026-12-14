@@ -6,7 +6,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
 import { describeTalentPoolError, downloadTalentPoolCv, getTalentPoolCvPreview } from "./api";
-import type { TalentPoolItem } from "./types";
+import type { TalentCvTarget } from "./types";
 
 const PDF_MIME = "application/pdf";
 
@@ -30,7 +30,7 @@ function saveBlob(blob: Blob, filename: string) {
 }
 
 interface TalentPoolCvModalProps {
-  candidate: TalentPoolItem;
+  candidate: TalentCvTarget;
   onClose: () => void;
 }
 

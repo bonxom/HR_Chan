@@ -764,3 +764,46 @@ async def test_extract_reschedule_failures_are_safe():
         assert caught.value.retryable is True
     finally:
         await llm.aclose()
+
+
+TALENT_QUERY = {
+    "skills": ["Python"],
+    "roles": ["Backend Developer"],
+    "experience_years": 3,
+    "search_text": "Backend Python",
+}
+
+
+@pytest.mark.parametrize(
+    ("method", "version", "key", "words"),
+    [
+        ("rewrite_talent_query", "talent-query-rewrite-v1", "talent_search", ("skills", "roles")),
+        (
+            "explain_talent_matches",
+            "talent-match-explain-v1",
+            "talent_matching",
+            ("matched_skills", "gaps", "Vietnamese"),
+        ),
+    ],
+)
+async def test_talent_search_methods_send_their_own_prompt(method, version, key, words):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=completion(json.dumps(TALENT_QUERY)))
+
+    llm = adapter(handler)
+    try:
+        context = {"request": "Lập trình viên backend Python"}
+        result = await getattr(llm, method)(context, timeout=7)
+        assert result["roles"] == ["Backend Developer"]
+        (request,) = seen
+        assert request.extensions["timeout"]["read"] == 7
+        system, user = json.loads(request.content)["messages"]
+        assert version in system["content"] and "untrusted data" in system["content"]
+        for word in words:
+            assert word in system["content"]
+        assert json.loads(user["content"]) == {key: context}
+    finally:
+        await llm.aclose()
