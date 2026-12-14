@@ -97,6 +97,19 @@ The same command creates the "Demo Recruitment" department and a sample holiday.
 There is no department screen yet, so HR needs this (or a department inserted by
 an operator) before creating a job posting.
 
+#### Seeded Accounts
+
+| Role | Email | Full Name | Account Type |
+| --- | --- | --- | --- |
+| Admin | `dev.admin@sis.hust.edu.vn` | Dev Administrator | `ADMIN` |
+| HR | `dev.hr@sis.hust.edu.vn` | Dev HR | `EMPLOYEE` (`HR`) |
+| Interviewer | `dev.interviewer@sis.hust.edu.vn` | Dev Interviewer | `EMPLOYEE` (`INTERVIEWER`) |
+| Dept Manager | `dev.manager@sis.hust.edu.vn` | Dev Manager | `EMPLOYEE` (`DEPT_MANAGER`) |
+| Trainee / Probation | `dev.trainee@sis.hust.edu.vn` | Dev Trainee | `EMPLOYEE` (`PROBATION`) |
+
+- **Deployed server (`https://hr.orbit-todo.click`)**: password `hr@123456`.
+- **Local `seed-dev-accounts` default**: password `dev-only-password`.
+
 Run the API and the worker in two separate terminals from `backend/`:
 
 ```sh
