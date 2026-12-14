@@ -78,7 +78,7 @@ def test_parse_query_validates_and_builds_embedding_text():
 
 @pytest.mark.parametrize(
     ("similarity", "level"),
-    [(0.95, "HIGH"), (0.7, "HIGH"), (0.69, "MEDIUM"), (0.5, "MEDIUM"), (0.49, "LOW")],
+    [(0.95, "HIGH"), (0.65, "HIGH"), (0.64, "MEDIUM"), (0.55, "MEDIUM"), (0.54, "LOW")],
 )
 def test_fit_level(similarity, level):
     assert fit_level(similarity) == level

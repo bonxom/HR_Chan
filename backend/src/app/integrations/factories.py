@@ -40,12 +40,14 @@ def build_screening_llm(settings: Settings, *, meter=None) -> OpenAICompatibleSc
 def build_embedding_client(
     settings: Settings, *, meter=None
 ) -> OpenAICompatibleEmbeddingClient | None:
-    if settings.base_url is None or settings.api_key is None or settings.embedding_model is None:
+    base_url = settings.embedding_base_url or settings.base_url
+    api_key = settings.embedding_api_key or settings.api_key
+    if base_url is None or api_key is None or settings.embedding_model is None:
         return None
     try:
         return OpenAICompatibleEmbeddingClient(
-            settings.base_url,
-            settings.api_key.get_secret_value(),
+            base_url,
+            api_key.get_secret_value(),
             settings.embedding_model,
             timeout=settings.embedding_timeout_seconds,
             max_input_tokens=settings.embedding_max_input_tokens,
