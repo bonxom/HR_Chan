@@ -743,7 +743,9 @@ async def test_extract_reschedule_sends_note_as_data_with_own_prompt():
         (request,) = seen
         assert request.extensions["timeout"]["read"] == 4
         system, user = json.loads(request.content)["messages"]
-        assert "reschedule-parse-v1" in system["content"]
+        assert "reschedule-parse-v2" in system["content"]
+        # "tuần sau" áp dụng cho mọi ngày trong ghi chú, không chỉ ngày đứng ngay trước nó.
+        assert "every day" in system["content"] and "tuần sau" in system["content"]
         assert "untrusted data" in system["content"]
         for word in ("today", "windows", "unavailable", "message"):
             assert word in system["content"]

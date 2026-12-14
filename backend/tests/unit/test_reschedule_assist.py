@@ -100,10 +100,11 @@ def test_preferred_then_fallback_fill_and_never_busy():
 def test_no_available_windows_gives_earliest_neutral_slots():
     windows = normalize_windows([raw("2026-12-03", "08:00", "10:00", "unavailable")], TODAY)
     ranked = rank_slots(FREE, windows)
+    # Trải ra nhiều ngày thay vì dồn vào ngày sớm nhất.
     assert [r["start_at"] for r in ranked] == [
         slot(3, 14)["start_at"],
-        slot(3, 15)["start_at"],
         slot(4, 9)["start_at"],
+        slot(7, 10)["start_at"],
     ]
     assert {r["match"] for r in ranked} == {"neutral"}
 
@@ -125,3 +126,39 @@ def test_full_day_busy_removes_every_slot_that_day(busy_day):
     windows = normalize_windows([raw(busy_day, kind="unavailable")], TODAY)
     ranked = rank_slots(FREE, windows, limit=10)
     assert all(r["start_at"].date().isoformat() != busy_day for r in ranked)
+
+
+def half_hour_slots(day, first_hour, last_hour, last_minute=0):
+    """One-hour free slots starting every 30 minutes, as the scheduler returns them."""
+    out, moment = [], datetime(2026, 12, day, first_hour, tzinfo=TZ)
+    while moment <= datetime(2026, 12, day, last_hour, last_minute, tzinfo=TZ):
+        out.append({"start_at": moment, "end_at": moment + timedelta(hours=1)})
+        moment += timedelta(minutes=30)
+    return out
+
+
+def test_slots_are_spread_across_days_and_never_overlap():
+    windows = normalize_windows(
+        [raw("2026-12-09", "13:00", "17:30"), raw("2026-12-10", "13:00", "17:30")], TODAY
+    )
+    free = half_hour_slots(9, 13, 16) + half_hour_slots(10, 13, 16)
+    ranked = rank_slots(free, windows)
+    assert [r["start_at"] for r in ranked] == [
+        datetime(2026, 12, 9, 13, tzinfo=TZ),
+        datetime(2026, 12, 9, 15, tzinfo=TZ),
+        datetime(2026, 12, 10, 13, tzinfo=TZ),
+    ]
+    assert all(r["match"] == "preferred" for r in ranked)
+
+
+def test_single_day_slots_keep_a_gap_between_them():
+    windows = normalize_windows([raw("2026-12-09", "13:00", "17:30")], TODAY)
+    ranked = rank_slots(half_hour_slots(9, 13, 16, 30), windows)
+    assert [r["start_at"].strftime("%H:%M") for r in ranked] == ["13:00", "15:00", "16:30"]
+
+
+def test_ranked_slots_never_overlap_even_when_few_remain():
+    windows = normalize_windows([raw("2026-12-09", "13:00", "15:00")], TODAY)
+    ranked = rank_slots(half_hour_slots(9, 13, 14), windows)
+    # 13:00-14:00 và 14:00-15:00 vừa khít; 13:30 chồng lên cả hai nên bị bỏ.
+    assert [r["start_at"].strftime("%H:%M") for r in ranked] == ["13:00", "14:00"]
