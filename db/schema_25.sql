@@ -422,7 +422,7 @@ CREATE TABLE probations (
   status           probation_status NOT NULL DEFAULT 'ONGOING',
   concluded_by     bigint REFERENCES users(id),
   concluded_at     timestamptz,
-  conclusion_note  text,
+  conclusion_note  text CHECK (conclusion_note IS NULL OR char_length(conclusion_note) <= 2000),
   CONSTRAINT probations_dates CHECK (end_date >= start_date),
   CONSTRAINT probations_trainee_not_manager CHECK (trainee_id <> manager_id),
   CONSTRAINT probations_concluded_pair CHECK ((status = 'ONGOING') = (concluded_at IS NULL)),
@@ -439,7 +439,10 @@ CREATE TABLE probation_tasks (
   due_at        timestamptz NOT NULL,
   created_by    bigint NOT NULL REFERENCES users(id),
   created_at    timestamptz NOT NULL DEFAULT now(),
-  deleted_at    timestamptz
+  deleted_at    timestamptz,
+  delete_reason varchar(500),
+  version       integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  CONSTRAINT probation_tasks_delete_pair CHECK ((deleted_at IS NULL) = (delete_reason IS NULL))
 );
 CREATE INDEX probation_tasks_probation_idx ON probation_tasks (probation_id) WHERE deleted_at IS NULL;
 
@@ -448,6 +451,9 @@ CREATE TABLE task_submissions (
   task_id         bigint NOT NULL UNIQUE REFERENCES probation_tasks(id),
   content_link    varchar(500),
   storage_key     varchar(100) UNIQUE,
+  file_name       varchar(255),
+  size_bytes      integer CHECK (size_bytes IS NULL OR size_bytes BETWEEN 1 AND 10485760),
+  mime_type       varchar(100),
   submitted_at    timestamptz NOT NULL DEFAULT now(),
   result          pass_fail,
   review_comment  text CHECK (review_comment IS NULL OR char_length(review_comment) <= 2000),
@@ -456,6 +462,10 @@ CREATE TABLE task_submissions (
   note            varchar(1000),
   revision        smallint NOT NULL DEFAULT 1 CHECK (revision >= 1),
   CONSTRAINT task_submissions_has_content CHECK (content_link IS NOT NULL OR storage_key IS NOT NULL),
+  CONSTRAINT task_submissions_file_meta CHECK (
+    (storage_key IS NULL) = (file_name IS NULL)
+    AND (storage_key IS NULL) = (size_bytes IS NULL)
+    AND (storage_key IS NULL) = (mime_type IS NULL)),
   CONSTRAINT task_submissions_review_triple CHECK (
     (result IS NULL) = (reviewed_at IS NULL) AND (result IS NULL) = (reviewed_by IS NULL))
 );
@@ -595,6 +605,7 @@ BEGIN
   END IF;
   IF NEW.result IS NULL AND (NEW.content_link IS DISTINCT FROM OLD.content_link
        OR NEW.storage_key IS DISTINCT FROM OLD.storage_key
+       OR NEW.file_name IS DISTINCT FROM OLD.file_name
        OR NEW.note IS DISTINCT FROM OLD.note)
      AND NEW.revision <= OLD.revision THEN
     RAISE EXCEPTION 'Cập nhật bài nộp phải tăng revision';
@@ -872,16 +883,21 @@ COMMENT ON TABLE probation_tasks IS 'Task thử việc do quản lý bộ phận
 COMMENT ON COLUMN probation_tasks.probation_id IS 'Đợt thử việc';
 COMMENT ON COLUMN probation_tasks.title IS 'Tên task';
 COMMENT ON COLUMN probation_tasks.description IS 'Mô tả yêu cầu (≤ 5.000 ký tự)';
-COMMENT ON COLUMN probation_tasks.attachments IS 'Tài liệu đính kèm (≤ 5 tệp): [{storage_key, file_name, size_bytes}]';
+COMMENT ON COLUMN probation_tasks.attachments IS 'Tài liệu đính kèm (≤ 5 tệp, mỗi tệp ≤ 10 MB): [{storage_key, file_name, size_bytes, mime_type}]';
 COMMENT ON COLUMN probation_tasks.due_at IS 'Hạn nộp';
 COMMENT ON COLUMN probation_tasks.created_by IS 'Quản lý giao task';
 COMMENT ON COLUMN probation_tasks.created_at IS 'Thời điểm giao';
 COMMENT ON COLUMN probation_tasks.deleted_at IS 'Thời điểm xóa task (xóa mềm)';
+COMMENT ON COLUMN probation_tasks.delete_reason IS 'Lý do xóa task (bắt buộc khi xóa, ≤ 500 ký tự)';
+COMMENT ON COLUMN probation_tasks.version IS 'Phiên bản task, tăng mỗi lần sửa/xóa; chống ghi đè khi sửa đồng thời';
 
 COMMENT ON TABLE task_submissions IS 'Bài nộp của task (mỗi task 1 bài, sửa được khi chưa đánh giá); đánh giá Đạt / Không đạt';
 COMMENT ON COLUMN task_submissions.task_id IS 'Task';
 COMMENT ON COLUMN task_submissions.content_link IS 'Link bài làm';
 COMMENT ON COLUMN task_submissions.storage_key IS 'File bài làm trong kho lưu trữ';
+COMMENT ON COLUMN task_submissions.file_name IS 'Tên file gốc của bài làm';
+COMMENT ON COLUMN task_submissions.size_bytes IS 'Dung lượng file bài làm, tối đa 10 MB';
+COMMENT ON COLUMN task_submissions.mime_type IS 'Loại file bài làm, kiểm tra theo nội dung thật';
 COMMENT ON COLUMN task_submissions.submitted_at IS 'Thời điểm nộp (lần nộp hoặc cập nhật gần nhất)';
 COMMENT ON COLUMN task_submissions.result IS 'PASS / FAIL; NULL = chưa đánh giá';
 COMMENT ON COLUMN task_submissions.review_comment IS 'Nhận xét của quản lý (≤ 2.000 ký tự)';

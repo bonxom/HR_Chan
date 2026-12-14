@@ -1,11 +1,13 @@
-"""ASGI body guard for the public CV upload, applied before the multipart parser.
+"""ASGI body guard for file uploads, applied before the multipart parser.
 
-Only ``POST /api/v1/candidates/submissions`` is limited (CV 5 MiB + 64 KiB of metadata).
+Limited routes: ``POST /api/v1/candidates/submissions`` (CV 5 MiB + 64 KiB of metadata)
+and the probation file uploads (task attachment, task submission: 10 MiB + 64 KiB).
 The body is buffered up to the limit; a larger body, declared or streamed without
 ``Content-Length``, is answered with 413 without being parsed or logged.
 """
 
 import json
+import re
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -17,6 +19,25 @@ MAX_BODY_BYTES = MAX_CV_BYTES + METADATA_ALLOWANCE
 _BODY = json.dumps(
     {"error": {"code": "cv_too_large", "message": "Tệp CV vượt quá dung lượng tối đa 5 MB."}}
 ).encode()
+PROBATION_FILE_BYTES = 10 * 1024 * 1024
+PROBATION_MAX_BODY_BYTES = PROBATION_FILE_BYTES + METADATA_ALLOWANCE
+PROBATION_UPLOADS = (
+    ("POST", re.compile(r"^/api/v1/manager/probation-tasks/\d{1,19}/attachments$")),
+    ("PUT", re.compile(r"^/api/v1/trainee/probation-tasks/\d{1,19}/submission$")),
+)
+_PROBATION_BODY = json.dumps(
+    {"error": {"code": "file_too_large", "message": "Tệp vượt quá dung lượng tối đa 10 MB."}}
+).encode()
+
+
+def _limit(method: str, path: str, cv_limit: int) -> tuple[int, bytes] | None:
+    path = path.rstrip("/")
+    if method == "POST" and path == UPLOAD_PATH:
+        return cv_limit, _BODY
+    for allowed, pattern in PROBATION_UPLOADS:
+        if method == allowed and pattern.match(path):
+            return PROBATION_MAX_BODY_BYTES, _PROBATION_BODY
+    return None
 
 
 class UploadBodyLimitMiddleware:
@@ -25,16 +46,18 @@ class UploadBodyLimitMiddleware:
         self.max_bytes = max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or scope["method"] != "POST"
-            or scope["path"].rstrip("/") != UPLOAD_PATH
-        ):
+        limit = (
+            _limit(scope["method"], scope["path"], self.max_bytes)
+            if scope["type"] == "http"
+            else None
+        )
+        if limit is None:
             await self.app(scope, receive, send)
             return
+        max_bytes, body = limit
         declared = dict(scope["headers"]).get(b"content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_bytes):
-            await self._reject(send)
+        if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
+            await self._reject(send, body)
             return
         buffered: list[Message] = []
         size = 0
@@ -44,8 +67,8 @@ class UploadBodyLimitMiddleware:
             if message["type"] != "http.request":
                 break
             size += len(message.get("body", b""))
-            if size > self.max_bytes:
-                await self._reject(send)
+            if size > max_bytes:
+                await self._reject(send, body)
                 return
             if not message.get("more_body", False):
                 break
@@ -60,16 +83,16 @@ class UploadBodyLimitMiddleware:
         await self.app(scope, replaying_receive, send)
 
     @staticmethod
-    async def _reject(send: Send) -> None:
+    async def _reject(send: Send, body: bytes = _BODY) -> None:
         await send(
             {
                 "type": "http.response.start",
                 "status": 413,
                 "headers": [
                     (b"content-type", b"application/json"),
-                    (b"content-length", str(len(_BODY)).encode()),
+                    (b"content-length", str(len(body)).encode()),
                     (b"connection", b"close"),
                 ],
             }
         )
-        await send({"type": "http.response.body", "body": _BODY})
+        await send({"type": "http.response.body", "body": body})

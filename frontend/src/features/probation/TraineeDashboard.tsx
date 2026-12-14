@@ -1,155 +1,205 @@
-import React, { useState, useEffect } from 'react';
-import { CheckSquare, Clock, Send } from 'lucide-react';
-import { mockStore } from '../../shared/services/mockStore';
-import { Button } from '../../shared/components/ui/Button';
-import { Card } from '../../shared/components/ui/Card';
-import { Modal } from '../../shared/components/ui/Modal';
-import { Input } from '../../shared/components/ui/Input';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
-import { showToast } from '../../shared/components/ui/Toast';
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckSquare, Clock, Send } from "lucide-react";
+import { Button } from "@/shared/components/ui/Button";
+import { Card } from "@/shared/components/ui/Card";
+import { Input, Textarea } from "@/shared/components/ui/Input";
+import { Modal } from "@/shared/components/ui/Modal";
+import { showToast } from "@/shared/components/ui/Toast";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { ApiError } from "@/shared/services/client";
+import { describeProbationError, getTraineeProbation, submitTask } from "./api";
+import {
+  ACCEPTED_FILES,
+  AttachmentList,
+  SubmissionView,
+  SummaryStrip,
+  TaskStatusBadge,
+  formatDate,
+  formatDateTime,
+} from "./ProbationParts";
+import type { ProbationTask } from "./types";
 
-export const TraineeDashboard: React.FC = () => {
-  const [tasks, setTasks] = useState<any[]>(mockStore.getTasksForProbation(1));
-  const [selectedTask, setSelectedTask] = useState<any | null>(null);
-  const [isSubmitOpen, setIsSubmitOpen] = useState(false);
-  const [submissionContent, setSubmissionContent] = useState('');
+const QUERY_KEY = ["trainee-probation"];
 
-  useEffect(() => {
-    const update = () => {
-      setTasks(mockStore.getTasksForProbation(1));
-    };
-    return mockStore.subscribe(update);
-  }, []);
+export function TraineeDashboard() {
+  const { authorized } = useAuth();
+  const queryClient = useQueryClient();
+  const [target, setTarget] = useState<ProbationTask | null>(null);
+  const [link, setLink] = useState("");
+  const [note, setNote] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [removeFile, setRemoveFile] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleOpenSubmit = (task: any) => {
-    setSelectedTask(task);
-    setSubmissionContent(task.submission?.content || '');
-    setIsSubmitOpen(true);
+  const query = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: () => authorized((token) => getTraineeProbation(token)),
+    staleTime: 0,
+  });
+
+  const mutation = useMutation({
+    mutationFn: (task: ProbationTask) =>
+      authorized((token) =>
+        submitTask(token, task.id, {
+          link,
+          note,
+          file,
+          removeFile,
+          revision: task.submission?.revision ?? null,
+        }),
+      ),
+    retry: false,
+    onSuccess: () => {
+      setTarget(null);
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      showToast({ type: "success", message: "Đã nộp bài. Quản lý sẽ nhận được thông báo." });
+    },
+    onError: (failure) => {
+      setError(describeProbationError(failure));
+      if (failure instanceof ApiError && failure.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      }
+    },
+  });
+
+  const open = (task: ProbationTask) => {
+    setTarget(task);
+    setLink(task.submission?.contentLink ?? "");
+    setNote(task.submission?.note ?? "");
+    setFile(null);
+    setRemoveFile(false);
+    setError(null);
   };
 
-  const handleSubmitTask = () => {
-    if (!submissionContent) {
-      showToast({ type: 'error', message: 'Vui lòng cung cấp đường dẫn bài nộp (HTTPS link) hoặc tên tài liệu.' });
+  const submit = () => {
+    if (!target || mutation.isPending) return;
+    const keepsFile = Boolean(target.submission?.fileName) && !removeFile;
+    if (!link.trim() && !file && !keepsFile) {
+      setError("Vui lòng nhập link hoặc chọn tệp bài làm.");
       return;
     }
-
-    mockStore.submitTaskDeliverable(selectedTask.id, submissionContent);
-    showToast({
-      type: 'success',
-      title: 'Đã nộp bài thành công (UC4.09)',
-      message: 'Email thông báo bài nộp mới đã được gửi tự động tới Quản lý phụ trách.',
-    });
-
-    setIsSubmitOpen(false);
+    setError(null);
+    mutation.mutate(target);
   };
 
+  if (query.isLoading) return <p className="text-sm text-slate-500">Đang tải đợt thử việc…</p>;
+  if (query.isError || !query.data) {
+    return (
+      <Card className="p-6 text-sm text-slate-600">
+        {query.error instanceof ApiError && query.error.status === 404
+          ? "Bạn chưa có đợt thử việc nào."
+          : describeProbationError(query.error)}
+      </Card>
+    );
+  }
+
+  const probation = query.data;
+  const ongoing = probation.status === "ONGOING";
   return (
     <div className="space-y-6">
-      <MockDataBanner description="Nhiệm vụ thử việc và thao tác nộp bài đang dùng dữ liệu giả lập (mockStore)." />
       <div>
-        <h2 className="text-xl font-extrabold text-slate-900">Nhiệm Vụ Thử Việc Của Tôi (Trainee Workspace)</h2>
+        <h2 className="text-xl font-extrabold text-slate-900">Nhiệm vụ thử việc của tôi</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Theo dõi hạn nộp, gửi bài làm và xem phản hồi đánh giá trực tiếp từ quản lý (UC4.08 &mdash; UC4.10).
+          {probation.jobTitle} · {probation.departmentName} · từ {formatDate(probation.startDate)} đến{" "}
+          {formatDate(probation.endDate)}
         </p>
       </div>
 
+      {!ongoing && (
+        <Card className="p-4 text-sm">
+          <p className="font-bold text-slate-900">
+            Kết luận thử việc: {probation.status === "PASSED" ? "Đạt" : "Không đạt"}
+          </p>
+          {probation.conclusionNote && (
+            <p className="text-slate-600 mt-1 whitespace-pre-line">{probation.conclusionNote}</p>
+          )}
+        </Card>
+      )}
+
+      <SummaryStrip summary={probation.summary} />
+
       <div className="space-y-4">
-        {tasks.map((task) => (
+        {probation.tasks.map((task) => (
           <Card key={task.id} className="p-6 space-y-3">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <h3 className="text-base font-bold text-slate-900">{task.title}</h3>
-              {task.result ? (
-                <span
-                  className={`text-xs font-bold px-3 py-1 rounded-full border ${
-                    task.result === 'PASSED'
-                      ? 'bg-teal-50 text-teal-700 border-teal-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}
-                >
-                  Kết quả: {task.result === 'PASSED' ? 'Đạt' : 'Không đạt'}
-                </span>
-              ) : task.submission ? (
-                <span className="text-xs font-bold bg-amber-50 text-amber-700 px-3 py-1 rounded-full border border-amber-200">
-                  Đã nộp bài &mdash; Đang chờ quản lý chấm
-                </span>
-              ) : (
-                <span className="text-xs font-bold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">
-                  Chưa nộp bài
-                </span>
-              )}
+              <TaskStatusBadge task={task} />
             </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">{task.description}</p>
-
-            <div className="flex items-center gap-4 text-xs text-slate-500 pt-2 border-t border-slate-100">
-              <span className="flex items-center gap-1.5 font-medium text-slate-700">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
-                Hạn nộp: {new Date(task.dueAt).toLocaleString('vi-VN')}
-              </span>
-              {task.submission && (
-                <span className="text-slate-600">
-                  Đã nộp: <strong className="text-emerald-700">{task.submission.content}</strong>{' '}
-                  {task.submission.isLate && <span className="text-rose-600 font-bold">(Nộp muộn)</span>}
-                </span>
-              )}
-            </div>
-
-            {task.feedback && (
-              <div className="p-3 bg-slate-50 border-l-2 border-slate-400 rounded-r-lg text-xs text-slate-700 mt-2">
-                <span className="font-bold text-slate-900">Phản hồi của Quản lý: </span>
-                <span>{task.feedback}</span>
-              </div>
+            {task.description && (
+              <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{task.description}</p>
             )}
-
-            {!task.result && (
+            <AttachmentList role="trainee" task={task} />
+            <p className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              Hạn nộp: {formatDateTime(task.dueAt)}
+            </p>
+            {task.submission && <SubmissionView role="trainee" task={task} submission={task.submission} />}
+            {ongoing && !task.submission?.result && (
               <div className="pt-2 flex justify-end">
-                <Button
-                  size="sm"
-                  onClick={() => handleOpenSubmit(task)}
-                  leftIcon={<Send className="w-3.5 h-3.5" />}
-                >
-                  {task.submission ? 'Cập nhật lại bài nộp (UC4.10)' : 'Nộp bài làm (UC4.09)'}
+                <Button size="sm" onClick={() => open(task)} leftIcon={<Send className="w-3.5 h-3.5" />}>
+                  {task.submission ? "Cập nhật bài nộp" : "Nộp bài"}
                 </Button>
               </div>
             )}
           </Card>
         ))}
 
-        {tasks.length === 0 && (
+        {probation.tasks.length === 0 && (
           <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
             <CheckSquare className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h4 className="text-sm font-bold text-slate-700">Bạn chưa có task nào</h4>
-            <p className="text-xs text-slate-400 mt-1">Khi quản lý giao việc, thông báo và mô tả task sẽ xuất hiện tại đây.</p>
+            <p className="text-xs text-slate-400 mt-1">Khi quản lý giao việc, task sẽ xuất hiện tại đây.</p>
           </div>
         )}
       </div>
 
-      {/* Submit Deliverable Modal (UC4.09 & UC4.10) */}
-      <Modal
-        isOpen={isSubmitOpen}
-        onClose={() => setIsSubmitOpen(false)}
-        title="Nộp bài làm thử việc (UC4.09 / UC4.10)"
-        subtitle={`Task: ${selectedTask?.title || ''}`}
-      >
+      <Modal isOpen={target !== null} onClose={() => setTarget(null)} title="Nộp bài làm" subtitle={target?.title}>
         <div className="space-y-4">
           <Input
-            label="Đường dẫn bài nộp (Link GitHub PR, Google Drive, tài liệu HTTPS) *"
+            label="Link bài làm (http/https)"
             placeholder="https://github.com/company/project/pull/123"
-            value={submissionContent}
-            onChange={(e) => setSubmissionContent(e.target.value)}
+            value={link}
+            maxLength={500}
+            onChange={(e) => setLink(e.target.value)}
           />
-
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500 space-y-1">
-            <p>&bull; Bài nộp được quản lý nhận và đánh giá một lần duy nhất.</p>
-            <p>&bull; Bạn có thể cập nhật lại bài nộp trước khi quản lý tiến hành đánh giá (UC4.10).</p>
-            <p>&bull; Nộp sau hạn quy định sẽ được tự động gắn nhãn "Nộp muộn".</p>
+          <div>
+            <label htmlFor="submission-file" className="block text-xs font-bold text-slate-700 mb-1.5">
+              Tệp bài làm (PDF, DOCX, XLSX, PPTX, PNG, JPEG, ZIP; tối đa 10 MB)
+            </label>
+            <input
+              id="submission-file"
+              type="file"
+              accept={ACCEPTED_FILES}
+              className="text-xs"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            {target?.submission?.fileName && !file && (
+              <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
+                <input type="checkbox" checked={removeFile} onChange={(e) => setRemoveFile(e.target.checked)} />
+                Gỡ tệp đã nộp ({target.submission.fileName})
+              </label>
+            )}
           </div>
-
+          <Textarea
+            label="Ghi chú cho quản lý"
+            value={note}
+            maxLength={1000}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          {error && (
+            <p role="alert" className="text-xs text-rose-600">
+              {error}
+            </p>
+          )}
+          <p className="text-xs text-slate-500">
+            Bạn có thể cập nhật bài nộp cho tới khi quản lý đánh giá. Nộp sau hạn sẽ bị đánh dấu nộp muộn.
+          </p>
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setIsSubmitOpen(false)}>
+            <Button variant="outline" onClick={() => setTarget(null)}>
               Hủy
             </Button>
-            <Button onClick={handleSubmitTask}>
+            <Button onClick={submit} isLoading={mutation.isPending}>
               Xác nhận nộp bài
             </Button>
           </div>
@@ -157,4 +207,4 @@ export const TraineeDashboard: React.FC = () => {
       </Modal>
     </div>
   );
-};
+}

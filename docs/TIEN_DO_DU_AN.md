@@ -24,7 +24,7 @@
 | **Nhóm 1 — Tuyển dụng & Xét duyệt** | Hoàn thành (Real API) | Tin tuyển dụng, tiêu chí (`min_score`), pipeline, chi tiết điểm, tải CV, mời/từ chối và **Báo cáo AI / Phễu tuyển dụng / Xuất Excel & PDF** chạy thật; riêng tab Hiệu quả thử việc (`UC1.14`) giữ `Mock UI`. |
 | **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; gợi ý việc làm (`UC2.03`) chạy thật bằng so khớp từ khóa; thiếu tự động mời (`UC2.09`). |
 | **Nhóm 3 — Phỏng vấn** | Hoàn thành phần lớn | Lịch HR, xếp lại/hủy lịch, lịch cá nhân và chấm kết quả của Người phỏng vấn, tự chuyển *Chờ kết quả*, nhắc quá hạn đều chạy thật; lịch/Meet vẫn qua `SqliteFakeGoogleWorkspace`. |
-| **Nhóm 4 — Thử việc & Onboarding** | Hoàn thành một phần | Gửi lời mời thử việc, ứng viên phản hồi, Admin cấp tài khoản thử việc và tạo đợt thử việc chạy thật (đợt C, 06/12); giao task, đánh giá, kết luận vẫn là `mockStore` (đợt D). |
+| **Nhóm 4 — Thử việc & Onboarding** | Hoàn thành một phần | Gửi lời mời thử việc, ứng viên phản hồi, Admin cấp tài khoản thử việc và tạo đợt thử việc chạy thật (đợt C, 06/12); giao task, nộp bài, đánh giá, tổng hợp và kết luận chạy thật (đợt D1, 14/12); còn nhắc hạn và xử lý tài khoản sau kết luận (đợt D2). |
 | **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản, role và nhật ký kiểm toán chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc, Export audit. |
 | **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google giả | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Workspace vẫn dùng `SqliteFakeGoogleWorkspace`. |
 
@@ -97,8 +97,8 @@
 | Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
 | `UC3.09` HR gửi lời mời thử việc | Hoàn thành (Real API) | `POST /api/v1/applications/{id}/probation-offer` và `/options` (chỉ HR): hồ sơ `INTERVIEW_PASSED`, ngày bắt đầu là ngày làm việc sau hạn phản hồi, 1–180 ngày, địa điểm, quản lý là Trưởng bộ phận cùng phòng ban với tin; link phản hồi + email `PROBATION_OFFER` cùng giao dịch. Khung *Gửi lời mời thử việc* trong chi tiết hồ sơ (`ProbationOfferPanel.tsx`). |
-| Quản lý bộ phận: quản lý đợt thử việc, giao task & đánh giá (`/app/manager*`) | Mock UI | `ManagerProbationDashboard.tsx` dùng `mockStore`; bảng `probations` đã có từ đợt C, chưa có API task/đánh giá (đợt D). |
-| Nhân viên thử việc: xem nhiệm vụ & kết quả đánh giá (`/app/trainee*`) | Mock UI | `TraineeDashboard.tsx` dùng `mockStore`, chưa có bảng DB và API. |
+| Quản lý bộ phận: quản lý đợt thử việc, giao task & đánh giá (`/app/manager*`) | Hoàn thành (Real API) | `/api/v1/manager/probations*`, `/api/v1/manager/probation-tasks*` (`task_router.py`): giao/sửa/xóa task (xóa cần lý do), đính kèm tối đa 5 tệp (PDF, DOCX, XLSX, PPTX, PNG, JPEG, ZIP; ≤ 10 MB; quét virus; MinIO bucket riêng `MINIO_PROBATION_BUCKET`), đánh giá Đạt/Không đạt một lần, tổng hợp kết quả, kết luận thử việc từ 5 ngày làm việc trước ngày kết thúc khi không còn bài chờ đánh giá → hồ sơ `PROBATION_PASSED`/`PROBATION_FAILED`, email nhân viên và HR. Bảng `probation_tasks`, `task_submissions` (migration `0015`). |
+| Nhân viên thử việc: xem nhiệm vụ & kết quả đánh giá (`/app/trainee*`) | Hoàn thành (Real API) | `/api/v1/trainee/probation`, `PUT /api/v1/trainee/probation-tasks/{id}/submission`: nộp link và/hoặc tệp, cập nhật cho tới khi được đánh giá, đánh dấu nộp muộn, chỉ xem sau khi kết luận. |
 
 ---
 
@@ -107,7 +107,7 @@
 | Mã / Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
 | `UC5.01`–`UC5.03`, `UC5.05`–`UC5.06`, `UC5.08` Quản lý tài khoản, khóa/mở/vô hiệu hóa, gán lại toàn bộ role, gửi lại lời mời | Hoàn thành (Real API) | `/api/v1/accounts*`, `/app/admin/users` (`UserManagement.tsx`). |
-| `UC5.04` Cập nhật thông tin tài khoản / phòng ban | Chưa làm | Khi tạo tài khoản đã chọn được phòng ban (`accounts.department_id`, migration `0012`); chưa có API sửa họ tên/phòng ban sau khi tạo. |
+| `UC5.04` Cập nhật thông tin tài khoản / phòng ban | Chưa làm | Khi tạo tài khoản đã chọn được phòng ban (`accounts.department_id`, migration `0014`); chưa có API sửa họ tên/phòng ban sau khi tạo. |
 | `UC5.07` Cửa sổ đặt lại mật khẩu riêng cho Admin | Chưa làm | Tài khoản Admin do hệ thống công ty quản lý, ngoài phạm vi dự án; Quên mật khẩu không gửi gì cho Admin (vẫn trả lời chung). |
 | `UC5.09` Bàn giao công việc chưa hoàn thành khi khóa/đổi role | Chưa làm | Component `WorkHandover.tsx` chưa gắn route và chưa có API bàn giao. |
 | `UC5.10` Xem nhật ký kiểm toán | Hoàn thành (Real API) | `GET /api/v1/audit-events`, `/app/admin/logs` (`AuditLogs.tsx`). |
@@ -119,7 +119,7 @@
 
 ## Các đầu việc ưu tiên tiếp theo (Gợi ý lộ trình)
 
-1. **Hoàn thiện Nhóm 4 (đợt D)**: lời mời, phản hồi và cấp tài khoản thử việc đã xong (đợt C, 06/12); còn giao task, nộp bài, đánh giá Đạt/Không đạt, kết luận thử việc, nhắc hạn và tự khóa tài khoản.
+1. **Hoàn thiện Nhóm 4 (đợt D)**: lời mời, phản hồi và cấp tài khoản thử việc đã xong (đợt C, 06/12); giao task, nộp bài, đánh giá, kết luận đã xong (đợt D1, 14/12); còn nhắc hạn và tự khóa tài khoản (đợt D2).
 2. **Tích hợp Google Workspace thật & Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; nâng `UC2.03` từ so khớp từ khóa lên LLM/embedding.
 3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
 

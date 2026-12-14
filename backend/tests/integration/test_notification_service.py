@@ -123,6 +123,17 @@ EXPECTED_REQUIRED_VARS = {
         "ttl_hours",
     },
     "TRAINEE_PROVISIONED": {"full_name", "job_title", "department", "start_date", "end_date"},
+    "PROBATION_TASK_ASSIGNED": {"full_name", "task_title", "due_at", "task_url"},
+    "PROBATION_TASK_UPDATED": {"full_name", "task_title", "due_at", "task_url"},
+    "PROBATION_TASK_SUBMITTED": {
+        "trainee_name",
+        "task_title",
+        "submitted_at",
+        "late_note",
+        "task_url",
+    },
+    "PROBATION_TASK_REVIEWED": {"full_name", "task_title", "result", "comment", "task_url"},
+    "PROBATION_CONCLUDED": {"full_name", "job_title", "start_date", "end_date", "result", "note"},
 }
 
 

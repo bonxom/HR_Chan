@@ -5,7 +5,12 @@ import asyncio
 import httpx
 import pytest
 
-from app.core.body_limit import MAX_BODY_BYTES, UPLOAD_PATH, UploadBodyLimitMiddleware
+from app.core.body_limit import (
+    MAX_BODY_BYTES,
+    PROBATION_MAX_BODY_BYTES,
+    UPLOAD_PATH,
+    UploadBodyLimitMiddleware,
+)
 from app.integrations.captcha.client import CaptchaUnavailableError, TurnstileVerifier
 
 
@@ -55,6 +60,21 @@ async def test_valid_upload_and_other_routes_pass_through() -> None:
     big = [b"x" * 65536] * (MAX_BODY_BYTES // 65536 + 2)
     assert (await _call("/api/v1/auth/login", big))[0] == 200
     assert (await _call(UPLOAD_PATH, [b"abc"], method="GET"))[0] == 200
+
+
+async def test_probation_uploads_are_limited_to_10_mb() -> None:
+    attachment = "/api/v1/manager/probation-tasks/7/attachments"
+    submission = "/api/v1/trainee/probation-tasks/7/submission"
+    over = [b"x" * 65536] * (PROBATION_MAX_BODY_BYTES // 65536 + 2)
+    status, body = await _call(attachment, over)
+    assert (status, b"file_too_large" in body) == (413, True)
+    assert (await _call(submission, over, method="PUT"))[0] == 413
+    # Between the CV limit and the probation limit: accepted on probation routes only.
+    eight_mb = [b"x" * 65536] * (8 * 1024 * 1024 // 65536)
+    assert (await _call(attachment, eight_mb))[0] == 200
+    assert (await _call(UPLOAD_PATH, eight_mb))[0] == 413
+    assert (await _call(attachment, over, method="GET"))[0] == 200
+    assert (await _call("/api/v1/manager/probation-tasks/7", over, method="PATCH"))[0] == 200
 
 
 async def test_captcha_timeout_covers_whole_call() -> None:

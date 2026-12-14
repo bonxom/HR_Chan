@@ -93,8 +93,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Quản lý bộ phận",
       items: [
-        { label: "Quản lý Đợt thử việc", path: "/app/manager", icon: Building, isMock: true },
-        { label: "Giao task & Đánh giá bài", path: "/app/manager/tasks", icon: CheckSquare, isMock: true },
+        { label: "Quản lý Đợt thử việc", path: "/app/manager", icon: Building },
+        { label: "Giao task & Đánh giá bài", path: "/app/manager/tasks", icon: CheckSquare },
       ],
     });
   }
@@ -102,8 +102,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Thử việc",
       items: [
-        { label: "Nhiệm vụ thử việc của tôi", path: "/app/trainee", icon: CheckSquare, isMock: true },
-        { label: "Kết quả đánh giá", path: "/app/trainee/results", icon: FileText, isMock: true },
+        { label: "Nhiệm vụ thử việc của tôi", path: "/app/trainee", icon: CheckSquare },
+        { label: "Kết quả đánh giá", path: "/app/trainee/results", icon: FileText },
       ],
     });
   }

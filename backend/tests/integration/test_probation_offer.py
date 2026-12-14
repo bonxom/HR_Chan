@@ -1,5 +1,6 @@
 """Probation round C: schema, send offer, candidate response and expiry."""
 
+import json
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
@@ -18,6 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from test_scoring_migration import upgrade
+
+from app.modules.notifications.payloads import QUEUED_PREFIX
 
 __all__ = ["apply_cleanup"]
 pytestmark = pytest.mark.database
@@ -286,7 +289,12 @@ async def test_send_offer_creates_offer_link_email_and_audit(
     assert link.expires_at > datetime.now(UTC)
     rows = await outbox_rows(session_factory, "PROBATION_OFFER")
     assert [r.to_email for r in rows] == [offer_world["candidate_email"]]
-    assert "/r/" not in rows[0].body  # link stays encrypted while queued
+    # The link stays encrypted while queued: only the redacted text is readable (the
+    # ciphertext itself may contain "/r/" by chance, so it is not searched).
+    assert rows[0].body.startswith(QUEUED_PREFIX)
+    envelope = json.loads(rows[0].body.removeprefix(QUEUED_PREFIX))
+    assert envelope["payload"]
+    assert "/r/" not in json.dumps(envelope["redacted"], ensure_ascii=False)
     assert (
         await count(
             session_factory,

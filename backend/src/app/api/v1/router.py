@@ -9,6 +9,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.candidates.router import router as candidates_router
 from app.modules.interviews.router import router as interviews_router
 from app.modules.probation.router import router as probation_router
+from app.modules.probation.task_router import router as probation_task_router
 from app.modules.recommendations.router import router as recommendations_router
 from app.modules.recruitment.public_router import router as public_jobs_router
 from app.modules.recruitment.router import router as recruitment_router
@@ -29,6 +30,7 @@ for router in (
     application_review_router,
     interviews_router,
     probation_router,
+    probation_task_router,
     recommendations_router,
     recruitment_router,
     public_jobs_router,

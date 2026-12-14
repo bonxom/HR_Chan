@@ -203,6 +203,41 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "job_title", "department", "start_date", "end_date"),
     ),
     TemplateSeed(
+        TemplateCode.PROBATION_TASK_ASSIGNED,
+        "Task thử việc mới – {task_title}",
+        "Xin chào {full_name},\nQuản lý của bạn vừa giao task thử việc: {task_title}.\n"
+        "Hạn nộp: {due_at} (giờ Việt Nam).\nXem chi tiết và nộp bài tại {task_url}",
+        ("full_name", "task_title", "due_at", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_UPDATED,
+        "Task thử việc được cập nhật – {task_title}",
+        "Xin chào {full_name},\nTask thử việc {task_title} vừa được cập nhật.\n"
+        "Hạn nộp hiện tại: {due_at} (giờ Việt Nam).\nXem chi tiết tại {task_url}",
+        ("full_name", "task_title", "due_at", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_SUBMITTED,
+        "Bài nộp mới – {task_title}",
+        "Nhân viên thử việc {trainee_name} đã nộp bài cho task {task_title} "
+        "lúc {submitted_at} (giờ Việt Nam){late_note}.\nĐánh giá bài nộp tại {task_url}",
+        ("trainee_name", "task_title", "submitted_at", "late_note", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_REVIEWED,
+        "Kết quả đánh giá – {task_title}",
+        "Xin chào {full_name},\nBài nộp cho task {task_title} đã được đánh giá: {result}.\n"
+        "Nhận xét: {comment}\nXem chi tiết tại {task_url}",
+        ("full_name", "task_title", "result", "comment", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUDED,
+        "Kết luận thử việc – {full_name}",
+        "Đợt thử việc của {full_name}, vị trí {job_title} (từ {start_date} đến {end_date}) "
+        "đã được kết luận: {result}.\nNhận xét: {note}",
+        ("full_name", "job_title", "start_date", "end_date", "result", "note"),
+    ),
+    TemplateSeed(
         TemplateCode.EMAIL_DELIVERY_FAILED,
         "[Nội bộ] Gửi email thất bại – hồ sơ #{application_id}",
         "[Thông báo nội bộ của hệ thống]\n\n"

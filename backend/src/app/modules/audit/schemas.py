@@ -112,6 +112,12 @@ class AuditAction(StrEnum):
     PROBATION_OFFER_ACCEPTED = "probation.offer_accepted"
     PROBATION_OFFER_DECLINED = "probation.offer_declined"
     PROBATION_PROVISIONED = "probation.provisioned"
+    PROBATION_TASK_CREATED = "probation.task_created"
+    PROBATION_TASK_UPDATED = "probation.task_updated"
+    PROBATION_TASK_DELETED = "probation.task_deleted"
+    PROBATION_TASK_SUBMITTED = "probation.task_submitted"
+    PROBATION_TASK_REVIEWED = "probation.task_reviewed"
+    PROBATION_CONCLUDED = "probation.concluded"
     REPORT_EXPORTED = "report.exported"
 
 

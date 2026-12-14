@@ -417,8 +417,24 @@ SELECT pg_temp.t('I. Thử việc', 'Quản lý kết luận Đạt; tài khoả
   $$UPDATE probations SET status='PASSED', concluded_by=5, concluded_at=now(), conclusion_note='Hoàn thành tốt' WHERE id=1;
     UPDATE users SET status='PENDING_ADMIN' WHERE id=6;
     UPDATE applications SET status='PROBATION_PASSED' WHERE id=2$$, 'ok');
+SELECT pg_temp.t('I. Thử việc', 'Nhận xét kết luận quá 2.000 ký tự bị chặn',
+  $$UPDATE probations SET status='FAILED', concluded_by=5, concluded_at=now(), conclusion_note=repeat('x',2001) WHERE id=1$$, 'fail');
 SELECT pg_temp.t('I. Task', 'Quá 5 tệp đính kèm bị chặn',
   $$UPDATE probation_tasks SET attachments=(SELECT jsonb_agg(g) FROM generate_series(1,6) g) WHERE id=1$$, 'fail');
+SELECT pg_temp.t('I. Task', 'Xóa task mà không ghi lý do bị chặn',
+  $$UPDATE probation_tasks SET deleted_at=now() WHERE id=2$$, 'fail');
+SELECT pg_temp.t('I. Task', 'Xóa mềm task kèm lý do và tăng phiên bản',
+  $$UPDATE probation_tasks SET deleted_at=now(), delete_reason='Giao trùng', version=version+1 WHERE id=2$$, 'ok');
+SELECT pg_temp.t('I. Task', 'Phiên bản task nhỏ hơn 1 bị chặn',
+  $$UPDATE probation_tasks SET version=0 WHERE id=1$$, 'fail');
+SELECT pg_temp.t('I. Bài nộp', 'File bài làm thiếu tên/dung lượng/loại bị chặn',
+  $$INSERT INTO task_submissions (task_id, storage_key) VALUES (2,'k-task2')$$, 'fail');
+SELECT pg_temp.t('I. Bài nộp', 'File bài làm quá 10 MB bị chặn',
+  $$INSERT INTO task_submissions (task_id, storage_key, file_name, size_bytes, mime_type) VALUES (2,'k-task2','bai.pdf',10485761,'application/pdf')$$, 'fail');
+SELECT pg_temp.t('I. Bài nộp', 'Nộp file bài làm đủ thông tin',
+  $$INSERT INTO task_submissions (task_id, storage_key, file_name, size_bytes, mime_type) VALUES (2,'k-task2','bai.pdf',2048,'application/pdf')$$, 'ok');
+SELECT pg_temp.t('I. Bài nộp', 'Đổi file bài làm mà không tăng lần nộp bị chặn',
+  $$UPDATE task_submissions SET storage_key='k-moi', file_name='moi.pdf', size_bytes=10, mime_type='application/pdf' WHERE task_id=1$$, 'fail');
 SELECT pg_temp.t('I. Bài nộp', 'Bài nộp phải có link hoặc file',
   $$INSERT INTO task_submissions (task_id) VALUES (2)$$, 'fail');
 SELECT pg_temp.t('I. Bài nộp', 'Mỗi task chỉ có một bài nộp',

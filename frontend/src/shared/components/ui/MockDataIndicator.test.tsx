@@ -49,6 +49,7 @@ function stubEmployeeSession(roles: ("HR" | "DEPT_MANAGER")[] = ["HR", "DEPT_MAN
         account,
       }),
     "GET /api/v1/auth/me": () => jsonResponse(account),
+    "GET /api/v1/manager/probations": () => jsonResponse({ items: [] }),
     "GET /api/v1/reports/filters": () =>
       jsonResponse({
         default_from_date: "2026-11-11",
@@ -115,7 +116,7 @@ describe("MockDataIndicator", () => {
     );
   });
 
-  it("marks only mocked navigation items and omits the mock banner on real API pages", async () => {
+  it("does not mark real API navigation items as MOCK and omits the banner on real API pages", async () => {
     stubEmployeeSession(["HR", "DEPT_MANAGER"]);
     renderWithAuth(null, "/app/account");
 
@@ -130,17 +131,18 @@ describe("MockDataIndicator", () => {
     const overviewLink = within(nav).getByRole("link", { name: /Tổng quan Tuyển dụng/ });
     const accountLink = within(nav).getByRole("link", { name: /Tài khoản của tôi/ });
 
-    expect(within(managerLink).getByText("MOCK")).toBeInTheDocument();
+    expect(within(managerLink).queryByText("MOCK")).not.toBeInTheDocument();
     expect(within(reportsLink).queryByText("MOCK")).not.toBeInTheDocument();
     expect(within(calendarLink).queryByText("MOCK")).not.toBeInTheDocument();
     expect(within(overviewLink).queryByText("MOCK")).not.toBeInTheDocument();
     expect(within(accountLink).queryByText("MOCK")).not.toBeInTheDocument();
   });
 
-  it("renders the mock data banner on remaining mocked workspace pages and omits it on the real HR reports AI tab", async () => {
+  it("omits the mock data banner on the API-backed manager probation page", async () => {
     stubEmployeeSession(["DEPT_MANAGER"]);
     renderWithAuth(null, "/app/manager");
-    expect(await screen.findByTestId("mock-data-banner")).toBeInTheDocument();
+    expect(await screen.findByText("Bạn chưa phụ trách đợt thử việc nào.")).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
   });
 
   it("omits the mock data banner on the real HR reports AI tab", async () => {

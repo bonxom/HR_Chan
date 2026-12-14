@@ -16,6 +16,7 @@ from app.integrations.factories import (
     build_captcha,
     build_cv_storage,
     build_google_workspace,
+    build_probation_storage,
     build_scanner,
     build_screening_llm,
 )
@@ -32,6 +33,7 @@ def create_app(
     *,
     email_service=None,
     storage=None,
+    probation_storage=None,
     scanner=None,
     captcha=None,
     google_workspace=None,
@@ -54,6 +56,9 @@ def create_app(
         # Adapter chỉ được dựng, không kết nối dịch vụ ngoài lúc khởi động.
         app.state.email_service = email_service or build_email_service(config)
         app.state.cv_storage = storage if storage is not None else build_cv_storage(config)
+        app.state.probation_storage = (
+            probation_storage if probation_storage is not None else build_probation_storage(config)
+        )
         app.state.scanner = scanner if scanner is not None else build_scanner(config)
         app.state.captcha = captcha if captcha is not None else build_captcha(config)
         app.state.google_workspace = (
