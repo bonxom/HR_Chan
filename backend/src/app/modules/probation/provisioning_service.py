@@ -133,14 +133,15 @@ class TraineeProvisioningService:
                 settings=self.settings,
                 now=now,
             )
-            # Ngày kết thúc = ngày bắt đầu + số ngày thử việc; không dời theo ngày cấp tài khoản.
+            # end_date là ngày thử việc cuối cùng (tính cả hai đầu): N ngày từ start_date
+            # kết thúc vào start_date + N - 1. Không dời theo ngày cấp tài khoản.
             probation = Probation(
                 application_id=application.id,
                 trainee_id=trainee.id,
                 manager_id=offer.manager_id,
                 department_id=job.department_id,
                 start_date=offer.start_date,
-                end_date=offer.start_date + timedelta(days=offer.duration_days),
+                end_date=offer.start_date + timedelta(days=offer.duration_days - 1),
                 status=ProbationStatus.ONGOING,
             )
             self.session.add(probation)

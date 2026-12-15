@@ -734,6 +734,17 @@ async def unlock_account(
     if target.status is not AccountStatus.LOCKED:
         await session.rollback()
         return failure(409, "invalid_status_transition", "Only locked accounts can be unlocked")
+    if PROBATION_ROLE in target.roles and await repository.has_concluded_probation(
+        session, target.id
+    ):
+        # UC5.05/BR44: một tài khoản thử việc đã có kết luận không được mở khóa lại;
+        # Admin xử lý tiếp bằng cách gán vai trò chính thức, không mở lại tài khoản thử việc.
+        await session.rollback()
+        return failure(
+            409,
+            "probation_concluded",
+            "Tài khoản thử việc đã có kết luận nên không thể mở khóa",
+        )
 
     target.status = AccountStatus.PASSWORD_RESET_REQUIRED
     target.password_hash = None
