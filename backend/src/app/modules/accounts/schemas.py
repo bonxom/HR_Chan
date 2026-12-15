@@ -21,6 +21,7 @@ class AccountRead(BaseModel):
     roles: list[EmployeeRole]
     status: AccountStatus
     created_at: datetime
+    updated_at: datetime
     last_login_at: datetime | None
     department_id: int | None = None
 
@@ -34,6 +35,7 @@ class AccountRead(BaseModel):
             roles=[EmployeeRole(role) for role in account.roles],
             status=account.status,
             created_at=account.created_at,
+            updated_at=account.updated_at,
             last_login_at=account.last_login_at,
             department_id=account.department_id,
         )
@@ -50,6 +52,20 @@ class AccountCreateRequest(BaseModel):
     account_type: AccountType
     roles: list[EmployeeRole] = Field(default_factory=list)
     department_id: int | None = Field(default=None, ge=1, le=9_223_372_036_854_775_807)
+
+
+class AccountUpdateRequest(BaseModel):
+    """Fields left out stay unchanged; ``department_id: null`` removes the department."""
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=FULL_NAME_MAX)
+    email: EmailStr | None = None
+    department_id: int | None = Field(default=None, ge=1, le=9_223_372_036_854_775_807)
+    expected_updated_at: datetime
+
+
+class AccountUpdateRead(BaseModel):
+    account: AccountRead
+    email_delivery: str | None
 
 
 class RolesReplaceRequest(BaseModel):

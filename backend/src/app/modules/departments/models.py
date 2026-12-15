@@ -4,9 +4,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-# Danh mục do hệ thống nhân sự cung cấp; phần tuyển dụng chỉ tham chiếu/chọn.
+# Danh mục phòng ban: nạp sẵn khi triển khai; Admin thêm/đổi tên (15/12), không xóa/tắt.
 class Department(Base):
-    """Company department, supplied by the larger HR system (read-only here)."""
+    """Company department; Admin can add and rename, never delete (15/12)."""
 
     __tablename__ = "departments"
 

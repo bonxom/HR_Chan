@@ -1,11 +1,17 @@
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.accounts.models import Account
 from app.modules.accounts.rules import AccountStatus, AccountType
 from app.modules.applications.models import Application
 from app.modules.departments.models import Department
 from app.modules.interviews.models import ProbationOffer
-from app.modules.probation.models import Probation, ProbationTask, TaskSubmission
+from app.modules.probation.models import (
+    Probation,
+    ProbationStatus,
+    ProbationTask,
+    TaskSubmission,
+)
 from app.modules.recruitment.models import JobPosting
 
 
@@ -189,5 +195,17 @@ async def failed_trainees_to_lock(session, today):
                 *_trainee_still_probation(),
             )
             .order_by(Account.id)
+        )
+    )
+
+
+async def ongoing_count_for_account(session: AsyncSession, account_id) -> int:
+    """Đợt thử việc đang diễn ra mà tài khoản là quản lý phụ trách hoặc nhân viên thử việc."""
+    return await session.scalar(
+        select(func.count())
+        .select_from(Probation)
+        .where(
+            Probation.status == ProbationStatus.ONGOING,
+            or_(Probation.manager_id == account_id, Probation.trainee_id == account_id),
         )
     )

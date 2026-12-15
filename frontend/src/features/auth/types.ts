@@ -16,6 +16,9 @@ export interface AuthAccount {
   status: AccountStatus;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Mốc sửa gần nhất: gửi lại khi Admin sửa tài khoản để chặn ghi đè. */
+  updatedAt?: string;
+  departmentId?: number | null;
 }
 
 export interface AccountReadJson {
@@ -27,6 +30,8 @@ export interface AccountReadJson {
   status: AccountStatus;
   created_at: string;
   last_login_at: string | null;
+  updated_at?: string;
+  department_id?: number | null;
 }
 
 export interface TokenResponseJson {
@@ -57,6 +62,8 @@ export function mapAccount(json: AccountReadJson): AuthAccount {
     status: json.status,
     createdAt: json.created_at,
     lastLoginAt: json.last_login_at,
+    updatedAt: json.updated_at,
+    departmentId: json.department_id ?? null,
   };
 }
 

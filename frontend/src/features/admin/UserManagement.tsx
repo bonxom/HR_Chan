@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, MailPlus, Pencil, ShieldBan, Unlock, UserPlus } from "lucide-react";
+import { Lock, MailPlus, Pencil, ShieldBan, Unlock, UserCog, UserPlus } from "lucide-react";
 import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
@@ -9,6 +9,7 @@ import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
 import { isDevBuild } from "@/configs/env";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { EditAccountModal } from "./EditAccountModal";
 import type { AccountStatus, AccountType, AuthAccount, EmployeeRole } from "@/features/auth/types";
 import {
   createAccount,
@@ -108,6 +109,7 @@ export function UserManagement() {
   const [formError, setFormError] = useState<string | null>(null);
   const [deliveryWarning, setDeliveryWarning] = useState<string | null>(null);
   const [roleTarget, setRoleTarget] = useState<AuthAccount | null>(null);
+  const [editTarget, setEditTarget] = useState<AuthAccount | null>(null);
   const [reasonAction, setReasonAction] = useState<{ account: AuthAccount; kind: "lock" | "disable" } | null>(
     null,
   );
@@ -432,6 +434,16 @@ export function UserManagement() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          leftIcon={<UserCog className="w-3.5 h-3.5" />}
+                          onClick={() => setEditTarget(account)}
+                        >
+                          Sửa
+                        </Button>
+                      )}
+                      {account.accountType === "EMPLOYEE" && account.status !== "DISABLED" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
                           leftIcon={<Pencil className="w-3.5 h-3.5" />}
                           onClick={() => {
                             setFormError(null);
@@ -512,6 +524,17 @@ export function UserManagement() {
           </div>
         )}
       </Card>
+
+      {editTarget && (
+        <EditAccountModal
+          account={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => {
+            setEditTarget(null);
+            void refreshAccounts();
+          }}
+        />
+      )}
 
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Tạo tài khoản mới">
         <div className="space-y-4 p-6">

@@ -4,7 +4,6 @@ from fastapi import APIRouter, Path, Response
 
 from app.core.security import AdminPrincipal, HrPrincipal, SettingsDep
 from app.db.session import SessionDep
-from app.modules.departments.repository import list_departments
 from app.modules.probation.offer_service import ProbationOfferService
 from app.modules.probation.provisioning_service import TraineeProvisioningService
 from app.modules.probation.schemas import OfferIn, ProvisionIn
@@ -60,10 +59,3 @@ async def provision_trainee(
     return await TraineeProvisioningService(session, settings).provision(
         application_id, principal.account_id, payload
     )
-
-
-@router.get("/admin/departments")
-async def admin_departments(principal: AdminPrincipal, session: SessionDep):
-    # Chỉ tên phòng ban đang hoạt động để chọn khi tạo tài khoản; không dữ liệu nghiệp vụ.
-    departments = await list_departments(session)
-    return {"items": [{"id": d.id, "name": d.name} for d in departments if d.is_active]}

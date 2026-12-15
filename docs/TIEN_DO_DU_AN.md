@@ -25,7 +25,7 @@
 | **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; gợi ý việc làm (`UC2.03`) ngay trong form tải CV, dùng Agent Rewrite + embedding + tìm kiếm ngữ nghĩa pgvector; thiếu tự động mời (`UC2.09`). |
 | **Nhóm 3 — Phỏng vấn** | Hoàn thành phần lớn | Lịch HR, xếp lại/hủy lịch, lịch cá nhân và chấm kết quả của Người phỏng vấn, tự chuyển *Chờ kết quả*, nhắc quá hạn đều chạy thật; lịch/Meet vẫn qua `SqliteFakeGoogleWorkspace`. |
 | **Nhóm 4 — Thử việc & Onboarding** | Hoàn thành (Real API) | Gửi lời mời thử việc, ứng viên phản hồi, Admin cấp tài khoản thử việc và tạo đợt thử việc (đợt C, 06/12); giao task, nộp bài, đánh giá, tổng hợp và kết luận (đợt D1, 14/12); xử lý tài khoản sau kết luận và nhắc hạn hằng ngày (đợt D2, 14/12). |
-| **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản, role và nhật ký kiểm toán chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc, Export audit. |
+| **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản (kể cả sửa họ tên/email/phòng ban), role, phòng ban (thêm/đổi tên), nhật ký kiểm toán và xuất Excel/PDF chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc. |
 | **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google giả | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Workspace vẫn dùng `SqliteFakeGoogleWorkspace`. |
 
 ---
@@ -47,7 +47,7 @@
 
 | Mã / Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
-| `UC1.01`–`UC1.04` Quản lý tin tuyển dụng (`DRAFT`, `OPEN`, `CLOSED`, xóa `DRAFT`, tự đóng/thanh lọc tin hết hạn) | Hoàn thành (Real API) | `/api/v1/jobs`, `/app/hr/jobs`, worker tự đóng tin quá hạn và dọn tin đã đóng sau 2 năm. Chưa có UI tạo/sửa `departments` (phải seed hoặc thêm DB). |
+| `UC1.01`–`UC1.04` Quản lý tin tuyển dụng (`DRAFT`, `OPEN`, `CLOSED`, xóa `DRAFT`, tự đóng/thanh lọc tin hết hạn) | Hoàn thành (Real API) | `/api/v1/jobs`, `/app/hr/jobs`, worker tự đóng tin quá hạn và dọn tin đã đóng sau 2 năm. Admin thêm/đổi tên phòng ban tại `/app/admin/departments` (15/12). |
 | `UC1.05` Bộ tiêu chí chấm điểm theo phiên bản + điểm sàn (`min_score`) | Hoàn thành (Real API) | Bảng bất biến `criteria_sets` & `criteria`, trọng số tổng 100, bắt buộc `min_score` (0–100) với tiêu chí bắt buộc. |
 | Sinh nháp JD & bộ tiêu chí bằng AI | Hoàn thành (Real API) | `POST /api/v1/jobs/draft` (chỉ HR, 20 lượt/giờ, không lưu DB): HR nhập vị trí, cấp bậc, kỹ năng, phòng ban, hình thức → LLM OpenAI-compatible (dùng chung `BASE_URL`/`API_KEY`/`MODEL`) sinh mô tả, yêu cầu, quyền lợi và 3–8 tiêu chí; server chuẩn hóa trọng số về 100 và điểm sàn. Panel *Sinh nháp bằng AI* trong `JobFormModal` (chỉ khi tạo tin) điền sẵn form và `CriteriaEditor`, hỏi trước khi ghi đè; HR tự lưu/đăng. Xem [spec](superpowers/specs/2026-12-01-ai-job-draft-design.md). |
 | `UC1.06`–`UC1.08` Pipeline hồ sơ, đếm trạng thái, chi tiết điểm, xem trước & tải CV | Hoàn thành (Real API) | `/api/v1/applications` (`list`, `counts`, `detail`, `cv`, `cv/preview`), `/app/hr/applications`, `/app/hr`. Đã expose `Content-Disposition` trong CORS để tải đúng tên file khi chạy khác origin. |
@@ -110,11 +110,11 @@
 | Mã / Hạng mục | Trạng thái | Chi tiết triển khai hiện có |
 | --- | --- | --- |
 | `UC5.01`–`UC5.03`, `UC5.05`–`UC5.06`, `UC5.08` Quản lý tài khoản, khóa/mở/vô hiệu hóa, gán lại toàn bộ role, gửi lại lời mời | Hoàn thành (Real API) | `/api/v1/accounts*`, `/app/admin/users` (`UserManagement.tsx`). |
-| `UC5.04` Cập nhật thông tin tài khoản / phòng ban | Chưa làm | Khi tạo tài khoản đã chọn được phòng ban (`accounts.department_id`, migration `0016`); chưa có API sửa họ tên/phòng ban sau khi tạo. |
+| `UC5.04` Cập nhật thông tin tài khoản / phòng ban | Hoàn thành (Real API) | `PATCH /api/v1/accounts/{id}` (chỉ tài khoản nhân viên chưa vô hiệu hóa, khóa lạc quan `expected_updated_at` → 409 `stale_account`), nút *Sửa* trên `/app/admin/users`. Email đúng tên miền, không trùng; đổi email thu hồi mọi phiên, gửi link đặt mật khẩu (hoặc thư mời nếu chưa thiết lập) tới email mới; đổi phòng ban bị chặn khi còn đợt thử việc `ONGOING` (409 `probation_in_progress`). Nhật ký `account.updated` chỉ ghi tên trường đổi và phòng ban trước/sau. Phòng ban: `/api/v1/admin/departments` thêm/đổi tên (không xóa/tắt), trang `/app/admin/departments`. |
 | `UC5.07` Cửa sổ đặt lại mật khẩu riêng cho Admin | Chưa làm | Tài khoản Admin do hệ thống công ty quản lý, ngoài phạm vi dự án; Quên mật khẩu không gửi gì cho Admin (vẫn trả lời chung). |
 | `UC5.09` Bàn giao công việc chưa hoàn thành khi khóa/đổi role | Chưa làm | Component `WorkHandover.tsx` chưa gắn route và chưa có API bàn giao. |
 | `UC5.10` Xem nhật ký kiểm toán | Hoàn thành (Real API) | `GET /api/v1/audit-events`, `/app/admin/logs` (`AuditLogs.tsx`). |
-| `UC5.11` Xuất nhật ký kiểm toán (Excel/PDF) | Chưa làm | Chưa có endpoint và nút xuất file. |
+| `UC5.11` Xuất nhật ký kiểm toán (Excel/PDF) | Hoàn thành (Real API) | `GET /api/v1/audit-events/export?format=xlsx\|pdf` theo đúng bộ lọc danh sách; đầu tệp ghi bộ lọc, người xuất, thời điểm; ẩn metadata nghiệp vụ như màn hình; rỗng → 404, quá 50.000 dòng → 422; ghi `audit.exported`. Nút *Xuất Excel/PDF* trên `/app/admin/logs`. |
 | `UC5.12`–`UC5.16` Giao diện cấu hình hệ thống (giờ làm việc, ngày lễ, mẫu email, hạn xử lý, ngưỡng AI) | Chưa làm | Bảng `system_settings`, `holidays`, `email_templates` đã có và được seed qua CLI/migration; `SystemSettings.tsx` chưa gắn route và chưa có API Admin chỉnh sửa. |
 | `UC5.17`–`UC5.18` Đổi mật khẩu & khôi phục mật khẩu | Hoàn thành (Real API) | Đã chạy thật qua link email (thay cho OTP ở `UC5.18` bản gốc). |
 
@@ -124,7 +124,7 @@
 
 1. **Nhóm 4 đã xong (đợt C, D1, D2)**; phễu tuyển dụng vẫn chưa có các mốc thử việc (`probation_stage_available = false`).
 2. **Tích hợp Google Workspace thật & hiệu chỉnh Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; chạy thử `UC2.03` với model embedding thật và hiệu chỉnh ngưỡng mức phù hợp.
-3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `departments`/`holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
+3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
 
 ## Bổ sung ngày 2026-12-09: AI Usage cho Admin
 

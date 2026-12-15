@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { UserManagement, applyRoleSelection } from "./UserManagement";
-import { CSRF_ROUTE, jsonResponse, stubFetch } from "@/test/apiStub";
+import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch } from "@/test/apiStub";
 import { accountJson, adminAccountJson } from "@/test/fixtures";
 
 function renderAdmin(ui: ReactNode) {
@@ -129,6 +129,60 @@ describe("UserManagement", () => {
 
     expect(screen.getByLabelText("Người phỏng vấn")).toBeInTheDocument();
     expect(screen.queryByLabelText("Thử việc")).not.toBeInTheDocument();
+  });
+
+  it("edits only the changed fields and warns before an email change", async () => {
+    const user = userEvent.setup();
+    const target = accountJson({ department_id: 7 });
+    const { calls } = stubFetch({
+      ...adminSessionRoutes(),
+      "GET /api/v1/accounts": () => jsonResponse({ items: [target], next_cursor: null }),
+      "GET /api/v1/admin/departments": () =>
+        jsonResponse({ items: [{ id: 7, name: "Phòng Kỹ thuật" }, { id: 8, name: "Phòng Dữ liệu" }] }),
+      "PATCH /api/v1/accounts/11111111-1111-4111-8111-111111111111": () =>
+        jsonResponse({
+          account: accountJson({ email: "moved@sis.hust.edu.vn", status: "PASSWORD_RESET_REQUIRED" }),
+          email_delivery: "queued",
+        }),
+    });
+
+    renderAdmin(<UserManagement />);
+    const row = await screen.findByTestId(`account-row-${target.email}`);
+    await user.click(within(row).getByRole("button", { name: "Sửa" }));
+
+    const name = screen.getByLabelText("Họ và tên");
+    expect(name).toHaveValue(target.full_name);
+    expect(screen.queryByText(/phải đặt mật khẩu qua email mới/)).not.toBeInTheDocument();
+    const email = screen.getByLabelText("Email công ty");
+    await user.clear(email);
+    await user.type(email, "moved@sis.hust.edu.vn");
+    expect(screen.getByText(/phải đặt mật khẩu qua email mới/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+
+    const patch = calls.find((call) => call.method === "PATCH");
+    expect(patch?.body).toEqual({
+      email: "moved@sis.hust.edu.vn",
+      expected_updated_at: target.updated_at,
+    });
+  });
+
+  it("shows the server conflict when the account changed meanwhile", async () => {
+    const user = userEvent.setup();
+    const target = accountJson();
+    stubFetch({
+      ...adminSessionRoutes(),
+      "GET /api/v1/accounts": () => jsonResponse({ items: [target], next_cursor: null }),
+      "GET /api/v1/admin/departments": () => jsonResponse({ items: [] }),
+      "PATCH /api/v1/accounts/11111111-1111-4111-8111-111111111111": () =>
+        errorResponse(409, "stale_account", "Tài khoản vừa được người khác sửa; hãy tải lại rồi thử lại"),
+    });
+
+    renderAdmin(<UserManagement />);
+    const row = await screen.findByTestId(`account-row-${target.email}`);
+    await user.click(within(row).getByRole("button", { name: "Sửa" }));
+    await user.type(screen.getByLabelText("Họ và tên"), " B");
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    expect(await screen.findByText(/vừa được người khác sửa/)).toBeInTheDocument();
   });
 
   it("sends the chosen department when creating an employee", async () => {
