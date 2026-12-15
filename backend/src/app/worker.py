@@ -1,4 +1,4 @@
-"""Background jobs: posting expiry/retention and email outbox delivery.
+"""Background jobs: posting expiry/retention, email outbox delivery and probation sweeps.
 
 Runs as its own process, never inside the API: ``uv run python -m app.worker``.
 It sweeps once at startup, then every ``JOB_EXPIRY_INTERVAL_SECONDS`` via APScheduler.
@@ -30,6 +30,8 @@ from app.modules.interviews.reminders import remind_overdue_interviews
 from app.modules.interviews.service import advance_started_interviews
 from app.modules.notifications.seeds import ensure_email_templates
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
+from app.modules.probation.account_service import lock_failed_after_end
+from app.modules.probation.reminders import send_probation_reminders
 from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
 from app.modules.responses.calendar_sync import CalendarCancellationSweep
@@ -49,6 +51,8 @@ INTERVIEW_REMINDER_JOB_ID = "remind-overdue-interviews"
 RESPONSE_EXPIRY_JOB_ID = "expire-response-links"
 CALENDAR_SYNC_JOB_ID = "retry-calendar-cancellations"
 INTERVIEW_ADVANCE_JOB_ID = "advance-started-interviews"
+PROBATION_LOCK_JOB_ID = "lock-failed-trainees"
+PROBATION_REMINDER_JOB_ID = "remind-probations"
 
 
 async def close_expired_once(session_factory: async_sessionmaker[AsyncSession]) -> int:
@@ -252,6 +256,26 @@ class _CalendarSync(_Sweeper):
             logger.error("Calendar sync sweep failed (%s)", type(exc).__name__)
 
 
+class _ProbationLocker(_Sweeper):
+    """BR44: khóa tài khoản thử việc Không đạt sau ngày kết thúc."""
+
+    async def _sweep(self):
+        try:
+            await lock_failed_after_end(self._session_factory)
+        except Exception as exc:
+            logger.error("Probation auto-lock failed (%s)", type(exc).__name__)
+
+
+class _ProbationReminder(_ReviewReminder):
+    """BR60, BR62: nhắc kết luận (quản lý, HR) và nhắc hạn nộp task (nhân viên)."""
+
+    async def _sweep(self):
+        try:
+            await send_probation_reminders(self._session_factory, self._settings)
+        except Exception as exc:
+            logger.error("Probation reminders failed (%s)", type(exc).__name__)
+
+
 class _OtpPurger(_Sweeper):
     # Xóa OTP đã hết hạn quá 24 giờ để không giữ FK tới tin/CV mãi.
     async def _sweep(self) -> None:
@@ -294,6 +318,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     response_expiry = _ResponseExpiry(session_factory, settings)
     calendar_sync = _CalendarSync(session_factory, build_google_workspace(settings))
     interview_advance = _InterviewAdvance(session_factory)
+    probation_locker = _ProbationLocker(session_factory)
+    probation_reminder = _ProbationReminder(session_factory, settings)
     scheduler = AsyncIOScheduler()
     started = False
     llm = None
@@ -400,6 +426,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             (response_expiry, RESPONSE_EXPIRY_JOB_ID),
             (calendar_sync, CALENDAR_SYNC_JOB_ID),
             (interview_advance, INTERVIEW_ADVANCE_JOB_ID),
+            (probation_locker, PROBATION_LOCK_JOB_ID),
+            (probation_reminder, PROBATION_REMINDER_JOB_ID),
         ):
             scheduler.add_job(
                 runner.run,
@@ -427,6 +455,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         await response_expiry.drain()
         await calendar_sync.drain()
         await interview_advance.drain()
+        await probation_locker.drain()
+        await probation_reminder.drain()
         await ai_usage_recovery.drain()
         if started:
             scheduler.shutdown(wait=False)

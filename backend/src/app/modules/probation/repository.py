@@ -137,3 +137,57 @@ async def tasks_with_submissions(session, probation_ids):
         .order_by(ProbationTask.due_at, ProbationTask.id)
     )
     return list(rows)
+
+
+# ---- round D2: accounts after the conclusion (BR44) --------------------------------------
+
+_CLOSED_ACCOUNT = (AccountStatus.LOCKED, AccountStatus.DISABLED)
+
+
+def _trainee_still_probation():
+    """The trainee account still holds only the PROBATION role and is not locked/disabled."""
+    return (
+        Account.account_type == AccountType.EMPLOYEE,
+        Account.roles == ["PROBATION"],
+        Account.status.not_in(_CLOSED_ACCOUNT),
+    )
+
+
+async def pending_admin_accounts(session, account_id=None):
+    """BR44 "Chờ Admin xử lý": PASSED probation whose trainee is still PROBATION, not locked."""
+    query = (
+        select(
+            Account.id.label("account_id"),
+            Account.full_name,
+            Account.email,
+            JobPosting.title.label("job_title"),
+            Department.name.label("department_name"),
+            Probation.end_date,
+            Probation.concluded_at,
+        )
+        .join(Probation, Probation.trainee_id == Account.id)
+        .join(Application, Application.id == Probation.application_id)
+        .join(JobPosting, JobPosting.id == Application.job_id)
+        .join(Department, Department.id == Probation.department_id)
+        .where(Probation.status == "PASSED", *_trainee_still_probation())
+        .order_by(Probation.concluded_at, Account.id)
+    )
+    if account_id is not None:
+        query = query.where(Account.id == account_id)
+    return list(await session.execute(query))
+
+
+async def failed_trainees_to_lock(session, today):
+    """BR44: FAILED probations past their end date whose trainee account is still open."""
+    return list(
+        await session.scalars(
+            select(Account.id)
+            .join(Probation, Probation.trainee_id == Account.id)
+            .where(
+                Probation.status == "FAILED",
+                Probation.end_date < today,
+                *_trainee_still_probation(),
+            )
+            .order_by(Account.id)
+        )
+    )

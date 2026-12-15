@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class OfferIn(BaseModel):
@@ -52,3 +52,17 @@ class ProvisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     company_email: EmailStr
     version: int = Field(ge=1, le=2_147_483_647)
+
+
+class TraineeRolesIn(BaseModel):
+    """BR44: business roles replacing PROBATION; at least one, no repeats."""
+
+    model_config = ConfigDict(extra="forbid")
+    roles: list[Literal["HR", "INTERVIEWER", "DEPT_MANAGER"]] = Field(min_length=1, max_length=3)
+
+    @field_validator("roles")
+    @classmethod
+    def _distinct(cls, roles):
+        if len(set(roles)) != len(roles):
+            raise ValueError("Vai trò không được lặp lại")
+        return roles

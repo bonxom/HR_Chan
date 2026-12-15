@@ -1,4 +1,4 @@
-"""Conclude a probation (UC4.07, BR60, BR61). The account is not changed here (BR44 is D2).
+"""Conclude a probation (UC4.07, BR60, BR61); on PASSED tell Admin (BR44, round D2).
 
 Locks the probation row (task writes take the same lock, so nothing changes during the
 check) and the application; one transaction with the emails and the audit event.
@@ -12,6 +12,7 @@ from app.modules.applications.models import ApplicationStatus
 from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
+from app.modules.departments.models import Department
 from app.modules.notifications.repository import active_hr_recipients
 from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
@@ -122,6 +123,24 @@ class ProbationConclusionService:
             application_id=application.id,
             vars={**base, "note": note},
         )
+        if probation.status == ProbationStatus.PASSED:
+            # BR44: Đạt → tài khoản "Chờ Admin xử lý"; báo Admin, không kèm nhận xét (BR29).
+            department = await self.session.get(Department, probation.department_id)
+            for admin in await repository.active_admins(self.session):
+                await notifications.enqueue(
+                    self.session,
+                    template_code=TemplateCode.PROBATION_PASSED_ADMIN,
+                    to=admin.email,
+                    user_id=admin.id,
+                    vars={
+                        "full_name": trainee.full_name,
+                        "job_title": job.title,
+                        "department": department.name,
+                        "end_date": base["end_date"],
+                        "admin_url": self.settings.frontend_url.rstrip("/")
+                        + "/app/admin/probation-accounts",
+                    },
+                )
         for recipient in await active_hr_recipients(self.session):
             await notifications.enqueue(
                 self.session,

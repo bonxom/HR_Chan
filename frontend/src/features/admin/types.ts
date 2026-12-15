@@ -112,3 +112,26 @@ export interface AuditFilters {
   cursor?: string | null;
   limit?: number;
 }
+
+// Tài khoản thử việc Đạt, "Chờ Admin xử lý" (đợt D2).
+export interface ProbationAccountJson {
+  account_id: string;
+  full_name: string;
+  email: string;
+  job_title: string;
+  department_name: string;
+  end_date: string;
+  concluded_at: string;
+}
+
+export interface ProbationAccount {
+  accountId: string;
+  fullName: string;
+  email: string;
+  jobTitle: string;
+  departmentName: string;
+  endDate: string;
+  concludedAt: string;
+}
+
+export type TraineeNextRole = "HR" | "INTERVIEWER" | "DEPT_MANAGER";

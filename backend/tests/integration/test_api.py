@@ -49,6 +49,9 @@ EXPECTED_PATHS = {
     "/api/v1/trainee/probation-tasks/{task_id}/submission",
     "/api/v1/trainee/probation-tasks/{task_id}/submission/file",
     "/api/v1/trainee/probation-tasks/{task_id}/attachments/{index}",
+    "/api/v1/admin/probation-accounts",
+    "/api/v1/admin/probation-accounts/{account_id}/roles",
+    "/api/v1/admin/probation-accounts/{account_id}/lock",
     "/api/v1/admin/departments",
     "/api/v1/applications/{application_id}/reject",
     "/health",
@@ -104,6 +107,7 @@ EXPECTED_PATHS = {
     "/api/v1/reports/filters",
     "/api/v1/reports/ai-screening",
     "/api/v1/reports/funnel",
+    "/api/v1/reports/probation",
     "/api/v1/reports/{report_type}/export",
 }
 

@@ -184,8 +184,8 @@ async def test_seeded_templates_include_probation_task_codes(db_session):
     codes = set(
         await db_session.scalars(
             text(
-                "SELECT code FROM email_templates WHERE code LIKE 'PROBATION_TASK_%'"
-                " OR code = 'PROBATION_CONCLUDED'"
+                "SELECT code FROM email_templates WHERE (code LIKE 'PROBATION_TASK_%'"
+                " AND code <> 'PROBATION_TASK_DUE_REMINDER') OR code = 'PROBATION_CONCLUDED'"
             )
         )
     )
@@ -900,3 +900,40 @@ async def test_full_flow_provision_assign_submit_review_conclude(
             {"a": offer_world["application"]},
         )
     assert status == "PROBATION_PASSED"
+
+
+# ---- round D2: Admin is told when a trainee passes (BR44) -------------------------------
+
+
+async def test_seeded_templates_include_d2_codes(db_session):
+    codes = set(
+        await db_session.scalars(
+            text(
+                "SELECT code FROM email_templates WHERE code IN ('PROBATION_PASSED_ADMIN',"
+                " 'PROBATION_CONCLUSION_REMINDER', 'PROBATION_CONCLUSION_OVERDUE',"
+                " 'PROBATION_TASK_DUE_REMINDER')"
+            )
+        )
+    )
+    assert len(codes) == 4
+
+
+@pytest.mark.parametrize(("result", "admin_mails"), [("PASSED", 1), ("FAILED", 0)])
+async def test_passed_conclusion_emails_admin_without_note(
+    api, apply_cleanup, session_factory, result, admin_mails
+):
+    world = await ending_today(session_factory)
+    async with session_factory.begin() as session:
+        admin = await insert_account(session, roles=[], account_type="ADMIN")
+        admin_email = await session.scalar(
+            text("SELECT email FROM accounts WHERE id=:a"), {"a": admin}
+        )
+    done = await conclude(api, world, result=result, note="Nhận xét bí mật của quản lý")
+    assert done.status_code == 200, done.text
+    rows = await outbox_rows(session_factory, "PROBATION_PASSED_ADMIN")
+    assert len(rows) == admin_mails
+    for row in rows:
+        assert row.to_email == admin_email
+        assert "Lê Thử Việc" in row.body
+        assert "Nhận xét bí mật" not in row.body
+        assert "/app/admin/probation-accounts" in row.body

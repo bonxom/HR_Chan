@@ -219,6 +219,55 @@ const FUNNEL_DTO: FunnelReport = {
   ],
 };
 
+const PROBATION_DTO = {
+  as_of: "2026-12-10T10:30:00Z",
+  filters: {
+    from_date: "2026-11-11",
+    to_date: "2026-12-10",
+    department_id: null,
+    department_name: null,
+    job_id: null,
+    job_title: null,
+  },
+  summary: {
+    total_probations: 4,
+    ongoing_count: 2,
+    passed_count: 1,
+    failed_count: 1,
+    overdue_unconcluded_count: 1,
+    pass_rate: "50.00",
+    pass_rate_sample: { sample_count: 2, is_small_sample: true },
+    avg_duration_days: "53.50",
+  },
+  tasks: {
+    total_tasks: 4,
+    avg_tasks_per_probation: "1.00",
+    submitted_count: 3,
+    on_time_count: 2,
+    late_count: 1,
+    not_submitted_count: 1,
+    passed_count: 2,
+    failed_count: 1,
+    on_time_rate: "66.67",
+    on_time_sample: { sample_count: 3, is_small_sample: true },
+    task_pass_rate: "66.67",
+    task_pass_sample: { sample_count: 3, is_small_sample: true },
+  },
+  by_department: [
+    {
+      department_id: 1,
+      department_name: "Phòng Kỹ thuật",
+      total_probations: 2,
+      passed_count: 1,
+      failed_count: 1,
+      pass_rate: "50.00",
+      pass_rate_sample: { sample_count: 2, is_small_sample: true },
+      task_pass_rate: "66.67",
+      task_pass_sample: { sample_count: 3, is_small_sample: true },
+    },
+  ],
+};
+
 function setup(extraRoutes: Record<string, RouteHandler> = {}) {
   const account = accountJson({ roles: ["HR"] });
   const stub = stubFetch({
@@ -229,6 +278,7 @@ function setup(extraRoutes: Record<string, RouteHandler> = {}) {
     "GET /api/v1/reports/filters": () => jsonResponse(FILTERS_DTO),
     "GET /api/v1/reports/ai-screening": () => jsonResponse(AI_DTO),
     "GET /api/v1/reports/funnel": () => jsonResponse(FUNNEL_DTO),
+    "GET /api/v1/reports/probation": () => jsonResponse(PROBATION_DTO),
     ...extraRoutes,
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -249,7 +299,7 @@ afterEach(() => {
 });
 
 describe("ReportsPage", () => {
-  it("loads AI Screening tab by default with real data, switches to Funnel and Probation MOCK tabs", async () => {
+  it("loads AI Screening tab by default with real data, switches to Funnel and Probation tabs", async () => {
     const { calls } = setup();
 
     // Default tab: AI Screening (real API, no mock banner, shows Dữ liệu tính đến)
@@ -274,11 +324,31 @@ describe("ReportsPage", () => {
     expect(screen.getByText(/Giai đoạn Thử việc chưa triển khai/i)).toBeInTheDocument();
     expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
 
-    // Switch to Probation MOCK tab -> MockDataBanner appears and export buttons are disabled
+    // Switch to Probation tab -> real data with the same filters, export enabled
     fireEvent.click(screen.getByRole("tab", { name: /Hiệu quả thử việc/ }));
-    expect(await screen.findByTestId("mock-data-banner")).toBeInTheDocument();
+    expect(await screen.findByText("Phòng Kỹ thuật")).toBeInTheDocument();
+    expect(screen.getByText("53.50 ngày")).toBeInTheDocument();
+    expect(screen.getAllByText("50.00%").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("mock-data-banner")).not.toBeInTheDocument();
+    expect(
+      calls.some((c) => c.path.includes("/api/v1/reports/probation") && c.path.includes("job_id=10")),
+    ).toBe(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Xuất Excel/ })).toBeEnabled());
+    expect(screen.getByRole("button", { name: /Xuất PDF/ })).toBeEnabled();
+  });
+
+  it("shows the probation empty state and disables export when no probation ended", async () => {
+    setup({
+      "GET /api/v1/reports/probation": () =>
+        jsonResponse({
+          ...PROBATION_DTO,
+          summary: { ...PROBATION_DTO.summary, total_probations: 0 },
+          by_department: [],
+        }),
+    });
+    fireEvent.click(await screen.findByRole("tab", { name: /Hiệu quả thử việc/ }));
+    expect(await screen.findByTestId("probation-empty-state")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Xuất Excel/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Xuất PDF/ })).toBeDisabled();
   });
 
   it("downloads Excel with server filename, disables export on empty data, and shows retry on export error", async () => {

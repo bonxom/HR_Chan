@@ -238,6 +238,35 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "job_title", "start_date", "end_date", "result", "note"),
     ),
     TemplateSeed(
+        TemplateCode.PROBATION_PASSED_ADMIN,
+        "Tài khoản thử việc chờ xử lý – {full_name}",
+        "Nhân viên thử việc {full_name}, vị trí {job_title}, phòng {department} "
+        "(kết thúc thử việc {end_date}) đang chờ Admin xử lý tài khoản.\n"
+        "Gán vai trò mới hoặc khóa tài khoản tại {admin_url}",
+        ("full_name", "job_title", "department", "end_date", "admin_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUSION_REMINDER,
+        "Nhắc kết luận thử việc – {probation_count} đợt",
+        "Xin chào {full_name},\n{probation_count} đợt thử việc sau sắp đến hoặc đã qua ngày "
+        "kết thúc nhưng chưa được kết luận:\n{probation_list}\nKết luận tại {manager_url}",
+        ("full_name", "probation_count", "probation_list", "manager_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUSION_OVERDUE,
+        "Thử việc quá hạn chưa kết luận – {probation_count} đợt",
+        "Xin chào {full_name},\n{probation_count} đợt thử việc sau đã qua ngày kết thúc nhưng "
+        "quản lý chưa kết luận:\n{probation_list}",
+        ("full_name", "probation_count", "probation_list"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_DUE_REMINDER,
+        "Nhắc hạn nộp task thử việc – {task_count} task",
+        "Xin chào {full_name},\n{task_count} task sau đến hạn nộp vào ngày làm việc tới:\n"
+        "{task_list}\nNộp bài tại {task_url}",
+        ("full_name", "task_count", "task_list", "task_url"),
+    ),
+    TemplateSeed(
         TemplateCode.EMAIL_DELIVERY_FAILED,
         "[Nội bộ] Gửi email thất bại – hồ sơ #{application_id}",
         "[Thông báo nội bộ của hệ thống]\n\n"

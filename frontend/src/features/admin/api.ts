@@ -13,6 +13,9 @@ import type {
   Department,
   PendingTrainee,
   PendingTraineeJson,
+  ProbationAccount,
+  ProbationAccountJson,
+  TraineeNextRole,
 } from "./types";
 
 export function describeAdminError(error: unknown): string {
@@ -192,5 +195,39 @@ export async function provisionTrainee(
     method: "POST",
     accessToken,
     body: { company_email: input.companyEmail.trim(), version: input.version },
+  });
+}
+
+export async function listProbationAccounts(accessToken: string): Promise<ProbationAccount[]> {
+  const data = await apiRequest<{ items: ProbationAccountJson[] }>("/api/v1/admin/probation-accounts", {
+    accessToken,
+  });
+  return data.items.map((item) => ({
+    accountId: item.account_id,
+    fullName: item.full_name,
+    email: item.email,
+    jobTitle: item.job_title,
+    departmentName: item.department_name,
+    endDate: item.end_date,
+    concludedAt: item.concluded_at,
+  }));
+}
+
+export async function assignTraineeRoles(
+  accessToken: string,
+  accountId: string,
+  roles: TraineeNextRole[],
+): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/admin/probation-accounts/${accountId}/roles`, {
+    method: "POST",
+    accessToken,
+    body: { roles },
+  });
+}
+
+export async function lockCompletedTrainee(accessToken: string, accountId: string): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/admin/probation-accounts/${accountId}/lock`, {
+    method: "POST",
+    accessToken,
   });
 }

@@ -17,6 +17,7 @@ from app.integrations.email.templates import password_link_url
 from app.modules.accounts import repository
 from app.modules.accounts.models import Account
 from app.modules.accounts.rules import (
+    PROBATION_ROLE,
     AccountStatus,
     AccountType,
     EmployeeRole,
@@ -110,6 +111,15 @@ async def _queue_link_email(
     return EMAIL_QUEUED
 
 
+def _probation_role_managed() -> Failure:
+    return failure(
+        409,
+        "probation_role_managed",
+        "Vai trò Nhân viên thử việc chỉ được cấp qua Cấp tài khoản thử việc và chỉ được "
+        "thay sau kết luận, tại trang Tài khoản thử việc chờ xử lý",
+    )
+
+
 async def create_account(
     session: AsyncSession,
     *,
@@ -130,6 +140,9 @@ async def create_account(
         validated_roles = validate_account_roles(account_type, roles)
     except RuleViolation as exc:
         return failure(400, "invalid_account", str(exc))
+    if EmployeeRole.PROBATION in validated_roles:
+        # BR30: tài khoản thử việc chỉ sinh ra qua Cấp tài khoản thử việc.
+        return _probation_role_managed()
     if department_id is not None:
         department = await session.get(Department, department_id)
         if AccountType(account_type) is AccountType.ADMIN or department is None:
@@ -463,7 +476,7 @@ def _forbidden() -> Failure:
     return failure(403, "forbidden", "Administrator permission required")
 
 
-async def _live_admin(session: AsyncSession, actor_id: uuid.UUID) -> Account | None:
+async def live_admin(session: AsyncSession, actor_id: uuid.UUID) -> Account | None:
     """Revalidate the actor after the administration lock, never trusting a stale principal."""
     actor = await repository.get_by_id(session, actor_id, for_update=True)
     if (
@@ -508,7 +521,7 @@ async def replace_roles(
     roles: list[EmployeeRole],
 ) -> Account | Failure:
     await repository.acquire_administration_lock(session)
-    if await _live_admin(session, actor_id) is None:
+    if await live_admin(session, actor_id) is None:
         await session.rollback()
         return _forbidden()
 
@@ -526,9 +539,23 @@ async def replace_roles(
     except RuleViolation as exc:
         await session.rollback()
         return failure(400, "invalid_roles", str(exc))
+    if PROBATION_ROLE in target.roles or PROBATION_ROLE in validated:
+        # BR30: vai trò Nhân viên thử việc chỉ cấp qua Cấp tài khoản thử việc và chỉ gỡ
+        # sau kết luận, qua trang "Tài khoản thử việc chờ xử lý".
+        await session.rollback()
+        return _probation_role_managed()
 
+    await apply_roles(session, actor_id=actor_id, target=target, roles=validated)
+    await session.commit()
+    return target
+
+
+async def apply_roles(
+    session: AsyncSession, *, actor_id: uuid.UUID, target: Account, roles: list[EmployeeRole]
+) -> None:
+    """Replace roles and audit, in the caller's transaction (caller checked the rules)."""
     previous_roles = list(target.roles)
-    target.roles = [role.value for role in validated]
+    target.roles = [role.value for role in roles]
     await record_event(
         session,
         AuditEventInput(
@@ -540,8 +567,6 @@ async def replace_roles(
             metadata={"roles": target.roles, "previous_roles": previous_roles},
         ),
     )
-    await session.commit()
-    return target
 
 
 async def lock_account(
@@ -559,7 +584,7 @@ async def lock_account(
         return failure(400, "invalid_reason", str(exc))
 
     await repository.acquire_administration_lock(session)
-    if await _live_admin(session, actor_id) is None:
+    if await live_admin(session, actor_id) is None:
         await session.rollback()
         return _forbidden()
     if actor_id == account_id:
@@ -589,12 +614,27 @@ async def lock_account(
             409, "final_admin_protected", "The final active Administrator cannot be locked"
         )
 
+    await apply_lock(session, actor_id=actor_id, target=target, reason=validated_reason, now=moment)
+    await session.commit()
+    return target
+
+
+async def apply_lock(
+    session: AsyncSession,
+    *,
+    actor_id: uuid.UUID | None,
+    target: Account,
+    reason: str,
+    now: datetime,
+) -> None:
+    """Lock, end sessions, void password links and audit, in the caller's transaction.
+
+    ``actor_id`` is None when the worker locks (BR44 auto-lock after a failed probation).
+    """
     previous_status = target.status
     target.status = AccountStatus.LOCKED
-    await sessions.revoke_all_sessions(
-        session, target.id, now=moment, reason=sessions.REASON_LOCKED
-    )
-    await password_links.invalidate_outstanding(session, target.id, now=moment)
+    await sessions.revoke_all_sessions(session, target.id, now=now, reason=sessions.REASON_LOCKED)
+    await password_links.invalidate_outstanding(session, target.id, now=now)
     await record_event(
         session,
         AuditEventInput(
@@ -603,11 +643,9 @@ async def lock_account(
             actor_id=actor_id,
             target_type="account",
             target_id=str(target.id),
-            metadata={"reason": validated_reason, "previous_status": previous_status.value},
+            metadata={"reason": reason, "previous_status": previous_status.value},
         ),
     )
-    await session.commit()
-    return target
 
 
 async def disable_account(
@@ -625,7 +663,7 @@ async def disable_account(
         return failure(400, "invalid_reason", str(exc))
 
     await repository.acquire_administration_lock(session)
-    if await _live_admin(session, actor_id) is None:
+    if await live_admin(session, actor_id) is None:
         await session.rollback()
         return _forbidden()
     if actor_id == account_id:
@@ -685,7 +723,7 @@ async def unlock_account(
 ) -> AccountDeliveryResult | Failure:
     moment = now or clock.utcnow()
     await repository.acquire_administration_lock(session)
-    if await _live_admin(session, actor_id) is None:
+    if await live_admin(session, actor_id) is None:
         await session.rollback()
         return _forbidden()
 

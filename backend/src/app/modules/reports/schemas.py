@@ -19,7 +19,7 @@ DecimalStr = Annotated[
     PlainSerializer(_serialize_decimal_2dp, return_type=str, when_used="json"),
 ]
 
-ReportType = Literal["ai-screening", "funnel"]
+ReportType = Literal["ai-screening", "funnel", "probation"]
 ExportFormat = Literal["xlsx", "pdf"]
 BreakdownGroupBy = Literal["job", "criteria_version"]
 RecommendationCohortKey = Literal[
@@ -233,3 +233,56 @@ class FunnelReportOut(ReportModel):
     stages: list[FunnelStageOut]
     dropoffs: FunnelDropoffsOut
     by_job: list[FunnelJobBreakdownRowOut]
+
+
+# ---- Probation effectiveness (UC1.14, round D2) -----------------------------------------
+
+
+class ProbationFiltersOut(FunnelFiltersOut):
+    """Cohort = probations whose end date (UTC+7 calendar date) is within the range."""
+
+
+class ProbationSummaryOut(ReportModel):
+    total_probations: int
+    ongoing_count: int
+    passed_count: int
+    failed_count: int
+    overdue_unconcluded_count: int
+    pass_rate: DecimalStr | None
+    pass_rate_sample: RateSampleOut
+    avg_duration_days: DecimalStr | None
+
+
+class ProbationTaskStatsOut(ReportModel):
+    total_tasks: int
+    avg_tasks_per_probation: DecimalStr | None
+    submitted_count: int
+    on_time_count: int
+    late_count: int
+    not_submitted_count: int
+    passed_count: int
+    failed_count: int
+    on_time_rate: DecimalStr | None
+    on_time_sample: RateSampleOut
+    task_pass_rate: DecimalStr | None
+    task_pass_sample: RateSampleOut
+
+
+class ProbationDepartmentRowOut(ReportModel):
+    department_id: int
+    department_name: str
+    total_probations: int
+    passed_count: int
+    failed_count: int
+    pass_rate: DecimalStr | None
+    pass_rate_sample: RateSampleOut
+    task_pass_rate: DecimalStr | None
+    task_pass_sample: RateSampleOut
+
+
+class ProbationReportOut(ReportModel):
+    as_of: datetime
+    filters: ProbationFiltersOut
+    summary: ProbationSummaryOut
+    tasks: ProbationTaskStatsOut
+    by_department: list[ProbationDepartmentRowOut]

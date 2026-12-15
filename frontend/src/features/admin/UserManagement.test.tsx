@@ -117,6 +117,20 @@ describe("UserManagement", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not offer the probation role when creating an account", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      ...adminSessionRoutes(),
+      "GET /api/v1/accounts": () => jsonResponse({ items: [], next_cursor: null }),
+    });
+
+    renderAdmin(<UserManagement />);
+    await user.click(await screen.findByRole("button", { name: "Thêm tài khoản mới" }));
+
+    expect(screen.getByLabelText("Người phỏng vấn")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Thử việc")).not.toBeInTheDocument();
+  });
+
   it("sends the chosen department when creating an employee", async () => {
     const user = userEvent.setup();
     const { calls } = stubFetch({

@@ -1,4 +1,4 @@
-"""HR-only HTTP endpoints for recruitment reports and exports."""
+"""HR-only HTTP endpoints for recruitment and probation reports and exports."""
 
 from datetime import date
 from typing import Annotated
@@ -11,6 +11,7 @@ from app.modules.reports.schemas import (
     BreakdownGroupBy,
     ExportFormat,
     FunnelReportOut,
+    ProbationReportOut,
     ReportFiltersOut,
     ReportType,
 )
@@ -65,6 +66,23 @@ async def get_funnel_report(
     job_id: Annotated[int | None, Query(gt=0)] = None,
 ) -> FunnelReportOut:
     return await service.get_funnel(
+        from_date=from_date,
+        to_date=to_date,
+        department_id=department_id,
+        job_id=job_id,
+    )
+
+
+@router.get("/probation", response_model=ProbationReportOut)
+async def get_probation_report(
+    _principal: HrPrincipal,
+    service: ReportServiceDep,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    department_id: Annotated[int | None, Query(gt=0)] = None,
+    job_id: Annotated[int | None, Query(gt=0)] = None,
+) -> ProbationReportOut:
+    return await service.get_probation(
         from_date=from_date,
         to_date=to_date,
         department_id=department_id,

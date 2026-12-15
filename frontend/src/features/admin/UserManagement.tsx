@@ -23,7 +23,8 @@ import {
 } from "./api";
 import type { AccountListFilters, CreateAccountInput } from "./types";
 
-const EMPLOYEE_ROLES: EmployeeRole[] = ["HR", "INTERVIEWER", "DEPT_MANAGER", "PROBATION"];
+// Vai trò Nhân viên thử việc chỉ cấp qua Cấp tài khoản thử việc, nên không có ở đây.
+const EMPLOYEE_ROLES: EmployeeRole[] = ["HR", "INTERVIEWER", "DEPT_MANAGER"];
 
 // Development only: the local mailbox keeps the reset link easy to find.
 const MAILBOX_HINT = isDevBuild
@@ -93,7 +94,7 @@ function RoleCheckboxes({
         </label>
       ))}
       <p className="text-xs text-slate-500">
-        PROBATION phải là vai trò duy nhất khi được chọn. Nhân viên cần ít nhất một vai trò.
+        Nhân viên cần ít nhất một vai trò. Vai trò Thử việc chỉ cấp qua Cấp tài khoản thử việc.
       </p>
     </fieldset>
   );

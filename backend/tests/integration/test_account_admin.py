@@ -92,6 +92,11 @@ async def test_admin_creates_employee_and_admin_accounts(
         )
     ).status_code == 400
     assert (await create_account(app_client, headers, email="person@gmail.com")).status_code == 400
+    trainee = await create_account(
+        app_client, headers, email="trainee.direct@sis.hust.edu.vn", roles=["PROBATION"]
+    )
+    assert trainee.status_code == 409
+    assert trainee.json()["error"]["code"] == "probation_role_managed"
 
     duplicate = await create_account(app_client, headers, email="NEW.EMPLOYEE@sis.hust.edu.vn")
     assert duplicate.status_code == 409

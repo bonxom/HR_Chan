@@ -134,15 +134,30 @@ def company_today(now: datetime) -> date:
     return now.astimezone(COMPANY_TZ).date()
 
 
-def conclusion_opens_on(end_date: date, holidays) -> date:
-    """BR60: the working day ``CONCLUSION_WINDOW_WORKING_DAYS`` working days before the end."""
-    day = end_date
+def is_working_day(day: date, holidays) -> bool:
+    return day.weekday() < 5 and day not in holidays
+
+
+def working_days_before(day: date, count: int, holidays) -> date:
+    """The working day ``count`` working days before ``day`` (weekends, holidays skipped)."""
     counted = 0
-    while counted < CONCLUSION_WINDOW_WORKING_DAYS:
+    while counted < count:
         day -= timedelta(days=1)
-        if day.weekday() < 5 and day not in holidays:
+        if is_working_day(day, holidays):
             counted += 1
     return day
+
+
+def next_working_day(day: date, holidays) -> date:
+    day += timedelta(days=1)
+    while not is_working_day(day, holidays):
+        day += timedelta(days=1)
+    return day
+
+
+def conclusion_opens_on(end_date: date, holidays) -> date:
+    """BR60: the working day ``CONCLUSION_WINDOW_WORKING_DAYS`` working days before the end."""
+    return working_days_before(end_date, CONCLUSION_WINDOW_WORKING_DAYS, holidays)
 
 
 def conclusion_state(probation, counts, today, holidays):

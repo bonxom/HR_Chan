@@ -134,6 +134,15 @@ EXPECTED_REQUIRED_VARS = {
     },
     "PROBATION_TASK_REVIEWED": {"full_name", "task_title", "result", "comment", "task_url"},
     "PROBATION_CONCLUDED": {"full_name", "job_title", "start_date", "end_date", "result", "note"},
+    "PROBATION_PASSED_ADMIN": {"full_name", "job_title", "department", "end_date", "admin_url"},
+    "PROBATION_CONCLUSION_REMINDER": {
+        "full_name",
+        "probation_count",
+        "probation_list",
+        "manager_url",
+    },
+    "PROBATION_CONCLUSION_OVERDUE": {"full_name", "probation_count", "probation_list"},
+    "PROBATION_TASK_DUE_REMINDER": {"full_name", "task_count", "task_list", "task_url"},
 }
 
 

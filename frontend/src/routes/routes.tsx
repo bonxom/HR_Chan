@@ -25,6 +25,7 @@ import { TraineeDashboard } from '@/features/probation/TraineeDashboard';
 import { UserManagement } from '@/features/admin/UserManagement';
 import { AuditLogs } from '@/features/admin/AuditLogs';
 import { TraineeProvisioning } from '@/features/admin/TraineeProvisioning';
+import { ProbationAccounts } from '@/features/admin/ProbationAccounts';
 import { AiUsagePage } from '@/features/admin/ai-usage/AiUsagePage';
 
 // Authentication
@@ -109,6 +110,10 @@ const browserRouter = createBrowserRouter([
       {
         path: 'admin/trainee-provisioning',
         element: section(<TraineeProvisioning />, { adminOnly: true }),
+      },
+      {
+        path: 'admin/probation-accounts',
+        element: section(<ProbationAccounts />, { adminOnly: true }),
       },
       { path: 'admin/ai-usage', element: section(<AiUsagePage />, { adminOnly: true }) },
     ],
