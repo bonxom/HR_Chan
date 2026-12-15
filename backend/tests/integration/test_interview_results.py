@@ -394,7 +394,7 @@ async def test_views_split_upcoming_to_grade_and_graded(world, api, session_fact
         [ended_now, ongoing, starts_now, graded_late]
     )
     assert stale_application not in [i["id"] for i in to_grade["items"]]
-    assert all(i["can_enter_result"] for i in to_grade["items"])
+    assert not any(i["can_enter_result"] for i in to_grade["items"])  # HR thấy nhưng không chấm
     assert [i["id"] for i in (await ids("graded"))["items"]] == [no_show]
     assert (await ids("to_grade", page_size=1))["total"] == 4
     # Không có view: mọi buổi như trước (kể cả đã hủy và quá giờ chưa xác nhận).
@@ -409,9 +409,9 @@ async def test_views_split_upcoming_to_grade_and_graded(world, api, session_fact
 
 async def test_detail_and_cv_for_assigned_interviewer_and_hr(world, api, session_factory):
     path = f"/{world['interview']}"
-    for who in (
-        principal(world["interviewer"], EmployeeRole.INTERVIEWER),
-        principal(world["base"].hr_id, EmployeeRole.HR),
+    for who, can_enter in (
+        (principal(world["interviewer"], EmployeeRole.INTERVIEWER), True),
+        (principal(world["base"].hr_id, EmployeeRole.HR), False),  # HR chỉ xem
     ):
         response = await api(who, "GET", path)
         assert response.status_code == 200, response.text
@@ -419,7 +419,7 @@ async def test_detail_and_cv_for_assigned_interviewer_and_hr(world, api, session
         # Full criteria of the version even though AI produced no scores.
         assert [c["id"] for c in body["criteria"]] == world["criteria"]
         assert body["criteria"][0]["ai_score"] is None
-        assert body["can_enter_result"] is True and body["result"] is None
+        assert body["can_enter_result"] is can_enter and body["result"] is None
         cv = await api(who, "GET", path + "/cv")
         assert cv.status_code == 200 and cv.content == b"%PDF-interview"
     other = principal(world["other"], EmployeeRole.INTERVIEWER)
@@ -488,11 +488,11 @@ async def test_fail_and_no_show_send_the_right_thank_you(
                     "rev": revoked,
                 },
             )
-    hr = principal(world["base"].hr_id, EmployeeRole.HR)
+    who = principal(world["interviewer"], EmployeeRole.INTERVIEWER)
     body = {"outcome": outcome}
     if outcome == "FAIL":
         body["evaluation"] = scores(world, 2, 1)
-    response = await api(hr, "POST", f"/{world['interview']}/result", json=body)
+    response = await api(who, "POST", f"/{world['interview']}/result", json=body)
 
     assert response.status_code == 200, response.text
     assert response.json()["application_status"] == "INTERVIEW_FAILED"
@@ -532,8 +532,26 @@ async def test_result_rules(world, api, session_factory):
     assert await scalar(session_factory, "SELECT count(*) FROM interview_results") == 0
 
 
+async def test_hr_cannot_enter_result_unless_assigned_interviewer(world, api, session_factory):
+    path = f"/{world['interview']}/result"
+    hr = principal(world["base"].hr_id, EmployeeRole.HR)
+    hr_other = principal(world["other"], EmployeeRole.HR, EmployeeRole.INTERVIEWER)
+    for who in (hr, hr_other):
+        denied = await api(who, "POST", path, json={"outcome": "NO_SHOW"})
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "forbidden"
+        [item] = (await api(who, "GET", "", params={"view": "to_grade"})).json()["items"]
+        assert item["can_enter_result"] is False
+    assert await scalar(session_factory, "SELECT count(*) FROM interview_results") == 0
+
+    # Người giữ cả hai vai trò vẫn chấm được buổi được giao cho chính mình.
+    both = principal(world["interviewer"], EmployeeRole.HR, EmployeeRole.INTERVIEWER)
+    [item] = (await api(both, "GET", "", params={"view": "to_grade"})).json()["items"]
+    assert item["can_enter_result"] is True
+    assert (await api(both, "POST", path, json={"outcome": "NO_SHOW"})).status_code == 200
+
+
 async def test_result_before_start_and_after_status_change(world, api, session_factory):
-    who = principal(world["base"].hr_id, EmployeeRole.HR)
+    who = principal(world["interviewer"], EmployeeRole.INTERVIEWER)
     path = f"/{world['interview']}/result"
     async with session_factory.begin() as session:
         await session.execute(
@@ -552,17 +570,17 @@ async def test_result_before_start_and_after_status_change(world, api, session_f
 
 
 async def test_result_rereads_after_waiting_for_lock(world, api, session_factory):
-    hr = principal(world["base"].hr_id, EmployeeRole.HR)
+    who = principal(world["interviewer"], EmployeeRole.INTERVIEWER)
     async with session_factory() as holder, holder.begin():
         await holder.execute(
             text("SELECT 1 FROM applications WHERE id=:a FOR UPDATE"),
             {"a": world["application"]},
         )
         task = asyncio.create_task(
-            api(hr, "POST", f"/{world['interview']}/result", json={"outcome": "NO_SHOW"})
+            api(who, "POST", f"/{world['interview']}/result", json={"outcome": "NO_SHOW"})
         )
         await wait_for_lock_waiter(session_factory)
-        # Người khác lưu kết quả trong lúc yêu cầu trên đang chờ khóa.
+        # Yêu cầu khác lưu kết quả trong lúc yêu cầu trên đang chờ khóa.
         await holder.execute(
             text(
                 "INSERT INTO interview_results(interview_id,no_show,entered_by) VALUES(:i,true,:u)"
@@ -577,7 +595,6 @@ async def test_result_rereads_after_waiting_for_lock(world, api, session_factory
 
 
 async def test_two_concurrent_results_store_one_and_send_one_email(world, api, session_factory):
-    hr = principal(world["base"].hr_id, EmployeeRole.HR)
     mine = principal(world["interviewer"], EmployeeRole.INTERVIEWER)
     path = f"/{world['interview']}/result"
     async with session_factory() as holder, holder.begin():
@@ -587,7 +604,7 @@ async def test_two_concurrent_results_store_one_and_send_one_email(world, api, s
         )
         tasks = [
             asyncio.create_task(api(who, "POST", path, json={"outcome": "NO_SHOW"}))
-            for who in (hr, mine)
+            for who in (mine, mine)  # bấm gửi ở hai tab
         ]
         await wait_for_lock_waiter(session_factory, count=2)
     responses = await asyncio.gather(*tasks)
@@ -634,10 +651,10 @@ async def test_failure_rolls_back_everything(world, api, session_factory, monkey
         expected = RuntimeError
     audit_before = await scalar(session_factory, "SELECT count(*) FROM audit_events")
     version_before = await scalar(session_factory, "SELECT version FROM applications")
-    hr = principal(world["base"].hr_id, EmployeeRole.HR)
+    who = principal(world["interviewer"], EmployeeRole.INTERVIEWER)
 
     with pytest.raises(expected):
-        await api(hr, "POST", f"/{world['interview']}/result", json={"outcome": "NO_SHOW"})
+        await api(who, "POST", f"/{world['interview']}/result", json={"outcome": "NO_SHOW"})
 
     assert await scalar(session_factory, "SELECT count(*) FROM interview_results") == 0
     assert await scalar(session_factory, "SELECT status::text FROM interviews") == "CONFIRMED"

@@ -6,12 +6,16 @@ from app.core.response_handler import ResponseContext
 from app.core.response_links import LinkOutcome, LinkPurpose, invalid_link
 from app.modules.applications.models import Application
 from app.modules.candidates.models import Candidate
-from app.modules.interviews.models import Interview
+from app.modules.interviews.models import Interview, ProbationOffer
 from app.modules.recruitment.models import JobPosting
 from app.modules.responses import repository
 from app.modules.responses.consent_handler import TalentPoolResponseHandler
 
-SUPPORTED = {LinkPurpose.CONFIRM_INTERVIEW, LinkPurpose.TALENT_POOL_CONSENT}
+SUPPORTED = {
+    LinkPurpose.CONFIRM_INTERVIEW,
+    LinkPurpose.PROBATION_OFFER,
+    LinkPurpose.TALENT_POOL_CONSENT,
+}
 
 
 class CandidateResponseService:
@@ -22,6 +26,10 @@ class CandidateResponseService:
     def handler(self, purpose):
         if purpose == LinkPurpose.TALENT_POOL_CONSENT:
             return TalentPoolResponseHandler(self.session, self.settings)
+        if purpose == LinkPurpose.PROBATION_OFFER:
+            from app.modules.responses.probation_handler import ProbationOfferResponseHandler
+
+            return ProbationOfferResponseHandler(self.session, self.settings)
         from app.modules.responses.interview_handler import InterviewResponseHandler
 
         return InterviewResponseHandler(self.session, self.settings)
@@ -43,11 +51,16 @@ class CandidateResponseService:
             interview = (
                 await self.session.get(Interview, link.interview_id) if link.interview_id else None
             )
-            if app is None or (interview is not None and interview.application_id != app.id):
+            offer = await self.session.get(ProbationOffer, link.offer_id) if link.offer_id else None
+            if (
+                app is None
+                or (interview is not None and interview.application_id != app.id)
+                or (offer is not None and offer.application_id != app.id)
+            ):
                 raise invalid_link()
             candidate = await self.session.get(Candidate, app.candidate_id)
             job = await self.session.get(JobPosting, app.job_id)
-            ctx = ResponseContext(app, link, interview, candidate, job, now)
+            ctx = ResponseContext(app, link, interview, candidate, job, now, offer)
             details = await self.handler(link.purpose).view(ctx)
             return dict(
                 completed=False,

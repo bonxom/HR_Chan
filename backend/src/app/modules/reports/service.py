@@ -1,4 +1,4 @@
-"""Service layer for HR recruitment reports, snapshot consistency, and audited exports."""
+"""Service layer for HR recruitment and probation reports, snapshots, audited exports."""
 
 import asyncio
 import uuid
@@ -22,6 +22,7 @@ from app.modules.reports.calculations import (
     resolve_date_window,
 )
 from app.modules.reports.exporters import ExportMetadata
+from app.modules.reports.probation import build_probation_report, fetch_probation_cohort
 from app.modules.reports.schemas import (
     AiScreeningFiltersOut,
     AiScreeningReportOut,
@@ -29,6 +30,8 @@ from app.modules.reports.schemas import (
     ExportFormat,
     FunnelFiltersOut,
     FunnelReportOut,
+    ProbationFiltersOut,
+    ProbationReportOut,
     ReportFiltersOut,
     ReportType,
 )
@@ -217,6 +220,57 @@ class ReportService:
         )
         return build_funnel_report(rows, filters=filters, as_of=as_of)
 
+    async def _build_probation_in_snapshot(
+        self,
+        session: AsyncSession,
+        as_of: datetime,
+        *,
+        from_date: date | None,
+        to_date: date | None,
+        department_id: int | None,
+        job_id: int | None,
+    ) -> ProbationReportOut:
+        resolved_from, resolved_to, _start_utc, _end_utc = resolve_date_window(
+            from_date, to_date, as_of
+        )
+        department_name, job_title, _ = await self._resolve_org_filters(
+            session, department_id=department_id, job_id=job_id
+        )
+        probations, tasks = await fetch_probation_cohort(
+            session,
+            from_date=resolved_from,
+            to_date=resolved_to,
+            department_id=department_id,
+            job_id=job_id,
+        )
+        filters = ProbationFiltersOut(
+            from_date=resolved_from,
+            to_date=resolved_to,
+            department_id=department_id,
+            department_name=department_name,
+            job_id=job_id,
+            job_title=job_title,
+        )
+        return build_probation_report(probations, tasks, filters=filters, as_of=as_of)
+
+    async def get_probation(
+        self,
+        *,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        department_id: int | None = None,
+        job_id: int | None = None,
+    ) -> ProbationReportOut:
+        async with self._snapshot_session() as (session, as_of):
+            return await self._build_probation_in_snapshot(
+                session,
+                as_of,
+                from_date=from_date,
+                to_date=to_date,
+                department_id=department_id,
+                job_id=job_id,
+            )
+
     async def get_ai_screening(
         self,
         *,
@@ -270,9 +324,9 @@ class ReportService:
         criteria_set_id: int | None = None,
         group_by: BreakdownGroupBy | None = None,
     ) -> tuple[bytes, str, str]:
-        if report_type == "funnel" and (criteria_set_id is not None or group_by is not None):
+        if report_type != "ai-screening" and (criteria_set_id is not None or group_by is not None):
             raise AppError(
-                "Bộ lọc criteria_set_id hoặc group_by không áp dụng cho báo cáo phễu tuyển dụng",
+                "Bộ lọc criteria_set_id hoặc group_by chỉ áp dụng cho báo cáo sàng lọc AI",
                 status_code=422,
                 code="invalid_filter_for_report",
             )
@@ -280,10 +334,9 @@ class ReportService:
         # 1. Read complete report DTO and exporter display name inside one closed snapshot.
         async with self._snapshot_session() as (session, as_of):
             exporter_name = await repository.fetch_account_full_name(session, principal_id)
+            report: AiScreeningReportOut | FunnelReportOut | ProbationReportOut
             if report_type == "ai-screening":
-                report: (
-                    AiScreeningReportOut | FunnelReportOut
-                ) = await self._build_ai_screening_in_snapshot(
+                report = await self._build_ai_screening_in_snapshot(
                     session,
                     as_of,
                     from_date=from_date,
@@ -293,7 +346,7 @@ class ReportService:
                     criteria_set_id=criteria_set_id,
                     group_by=group_by,
                 )
-            else:
+            elif report_type == "funnel":
                 report = await self._build_funnel_in_snapshot(
                     session,
                     as_of,
@@ -302,8 +355,22 @@ class ReportService:
                     department_id=department_id,
                     job_id=job_id,
                 )
+            else:
+                report = await self._build_probation_in_snapshot(
+                    session,
+                    as_of,
+                    from_date=from_date,
+                    to_date=to_date,
+                    department_id=department_id,
+                    job_id=job_id,
+                )
 
-        if report.summary.total_applications == 0:
+        total = (
+            report.summary.total_probations
+            if isinstance(report, ProbationReportOut)
+            else report.summary.total_applications
+        )
+        if total == 0:
             raise AppError(
                 "Không có dữ liệu trong khoảng lọc để xuất báo cáo",
                 status_code=409,
@@ -320,13 +387,21 @@ class ReportService:
             else:
                 content = await asyncio.to_thread(exporters.render_ai_screening_pdf, report, meta)
                 content_type = PDF_MIME
-        else:
+        elif report_type == "funnel":
             assert isinstance(report, FunnelReportOut)
             if export_format == "xlsx":
                 content = await asyncio.to_thread(exporters.render_funnel_xlsx, report, meta)
                 content_type = XLSX_MIME
             else:
                 content = await asyncio.to_thread(exporters.render_funnel_pdf, report, meta)
+                content_type = PDF_MIME
+        else:
+            assert isinstance(report, ProbationReportOut)
+            if export_format == "xlsx":
+                content = await asyncio.to_thread(exporters.render_probation_xlsx, report, meta)
+                content_type = XLSX_MIME
+            else:
+                content = await asyncio.to_thread(exporters.render_probation_pdf, report, meta)
                 content_type = PDF_MIME
 
         # 3. Record audit event in a separate short read-write transaction ONLY after success.

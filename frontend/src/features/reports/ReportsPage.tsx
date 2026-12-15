@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, Sparkles, TrendingUp, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/shared/components/ui/Button";
-import { MockDataBadge } from "@/shared/components/ui/MockDataIndicator";
 import { showToast } from "@/shared/components/ui/Toast";
 import { AiScreeningReportView } from "./AiScreeningReportView";
 import { exportReport } from "./api";
 import { fallbackExportFilename, shiftIsoDate, todayVietnamIso, validateDateRange } from "./format";
-import { ProbationMockView } from "./ProbationMockView";
-import { useAiScreeningReport, useFunnelReport, useReportFilters } from "./queries";
+import { ProbationReportView } from "./ProbationReportView";
+import { useAiScreeningReport, useFunnelReport, useProbationReport, useReportFilters } from "./queries";
 import { RecruitmentFunnelReportView } from "./RecruitmentFunnelReportView";
 import { ReportFiltersBar } from "./ReportFiltersBar";
 import type { BreakdownGroupBy, ExportFormat, ReportFilterParams, ReportTab } from "./types";
@@ -56,21 +55,22 @@ export const ReportsPage: React.FC = () => {
 
   const aiQuery = useAiScreeningReport(filters, activeTab === "ai-screening" && filtersValid);
   const funnelQuery = useFunnelReport(filters, activeTab === "funnel" && filtersValid);
+  const probationQuery = useProbationReport(filters, activeTab === "probation" && filtersValid);
 
-  const activeTotalApplications =
+  const activeTotal =
     activeTab === "ai-screening"
       ? (aiQuery.data?.summary.total_applications ?? 0)
       : activeTab === "funnel"
         ? (funnelQuery.data?.summary.total_applications ?? 0)
-        : 0;
+        : (probationQuery.data?.summary.total_probations ?? 0);
 
   const exportDisabled =
-    activeTab === "probation" ||
     !filtersValid ||
     exportingFormat !== null ||
-    activeTotalApplications === 0 ||
+    activeTotal === 0 ||
     (activeTab === "ai-screening" && (aiQuery.isLoading || Boolean(aiQuery.error))) ||
-    (activeTab === "funnel" && (funnelQuery.isLoading || Boolean(funnelQuery.error)));
+    (activeTab === "funnel" && (funnelQuery.isLoading || Boolean(funnelQuery.error))) ||
+    (activeTab === "probation" && (probationQuery.isLoading || Boolean(probationQuery.error)));
 
   const handleReset = () => {
     const defFrom = filtersQuery.data?.default_from_date ?? shiftIsoDate(todayVietnamIso(), -29);
@@ -91,7 +91,6 @@ export const ReportsPage: React.FC = () => {
   };
 
   const handleExport = async (format: ExportFormat) => {
-    if (activeTab === "probation") return;
     setExportError(null);
     setExportingFormat(format);
     try {
@@ -132,10 +131,10 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
-  const tabs: { key: ReportTab; label: string; icon: typeof Sparkles; isMock?: boolean }[] = [
+  const tabs: { key: ReportTab; label: string; icon: typeof Sparkles }[] = [
     { key: "ai-screening", label: "Hiệu quả chấm điểm AI", icon: Sparkles },
     { key: "funnel", label: "Phễu tuyển dụng", icon: TrendingUp },
-    { key: "probation", label: "Hiệu quả thử việc", icon: CheckCircle2, isMock: true },
+    { key: "probation", label: "Hiệu quả thử việc", icon: CheckCircle2 },
   ];
 
   return (
@@ -200,7 +199,6 @@ export const ReportsPage: React.FC = () => {
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
-              {tab.isMock && <MockDataBadge variant="sidebar" />}
             </button>
           );
         })}
@@ -226,18 +224,16 @@ export const ReportsPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab !== "probation" && (
-        <ReportFiltersBar
-          value={filters}
-          options={filtersQuery.data}
-          showCriteriaVersion={activeTab === "ai-screening"}
-          onChange={(next) => {
-            setFilters(next);
-            setExportError(null);
-          }}
-          onReset={handleReset}
-        />
-      )}
+      <ReportFiltersBar
+        value={filters}
+        options={filtersQuery.data}
+        showCriteriaVersion={activeTab === "ai-screening"}
+        onChange={(next) => {
+          setFilters(next);
+          setExportError(null);
+        }}
+        onReset={handleReset}
+      />
 
       {activeTab === "ai-screening" && (
         <AiScreeningReportView
@@ -260,7 +256,14 @@ export const ReportsPage: React.FC = () => {
         />
       )}
 
-      {activeTab === "probation" && <ProbationMockView />}
+      {activeTab === "probation" && (
+        <ProbationReportView
+          report={probationQuery.data}
+          isLoading={probationQuery.isLoading}
+          error={probationQuery.error instanceof Error ? probationQuery.error : null}
+          onRetry={() => void probationQuery.refetch()}
+        />
+      )}
     </div>
   );
 };

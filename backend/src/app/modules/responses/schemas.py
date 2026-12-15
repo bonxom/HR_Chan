@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,6 +37,10 @@ class ResponseViewOut(BaseModel):
     retention_months: int | None = None
     consent_snapshot: str | None = None
     consent_expires_at: datetime | None = None
+    start_date: date | None = None
+    duration_days: int | None = None
+    location: str | None = None
+    manager_name: str | None = None
 
 
 class ResponseResultOut(BaseModel):

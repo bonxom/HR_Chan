@@ -1,4 +1,4 @@
-export type ReportType = "ai-screening" | "funnel";
+export type ReportType = "ai-screening" | "funnel" | "probation";
 export type ReportTab = "ai-screening" | "funnel" | "probation";
 export type ExportFormat = "xlsx" | "pdf";
 export type BreakdownGroupBy = "job" | "criteria_version";
@@ -202,4 +202,60 @@ export interface FunnelReport {
   stages: FunnelStage[];
   dropoffs: FunnelDropoffs;
   by_job: FunnelJobBreakdownRow[];
+}
+
+// Hiệu quả thử việc (UC1.14, đợt D2): đợt thử việc lọc theo ngày kết thúc thử việc.
+export interface ProbationReportFilters {
+  from_date: string;
+  to_date: string;
+  department_id: number | null;
+  department_name: string | null;
+  job_id: number | null;
+  job_title: string | null;
+}
+
+export interface ProbationSummary {
+  total_probations: number;
+  ongoing_count: number;
+  passed_count: number;
+  failed_count: number;
+  overdue_unconcluded_count: number;
+  pass_rate: string | null;
+  pass_rate_sample: RateSample;
+  avg_duration_days: string | null;
+}
+
+export interface ProbationTaskStats {
+  total_tasks: number;
+  avg_tasks_per_probation: string | null;
+  submitted_count: number;
+  on_time_count: number;
+  late_count: number;
+  not_submitted_count: number;
+  passed_count: number;
+  failed_count: number;
+  on_time_rate: string | null;
+  on_time_sample: RateSample;
+  task_pass_rate: string | null;
+  task_pass_sample: RateSample;
+}
+
+export interface ProbationDepartmentRow {
+  department_id: number;
+  department_name: string;
+  total_probations: number;
+  passed_count: number;
+  failed_count: number;
+  pass_rate: string | null;
+  pass_rate_sample: RateSample;
+  task_pass_rate: string | null;
+  task_pass_sample: RateSample;
+}
+
+export interface ProbationReport {
+  as_of: string;
+  filters: ProbationReportFilters;
+  summary: ProbationSummary;
+  tasks: ProbationTaskStats;
+  by_department: ProbationDepartmentRow[];
 }

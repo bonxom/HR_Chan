@@ -41,7 +41,8 @@ def _eligible(account, role):
     )
 
 
-async def _working_time(session, local):
+async def working_time(session, local):
+    """Working day (no weekend, no holiday) and past the configured working-hours start."""
     hours = await session.get(SystemSetting, "working_hours")
     if hours is None or not hours.value_json:
         return False
@@ -55,7 +56,7 @@ async def remind_overdue_interviews(session_factory, settings, now=None):
     now = now or clock.utcnow()
     local = now.astimezone(COMPANY_TZ)
     async with session_factory() as session:
-        if not await _working_time(session, local):
+        if not await working_time(session, local):
             return 0
         items = await repository.overdue_candidates(session, now)
         if not items:

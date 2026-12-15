@@ -1,430 +1,444 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, CheckSquare, Clock, CheckCircle2, XCircle, AlertCircle, Award } from 'lucide-react';
-import { mockStore } from '../../shared/services/mockStore';
-import { Button } from '../../shared/components/ui/Button';
-import { Card } from '../../shared/components/ui/Card';
-import { StatusBadge } from '../../shared/components/ui/Badge';
-import { Modal } from '../../shared/components/ui/Modal';
-import { Input, Textarea } from '../../shared/components/ui/Input';
-import { MockDataBanner } from '../../shared/components/ui/MockDataIndicator';
-import { showToast } from '../../shared/components/ui/Toast';
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ClipboardCheck, Clock, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Button } from "@/shared/components/ui/Button";
+import { Card } from "@/shared/components/ui/Card";
+import { Input, Textarea } from "@/shared/components/ui/Input";
+import { Modal } from "@/shared/components/ui/Modal";
+import { showToast } from "@/shared/components/ui/Toast";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { ApiError } from "@/shared/services/client";
+import {
+  addAttachment,
+  concludeProbation,
+  createTask,
+  deleteTask,
+  describeProbationError,
+  getManagerProbation,
+  listManagerProbations,
+  removeAttachment,
+  reviewSubmission,
+  updateTask,
+} from "./api";
+import {
+  ACCEPTED_FILES,
+  AttachmentList,
+  SubmissionView,
+  SummaryStrip,
+  TaskStatusBadge,
+  formatDate,
+  formatDateTime,
+  fromLocalInput,
+  toLocalInput,
+} from "./ProbationParts";
+import type { Attachment, ConclusionResult, ProbationDetail, ProbationTask, ReviewResult } from "./types";
 
-export const ManagerProbationDashboard: React.FC = () => {
-  const [probations, setProbations] = useState<any[]>(mockStore.getProbations());
-  const [selectedProbation] = useState<any | null>(null);
+type Dialog =
+  | { kind: "task"; task: ProbationTask | null }
+  | { kind: "delete"; task: ProbationTask }
+  | { kind: "review"; task: ProbationTask }
+  | { kind: "conclude" }
+  | null;
 
-  // Modals
-  const [isAssignTaskOpen, setIsAssignTaskOpen] = useState(false);
-  const [isGradeTaskOpen, setIsGradeTaskOpen] = useState(false);
-  const [isConclusionOpen, setIsConclusionOpen] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<any | null>(null);
+const LIST_KEY = ["manager-probations"];
+const detailKey = (id: number) => ["manager-probation", id];
+const STATUS_LABEL = { ONGOING: "Đang thử việc", PASSED: "Đạt", FAILED: "Không đạt" } as const;
 
-  // Form states
-  const [taskTitle, setTaskTitle] = useState('');
-  const [taskDesc, setTaskDesc] = useState('');
-  const [taskDueAt, setTaskDueAt] = useState('2026-11-25T17:00');
+export function ManagerProbationDashboard() {
+  const { authorized } = useAuth();
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  const [gradeResult, setGradeResult] = useState<'PASSED' | 'FAILED'>('PASSED');
-  const [gradeFeedback, setGradeFeedback] = useState('');
+  const listQuery = useQuery({
+    queryKey: LIST_KEY,
+    queryFn: () => authorized((token) => listManagerProbations(token)),
+    staleTime: 0,
+  });
+  const items = listQuery.data ?? [];
+  const activeId = selectedId ?? items[0]?.id ?? null;
 
-  const [conclusionResult, setConclusionResult] = useState<'PASSED' | 'FAILED'>('PASSED');
-  const [conclusionNote, setConclusionNote] = useState('');
+  const detailQuery = useQuery({
+    queryKey: detailKey(activeId ?? 0),
+    queryFn: () => authorized((token) => getManagerProbation(token, activeId as number)),
+    enabled: activeId !== null,
+    staleTime: 0,
+  });
 
-  useEffect(() => {
-    const unsubscribe = mockStore.subscribe(() => {
-      setProbations(mockStore.getProbations());
-    });
-    return unsubscribe;
-  }, []);
-
-  const activeProbation = selectedProbation || probations[0];
-
-  const handleAssignTask = () => {
-    if (!taskTitle || !taskDueAt) {
-      showToast({ type: 'error', message: 'Vui lòng nhập tiêu đề task và hạn nộp.' });
-      return;
-    }
-
-    mockStore.createProbationTask(activeProbation.id, {
-      title: taskTitle,
-      description: taskDesc,
-      dueAt: taskDueAt,
-    });
-
-    showToast({
-      type: 'success',
-      title: 'Đã giao task thử việc',
-      message: 'Email thông báo kèm mô tả task đã được gửi tự động tới nhân viên thử việc.',
-    });
-
-    setIsAssignTaskOpen(false);
-    setTaskTitle('');
-    setTaskDesc('');
-  };
-
-  const handleGradeTask = () => {
-    if (!selectedTask) return;
-    if (gradeResult === 'FAILED' && !gradeFeedback) {
-      showToast({ type: 'error', message: 'Trường hợp Không đạt bắt buộc phải có nhận xét chi tiết.' });
-      return;
-    }
-
-    mockStore.gradeTask(selectedTask.id, gradeResult, gradeFeedback);
-    showToast({
-      type: 'success',
-      title: 'Đã hoàn tất đánh giá task',
-      message: 'Kết quả đánh giá và bài nộp đã được khóa.',
-    });
-
-    setIsGradeTaskOpen(false);
-  };
-
-  const handleConcludeProbation = () => {
-    if (!conclusionNote) {
-      showToast({ type: 'error', message: 'Vui lòng nhập nhận xét kết luận thử việc.' });
-      return;
-    }
-
-    mockStore.concludeProbation(activeProbation.id, conclusionResult, conclusionNote);
-    showToast({
-      type: 'success',
-      title: 'Đã ban hành kết luận thử việc',
-      message: `Đợt thử việc kết luận: ${conclusionResult === 'PASSED' ? 'Đạt' : 'Không đạt'}. Kết quả chuyển sang Admin xử lý tài khoản.`,
-    });
-
-    setIsConclusionOpen(false);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: LIST_KEY });
+    if (activeId !== null) void queryClient.invalidateQueries({ queryKey: detailKey(activeId) });
   };
 
   return (
     <div className="space-y-6">
-      <MockDataBanner description="Đợt thử việc, giao task và kết luận đánh giá đang dùng dữ liệu giả lập (mockStore)." />
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-slate-900">Quản lý Đợt Thử việc &amp; Giao Việc (Manager)</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Giao task, đánh giá bài nộp và kết luận đợt thử việc theo quy định luật lao động (UC4.01 &mdash; UC4.07).
-          </p>
-        </div>
-
-        {activeProbation && activeProbation.status === 'ONGOING' && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAssignTaskOpen(true)}
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-            >
-              Giao task mới
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => setIsConclusionOpen(true)}
-              leftIcon={<Award className="w-3.5 h-3.5" />}
-            >
-              Kết luận thử việc
-            </Button>
-          </div>
-        )}
+      <div>
+        <h2 className="text-xl font-extrabold text-slate-900">Quản lý đợt thử việc</h2>
+        <p className="text-xs text-slate-500 mt-1">
+          Giao task, đánh giá bài nộp và kết luận thử việc cho nhân viên bạn phụ trách.
+        </p>
       </div>
 
-      {activeProbation ? (
-        <div className="space-y-6">
-          {/* Active Probation Overview Banner */}
-          <Card className="p-6">
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div>
-                <span className="text-xs font-medium text-brand">
-                  Đợt thử việc #{activeProbation.id} &bull; {activeProbation.application?.jobTitle}
-                </span>
-                <h3 className="text-xl font-semibold text-ink mt-1">{activeProbation.traineeName}</h3>
-                <p className="text-[13px] text-ink-muted mt-1">
-                  Email công ty: <strong className="font-medium text-ink">{activeProbation.traineeEmail}</strong> &bull; Quản lý:{' '}
-                  {activeProbation.managerName}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-6 text-xs bg-ink/[0.03] p-4 rounded-xl border border-line">
-                <div>
-                  <span className="text-ink-subtle block mb-0.5">Thời gian thử việc</span>
-                  <span className="font-semibold text-ink">
-                    {activeProbation.startDate} &mdash; {activeProbation.endDate}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-ink-subtle block mb-0.5">Trạng thái đợt</span>
-                  <StatusBadge status={activeProbation.status} />
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          {/* Tasks List */}
-          <div>
-            <h3 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
-              <CheckSquare className="w-4 h-4 text-emerald-600" />
-              Danh sách nhiệm vụ thử việc được giao:
-            </h3>
-
-            <div className="space-y-3">
-              {activeProbation.tasks.map((task: any) => (
-                <Card key={task.id} className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 text-sm">{task.title}</span>
-                      {task.result ? (
-                        <span
-                          className={`text-xs font-bold px-2 py-0.5 rounded border ${
-                            task.result === 'PASSED'
-                              ? 'bg-teal-50 text-teal-700 border-teal-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}
-                        >
-                          {task.result === 'PASSED' ? 'Đạt' : 'Không đạt'}
-                        </span>
-                      ) : task.submission ? (
-                        <span className="text-xs font-bold bg-amber-50 text-amber-700 px-2 py-0.5 rounded border border-amber-200">
-                          Đã nộp bài &mdash; Chờ đánh giá
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
-                          Chưa nộp bài
-                        </span>
-                      )}
-                      {task.submission?.isLate && (
-                        <span className="text-xs font-bold bg-rose-50 text-rose-600 px-1.5 py-0.5 rounded border border-rose-200">
-                          Nộp muộn
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-slate-600 leading-relaxed">{task.description}</p>
-
-                    <div className="flex items-center gap-4 text-xs text-slate-500 pt-1">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" /> Hạn nộp: {new Date(task.dueAt).toLocaleString('vi-VN')}
-                      </span>
-                      {task.submission && (
-                        <span className="text-slate-700 font-medium">
-                          Bài nộp:{' '}
-                          <a
-                            href={task.submission.content}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-emerald-700 underline font-semibold"
-                          >
-                            {task.submission.content}
-                          </a>
-                        </span>
-                      )}
-                    </div>
-
-                    {task.feedback && (
-                      <div className="p-2.5 bg-slate-50 border-l-2 border-slate-400 rounded-r-lg text-xs text-slate-700 mt-2">
-                        <strong>Nhận xét của Quản lý: </strong>
-                        <span>{task.feedback}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="shrink-0">
-                    {task.submission && !task.result && (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setSelectedTask(task);
-                          setIsGradeTaskOpen(true);
-                        }}
-                      >
-                        Đánh giá bài nộp (UC4.05)
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              ))}
-
-              {activeProbation.tasks.length === 0 && (
-                <div className="p-10 text-center bg-white rounded-2xl border border-dashed border-slate-300">
-                  <CheckSquare className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                  <h4 className="text-sm font-bold text-slate-700">Chưa có task nào được giao</h4>
-                  <p className="text-xs text-slate-400 mt-1">Bấm nút "Giao task mới" ở trên để bắt đầu giao nhiệm vụ.</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
-          <p className="text-sm text-slate-500">Chưa có đợt thử việc nào thuộc trách nhiệm quản lý của bạn.</p>
-        </div>
+      {listQuery.isLoading && <p className="text-sm text-slate-500">Đang tải…</p>}
+      {listQuery.isError && <p className="text-sm text-rose-600">{describeProbationError(listQuery.error)}</p>}
+      {!listQuery.isLoading && items.length === 0 && !listQuery.isError && (
+        <Card className="p-8 text-center text-sm text-slate-500">Bạn chưa phụ trách đợt thử việc nào.</Card>
       )}
 
-      {/* Assign Task Modal (UC4.02) */}
-      <Modal isOpen={isAssignTaskOpen} onClose={() => setIsAssignTaskOpen(false)} title="Giao task thử việc mới (UC4.02)">
-        <div className="space-y-4">
-          <Input
-            label="Tiêu đề task (tối đa 200 ký tự) *"
-            placeholder="Ví dụ: Triển khai kiểm thử Unit test cho module Jobs"
-            value={taskTitle}
-            onChange={(e) => setTaskTitle(e.target.value)}
-          />
-          <Textarea
-            label="Mô tả yêu cầu công việc chi tiết *"
-            rows={4}
-            placeholder="Nêu rõ mục tiêu công việc, tiêu chí nghiệm thu và tài liệu tham khảo..."
-            value={taskDesc}
-            onChange={(e) => setTaskDesc(e.target.value)}
-          />
-          <Input
-            label="Hạn nộp bài làm (Không ở quá khứ & không sau ngày kết thúc thử việc) *"
-            type="datetime-local"
-            value={taskDueAt}
-            onChange={(e) => setTaskDueAt(e.target.value)}
-          />
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setIsAssignTaskOpen(false)}>
-              Hủy
-            </Button>
-            <Button onClick={handleAssignTask}>Giao task cho nhân viên</Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Grade Task Modal (UC4.05) */}
-      <Modal
-        isOpen={isGradeTaskOpen}
-        onClose={() => setIsGradeTaskOpen(false)}
-        title="Đánh giá bài nộp của nhân viên (UC4.05)"
-        subtitle={`Task: ${selectedTask?.title || ''}`}
-      >
-        <div className="space-y-4">
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
-            <span className="text-slate-400 block">Liên kết bài nộp / Tệp:</span>
-            <a
-              href={selectedTask?.submission?.content}
-              target="_blank"
-              rel="noreferrer"
-              className="font-bold text-emerald-700 underline break-all"
-            >
-              {selectedTask?.submission?.content}
-            </a>
-          </div>
-
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
+          <nav aria-label="Đợt thử việc" className="space-y-2">
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSelectedId(item.id)}
+                aria-current={item.id === activeId ? "true" : undefined}
+                className={`w-full text-left rounded-xl border p-3 text-xs ${
+                  item.id === activeId ? "border-emerald-400 bg-emerald-50" : "border-slate-200 bg-white"
+                }`}
+              >
+                <p className="font-bold text-sm text-slate-900">{item.traineeName}</p>
+                <p className="text-slate-500">{item.jobTitle}</p>
+                <p className="text-slate-500">
+                  {formatDate(item.startDate)} – {formatDate(item.endDate)} · {STATUS_LABEL[item.status]}
+                </p>
+                {item.summary.pendingReview > 0 && (
+                  <p className="text-amber-700 font-semibold">{item.summary.pendingReview} bài chờ đánh giá</p>
+                )}
+              </button>
+            ))}
+          </nav>
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Kết quả đánh giá:
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setGradeResult('PASSED')}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 cursor-pointer font-bold text-xs transition-all ${
-                  gradeResult === 'PASSED'
-                    ? 'border-teal-500 bg-teal-50 text-teal-800 ring-2 ring-teal-500'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                <span>Đạt yêu cầu (Passed)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGradeResult('FAILED')}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 cursor-pointer font-bold text-xs transition-all ${
-                  gradeResult === 'FAILED'
-                    ? 'border-rose-500 bg-rose-50 text-rose-800 ring-2 ring-rose-500'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <XCircle className="w-4 h-4 text-rose-600" />
-                <span>Không đạt (Failed)</span>
-              </button>
-            </div>
-          </div>
-
-          <Textarea
-            label={`Nhận xét của Quản lý ${gradeResult === 'FAILED' ? '(Bắt buộc khi Không đạt) *' : ''}`}
-            rows={3}
-            value={gradeFeedback}
-            onChange={(e) => setGradeFeedback(e.target.value)}
-            placeholder="Ghi nhận xét và góp ý hoàn thiện..."
-          />
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setIsGradeTaskOpen(false)}>
-              Hủy
-            </Button>
-            <Button onClick={handleGradeTask}>Lưu &amp; Khóa kết quả đánh giá</Button>
+            {detailQuery.isLoading && <p className="text-sm text-slate-500">Đang tải chi tiết…</p>}
+            {detailQuery.isError && (
+              <p className="text-sm text-rose-600">{describeProbationError(detailQuery.error)}</p>
+            )}
+            {detailQuery.data && (
+              <ProbationPanel probation={detailQuery.data} onChanged={refresh} />
+            )}
           </div>
         </div>
-      </Modal>
-
-      {/* Conclude Probation Modal (UC4.07 & BR60-BR61) */}
-      <Modal
-        isOpen={isConclusionOpen}
-        onClose={() => setIsConclusionOpen(false)}
-        title="Ban hành Kết luận Thử việc (UC4.07)"
-        subtitle="Sau khi lưu, kết luận không thể chỉnh sửa và mọi task sẽ bị khóa"
-      >
-        <div className="space-y-4">
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <span>
-              Quản lý được kết luận trong <strong>5 ngày làm việc</strong> trước ngày kết thúc thử việc. Nếu Đạt,
-              hồ sơ chuyển sang Admin để gán vai trò nhân viên chính thức. Nếu Không đạt, tài khoản nhân viên sẽ tự động khóa sau ngày kết thúc.
-            </span>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Kết luận chính thức:
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setConclusionResult('PASSED')}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 cursor-pointer font-bold text-xs transition-all ${
-                  conclusionResult === 'PASSED'
-                    ? 'border-teal-500 bg-teal-50 text-teal-800 ring-2 ring-teal-500'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                <span>Đạt thử việc (Pass)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setConclusionResult('FAILED')}
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 cursor-pointer font-bold text-xs transition-all ${
-                  conclusionResult === 'FAILED'
-                    ? 'border-rose-500 bg-rose-50 text-rose-800 ring-2 ring-rose-500'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <XCircle className="w-4 h-4 text-rose-600" />
-                <span>Không đạt (Fail)</span>
-              </button>
-            </div>
-          </div>
-
-          <Textarea
-            label="Nhận xét tổng kết đợt thử việc (Bắt buộc) *"
-            rows={4}
-            value={conclusionNote}
-            onChange={(e) => setConclusionNote(e.target.value)}
-            placeholder="Tổng kết năng lực, sự chủ động và khả năng hòa nhập văn hóa doanh nghiệp..."
-          />
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setIsConclusionOpen(false)}>
-              Hủy
-            </Button>
-            <Button onClick={handleConcludeProbation}>
-              Lưu &amp; Ban hành Kết luận Thử việc
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      )}
     </div>
   );
-};
+}
+
+function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; onChanged: () => void }) {
+  const { authorized } = useAuth();
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const ongoing = probation.status === "ONGOING";
+
+  const attachmentMutation = useMutation({
+    mutationFn: (input: { task: ProbationTask; file?: File; attachment?: Attachment }) =>
+      authorized((token) =>
+        input.file
+          ? addAttachment(token, input.task.id, input.file)
+          : removeAttachment(token, input.task.id, input.attachment!.index),
+      ),
+    retry: false,
+    onSuccess: () => onChanged(),
+    onError: (failure) => {
+      showToast({ type: "error", message: describeProbationError(failure) });
+      onChanged();
+    },
+  });
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5 space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900">{probation.traineeName}</h3>
+            <p className="text-xs text-slate-500">
+              {probation.jobTitle} · {probation.departmentName} · {formatDate(probation.startDate)} –{" "}
+              {formatDate(probation.endDate)}
+            </p>
+          </div>
+          {ongoing ? (
+            <div className="flex gap-2">
+              <Button size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => setDialog({ kind: "task", task: null })}>
+                Giao task
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<ClipboardCheck className="w-3.5 h-3.5" />}
+                disabled={!probation.conclusion.canConclude}
+                title={probation.conclusion.blockedReason ?? undefined}
+                onClick={() => setDialog({ kind: "conclude" })}
+              >
+                Kết luận thử việc
+              </Button>
+            </div>
+          ) : (
+            <span className="text-sm font-bold">Đã kết luận: {STATUS_LABEL[probation.status]}</span>
+          )}
+        </div>
+        {ongoing && probation.conclusion.blockedReason && (
+          <p className="text-xs text-slate-500">{probation.conclusion.blockedReason}</p>
+        )}
+        {!ongoing && probation.conclusionNote && (
+          <p className="text-xs text-slate-600 whitespace-pre-line">Nhận xét: {probation.conclusionNote}</p>
+        )}
+      </Card>
+
+      <SummaryStrip summary={probation.summary} />
+
+      {probation.tasks.length === 0 && (
+        <Card className="p-8 text-center text-sm text-slate-500">Chưa có task nào được giao.</Card>
+      )}
+      {probation.tasks.map((task) => {
+        const reviewed = Boolean(task.submission?.result);
+        const editable = ongoing && !reviewed;
+        return (
+          <Card key={task.id} className="p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+              <h4 className="text-base font-bold text-slate-900">{task.title}</h4>
+              <TaskStatusBadge task={task} />
+            </div>
+            {task.description && <p className="text-xs text-slate-600 whitespace-pre-line">{task.description}</p>}
+            <p className="flex items-center gap-1.5 text-xs text-slate-700">
+              <Clock className="w-3.5 h-3.5 text-slate-400" /> Hạn nộp: {formatDateTime(task.dueAt)}
+            </p>
+            <AttachmentList
+              role="manager"
+              task={task}
+              onRemove={editable ? (attachment) => attachmentMutation.mutate({ task, attachment }) : undefined}
+            />
+            {task.submission && <SubmissionView role="manager" task={task} submission={task.submission} />}
+            {ongoing && (
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+                {editable && task.attachments.length < 5 && (
+                  <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 cursor-pointer border border-slate-300 rounded-lg px-3 py-1.5">
+                    <Upload className="w-3.5 h-3.5" /> Đính kèm tệp
+                    <input
+                      type="file"
+                      accept={ACCEPTED_FILES}
+                      className="sr-only"
+                      aria-label={`Đính kèm tệp cho ${task.title}`}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) attachmentMutation.mutate({ task, file });
+                      }}
+                    />
+                  </label>
+                )}
+                {editable && (
+                  <Button size="sm" variant="outline" leftIcon={<Pencil className="w-3.5 h-3.5" />} onClick={() => setDialog({ kind: "task", task })}>
+                    Sửa
+                  </Button>
+                )}
+                {ongoing && !task.submission && (
+                  <Button size="sm" variant="ghost" leftIcon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => setDialog({ kind: "delete", task })}>
+                    Xóa
+                  </Button>
+                )}
+                {task.submission && !reviewed && (
+                  <Button size="sm" onClick={() => setDialog({ kind: "review", task })}>
+                    Đánh giá
+                  </Button>
+                )}
+              </div>
+            )}
+          </Card>
+        );
+      })}
+
+      {dialog?.kind === "task" && (
+        <TaskDialog probation={probation} task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
+      {dialog?.kind === "delete" && (
+        <DeleteDialog task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
+      {dialog?.kind === "review" && (
+        <ReviewDialog task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
+      {dialog?.kind === "conclude" && (
+        <ConcludeDialog probation={probation} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
+    </div>
+  );
+}
+
+interface DialogProps {
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function ErrorText({ error }: { error: string | null }) {
+  return error ? (
+    <p role="alert" className="text-xs text-rose-600">
+      {error}
+    </p>
+  ) : null;
+}
+
+function DialogActions({ onClose, onConfirm, label, pending }: { onClose: () => void; onConfirm: () => void; label: string; pending: boolean }) {
+  return (
+    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+      <Button variant="outline" onClick={onClose}>
+        Hủy
+      </Button>
+      <Button onClick={onConfirm} isLoading={pending}>
+        {label}
+      </Button>
+    </div>
+  );
+}
+
+function useSave<T>(run: (token: string) => Promise<T>, { onClose, onSaved }: DialogProps, success: string) {
+  const { authorized } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => authorized(run),
+    retry: false,
+    onSuccess: () => {
+      onSaved();
+      onClose();
+      showToast({ type: "success", message: success });
+    },
+    onError: (failure) => {
+      setError(describeProbationError(failure));
+      if (failure instanceof ApiError && failure.status === 409) onSaved();
+    },
+  });
+  return { error, setError, mutation };
+}
+
+function TaskDialog({ probation, task, ...props }: DialogProps & { probation: ProbationDetail; task: ProbationTask | null }) {
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? "");
+  const [dueAt, setDueAt] = useState(task ? toLocalInput(task.dueAt) : "");
+  const input = { title: title.trim(), description: description.trim(), dueAt: dueAt ? fromLocalInput(dueAt) : "" };
+  const { error, setError, mutation } = useSave(
+    (token) =>
+      task ? updateTask(token, task.id, input, task.version) : createTask(token, probation.id, input),
+    props,
+    task ? "Đã cập nhật task. Nhân viên sẽ nhận được thông báo." : "Đã giao task. Nhân viên sẽ nhận được thông báo.",
+  );
+  const save = () => {
+    if (!input.title) return setError("Vui lòng nhập tiêu đề task.");
+    if (!dueAt) return setError("Vui lòng chọn hạn nộp.");
+    setError(null);
+    mutation.mutate();
+  };
+  return (
+    <Modal isOpen onClose={props.onClose} title={task ? "Sửa task" : "Giao task mới"} subtitle={probation.traineeName}>
+      <div className="space-y-4">
+        <Input label="Tiêu đề task *" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <Textarea label="Mô tả yêu cầu" value={description} maxLength={5000} onChange={(e) => setDescription(e.target.value)} />
+        <Input
+          label={`Hạn nộp * (giờ Việt Nam, không sau ${formatDate(probation.endDate)})`}
+          type="datetime-local"
+          value={dueAt}
+          max={`${probation.endDate}T23:59`}
+          onChange={(e) => setDueAt(e.target.value)}
+        />
+        {!task && <p className="text-xs text-slate-500">Có thể đính kèm tệp sau khi giao task.</p>}
+        <ErrorText error={error} />
+        <DialogActions onClose={props.onClose} onConfirm={save} label={task ? "Lưu" : "Giao task"} pending={mutation.isPending} />
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteDialog({ task, ...props }: DialogProps & { task: ProbationTask }) {
+  const [reason, setReason] = useState("");
+  const { error, setError, mutation } = useSave(
+    (token) => deleteTask(token, task.id, reason.trim(), task.version),
+    props,
+    "Đã xóa task.",
+  );
+  const save = () => {
+    if (!reason.trim()) return setError("Vui lòng nhập lý do xóa task.");
+    setError(null);
+    mutation.mutate();
+  };
+  return (
+    <Modal isOpen onClose={props.onClose} title="Xóa task" subtitle={task.title}>
+      <div className="space-y-4">
+        <Textarea label="Lý do xóa *" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+        <ErrorText error={error} />
+        <DialogActions onClose={props.onClose} onConfirm={save} label="Xóa task" pending={mutation.isPending} />
+      </div>
+    </Modal>
+  );
+}
+
+function ReviewDialog({ task, ...props }: DialogProps & { task: ProbationTask }) {
+  const [result, setResult] = useState<ReviewResult>("PASS");
+  const [comment, setComment] = useState("");
+  const revision = task.submission?.revision ?? 1;
+  const { error, setError, mutation } = useSave(
+    (token) => reviewSubmission(token, task.id, { result, comment: comment.trim(), revision }),
+    props,
+    "Đã lưu đánh giá. Nhân viên sẽ nhận được thông báo.",
+  );
+  const save = () => {
+    if (result === "FAIL" && !comment.trim()) return setError("Đánh giá Không đạt bắt buộc có nhận xét.");
+    setError(null);
+    mutation.mutate();
+  };
+  return (
+    <Modal isOpen onClose={props.onClose} title="Đánh giá bài nộp" subtitle={task.title}>
+      <div className="space-y-4">
+        <fieldset className="flex gap-4 text-sm">
+          <legend className="text-xs font-bold text-slate-700 mb-1.5">Kết quả *</legend>
+          {(["PASS", "FAIL"] as const).map((value) => (
+            <label key={value} className="flex items-center gap-1.5">
+              <input type="radio" name="review-result" checked={result === value} onChange={() => setResult(value)} />
+              {value === "PASS" ? "Đạt" : "Không đạt"}
+            </label>
+          ))}
+        </fieldset>
+        <Textarea
+          label={result === "FAIL" ? "Nhận xét *" : "Nhận xét"}
+          value={comment}
+          maxLength={2000}
+          onChange={(e) => setComment(e.target.value)}
+        />
+        <p className="text-xs text-slate-500">Đánh giá chỉ lưu một lần và không sửa được.</p>
+        <ErrorText error={error} />
+        <DialogActions onClose={props.onClose} onConfirm={save} label="Lưu đánh giá" pending={mutation.isPending} />
+      </div>
+    </Modal>
+  );
+}
+
+function ConcludeDialog({ probation, ...props }: DialogProps & { probation: ProbationDetail }) {
+  const [result, setResult] = useState<ConclusionResult>("PASSED");
+  const [note, setNote] = useState("");
+  const { error, setError, mutation } = useSave(
+    (token) => concludeProbation(token, probation.id, { result, note: note.trim(), version: probation.version }),
+    props,
+    "Đã kết luận thử việc. Nhân viên và HR sẽ nhận được thông báo.",
+  );
+  const save = () => {
+    if (!note.trim()) return setError("Vui lòng nhập nhận xét kết luận.");
+    setError(null);
+    mutation.mutate();
+  };
+  return (
+    <Modal isOpen onClose={props.onClose} title="Kết luận thử việc" subtitle={probation.traineeName}>
+      <div className="space-y-4">
+        <SummaryStrip summary={probation.summary} />
+        <fieldset className="flex gap-4 text-sm">
+          <legend className="text-xs font-bold text-slate-700 mb-1.5">Kết luận *</legend>
+          {(["PASSED", "FAILED"] as const).map((value) => (
+            <label key={value} className="flex items-center gap-1.5">
+              <input type="radio" name="conclusion-result" checked={result === value} onChange={() => setResult(value)} />
+              {value === "PASSED" ? "Đạt" : "Không đạt"}
+            </label>
+          ))}
+        </fieldset>
+        <Textarea label="Nhận xét kết luận *" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+        <p className="text-xs text-slate-500">
+          Kết luận không sửa được; toàn bộ task và bài nộp của đợt sẽ bị khóa.
+        </p>
+        <ErrorText error={error} />
+        <DialogActions onClose={props.onClose} onConfirm={save} label="Xác nhận kết luận" pending={mutation.isPending} />
+      </div>
+    </Modal>
+  );
+}

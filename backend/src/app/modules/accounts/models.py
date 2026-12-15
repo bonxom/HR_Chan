@@ -1,12 +1,13 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, String, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Enum, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.modules.accounts.rules import AccountStatus, AccountType, EmployeeRole
+from app.modules.departments import models as _department_models  # noqa: F401
 
 _ROLE_LITERALS = ", ".join(f"'{role.value}'" for role in EmployeeRole)
 
@@ -14,8 +15,8 @@ _ROLE_LITERALS = ", ".join(f"'{role.value}'" for role in EmployeeRole)
 class Account(Base):
     """An internal account identity and its administrative lifecycle state.
 
-    Departments and department-scoped authorization are intentionally deferred until
-    organizational data and the corresponding business modules are implemented.
+    ``department_id`` places managers and trainees in a department (round C); it is
+    optional for other accounts.
     """
 
     __tablename__ = "accounts"
@@ -39,6 +40,7 @@ class Account(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    department_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("departments.id"))
 
     __table_args__ = (
         CheckConstraint(f"roles <@ ARRAY[{_ROLE_LITERALS}]::text[]", name="roles_known"),

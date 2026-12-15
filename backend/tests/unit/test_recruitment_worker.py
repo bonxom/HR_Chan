@@ -825,3 +825,36 @@ async def test_worker_adds_missing_email_templates_at_startup(
 
     assert len(factories) == 1
     assert factories[0] is harness.sweep_factories[0]
+
+
+async def test_probation_jobs_are_scheduled_every_minute(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round D2: auto-lock after a failed probation and the daily reminders (BR44, BR60)."""
+    from app import worker
+
+    calls: list[str] = []
+
+    async def fake_lock(session_factory) -> int:
+        calls.append("lock")
+        return 0
+
+    async def fake_remind(session_factory, settings) -> int:
+        calls.append("remind")
+        return 0
+
+    monkeypatch.setattr(worker, "lock_failed_after_end", fake_lock)
+    monkeypatch.setattr(worker, "send_probation_reminders", fake_remind)
+    stop, task = await start_worker(harness, worker_settings())
+
+    def job(job_id):
+        return next((j for j in harness.scheduler.jobs if j.options.get("id") == job_id), None)
+
+    for _ in range(200):
+        if job(worker.PROBATION_REMINDER_JOB_ID) is not None and len(calls) >= 2:
+            break
+        await asyncio.sleep(0)
+    assert interval_seconds(job(worker.PROBATION_LOCK_JOB_ID)) == 60
+    assert interval_seconds(job(worker.PROBATION_REMINDER_JOB_ID)) == 60
+    assert sorted(calls) == ["lock", "remind"]  # both run once at startup
+    await stop_worker(stop, task)

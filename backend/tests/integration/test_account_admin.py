@@ -92,6 +92,11 @@ async def test_admin_creates_employee_and_admin_accounts(
         )
     ).status_code == 400
     assert (await create_account(app_client, headers, email="person@gmail.com")).status_code == 400
+    trainee = await create_account(
+        app_client, headers, email="trainee.direct@sis.hust.edu.vn", roles=["PROBATION"]
+    )
+    assert trainee.status_code == 409
+    assert trainee.json()["error"]["code"] == "probation_role_managed"
 
     duplicate = await create_account(app_client, headers, email="NEW.EMPLOYEE@sis.hust.edu.vn")
     assert duplicate.status_code == 409
@@ -352,3 +357,26 @@ async def test_invitation_resend_is_limited_to_pending_accounts(
         f"{ACCOUNTS_URL}/00000000-0000-4000-8000-000000000000/invitation", headers=headers
     )
     assert missing.status_code == 404
+
+
+async def test_admin_creates_account_in_a_department(
+    admin_account, app_client, session_factory
+) -> None:
+    from apply_support import insert_department
+
+    async with session_factory.begin() as session:
+        department = await insert_department(session, "Phòng Thử nghiệm tài khoản")
+    headers = await admin_headers(app_client)
+    listed = await app_client.get("/api/v1/admin/departments", headers=headers)
+    assert listed.status_code == 200
+    assert {"id": department, "name": "Phòng Thử nghiệm tài khoản"} in listed.json()["items"]
+
+    created = await create_account(
+        app_client, headers, roles=["DEPT_MANAGER"], department_id=department
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["account"]["department_id"] == department
+    unknown = await create_account(
+        app_client, headers, email="ghost.dept@sis.hust.edu.vn", department_id=10**12
+    )
+    assert unknown.status_code == 400

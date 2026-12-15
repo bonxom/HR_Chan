@@ -49,7 +49,7 @@ async def list_interviews(
     response: Response,
 ):
     _no_store(response)
-    return await InterviewService(session).list(filters)
+    return await InterviewService(session).list(principal, filters)
 
 
 @router.get("/mine")
@@ -60,7 +60,9 @@ async def list_my_interviews(
     response: Response,
 ):
     _no_store(response)
-    return await InterviewService(session).list(filters, interviewer_id=principal.account_id)
+    return await InterviewService(session).list(
+        principal, filters, interviewer_id=principal.account_id
+    )
 
 
 Month = Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]

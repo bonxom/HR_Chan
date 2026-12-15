@@ -32,6 +32,24 @@ def get_scanner(request: Request):
     return _state(request, "scanner")
 
 
+FILES_UNAVAILABLE_MESSAGE = "Chức năng tệp thử việc tạm thời chưa sẵn sàng. Vui lòng thử lại sau."
+
+
+def _files_state(request: Request, name: str):
+    value = getattr(request.app.state, name, None)
+    if value is None:
+        raise AppError(FILES_UNAVAILABLE_MESSAGE, status_code=503, code="files_unavailable")
+    return value
+
+
+def get_probation_storage(request: Request):
+    return _files_state(request, "probation_storage")
+
+
+def get_probation_scanner(request: Request):
+    return _files_state(request, "scanner")
+
+
 def get_captcha(request: Request):
     value = getattr(request.app.state, "captcha", None)
     if value is None:

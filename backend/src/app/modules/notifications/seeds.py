@@ -152,6 +152,121 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "set_password_url", "ttl_minutes"),
     ),
     TemplateSeed(
+        TemplateCode.PROBATION_OFFER,
+        "Lời mời thử việc – {job_title}",
+        "Xin chào {full_name},\nChúc mừng bạn đã đạt phỏng vấn vị trí {job_title}. "
+        "Công ty mời bạn tham gia thử việc:\n"
+        "- Ngày bắt đầu: {start_date}\n- Thời gian thử việc: {duration_days} ngày\n"
+        "- Địa điểm: {location}\n- Quản lý trực tiếp: {manager_name}\n"
+        "Đồng ý hoặc từ chối tại {response_url}\n"
+        "Vui lòng phản hồi trước {response_deadline} (giờ Việt Nam); "
+        "quá hạn được xem là từ chối.",
+        (
+            "full_name",
+            "job_title",
+            "start_date",
+            "duration_days",
+            "location",
+            "manager_name",
+            "response_url",
+            "response_deadline",
+        ),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_ACCEPTED_ADMIN,
+        "Cần cấp tài khoản thử việc – {full_name}",
+        "Ứng viên {full_name} đã đồng ý thử việc vị trí {job_title}, phòng {department}, "
+        "bắt đầu từ {start_date}.\nVui lòng nhập email công ty để cấp tài khoản thử việc.",
+        ("full_name", "job_title", "department", "start_date"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_RESPONSE_HR,
+        "Phản hồi lời mời thử việc – hồ sơ #{application_id}",
+        "Hồ sơ #{application_id}, vị trí {job_title}.\n"
+        "Phản hồi: {response}, lúc {response_time}.\nLý do: {note}",
+        ("application_id", "job_title", "response", "response_time", "note"),
+    ),
+    TemplateSeed(
+        TemplateCode.TRAINEE_WELCOME,
+        "Chào mừng bạn đến thử việc – {job_title}",
+        "Xin chào {full_name},\nTài khoản thử việc vị trí {job_title} đã được tạo. "
+        "Ngày bắt đầu: {start_date}. Quản lý trực tiếp: {manager_name}.\n"
+        "Hãy đặt mật khẩu trong vòng {ttl_hours} giờ tại liên kết sau:\n{set_password_url}\n"
+        "Nếu liên kết hết hạn, dùng chức năng Quên mật khẩu với email công ty của bạn.",
+        ("full_name", "job_title", "start_date", "manager_name", "set_password_url", "ttl_hours"),
+    ),
+    TemplateSeed(
+        TemplateCode.TRAINEE_PROVISIONED,
+        "Nhân viên thử việc mới – {full_name}",
+        "Tài khoản thử việc cho {full_name}, vị trí {job_title}, phòng {department} "
+        "đã được tạo.\nThời gian thử việc: từ {start_date} đến {end_date}.",
+        ("full_name", "job_title", "department", "start_date", "end_date"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_ASSIGNED,
+        "Task thử việc mới – {task_title}",
+        "Xin chào {full_name},\nQuản lý của bạn vừa giao task thử việc: {task_title}.\n"
+        "Hạn nộp: {due_at} (giờ Việt Nam).\nXem chi tiết và nộp bài tại {task_url}",
+        ("full_name", "task_title", "due_at", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_UPDATED,
+        "Task thử việc được cập nhật – {task_title}",
+        "Xin chào {full_name},\nTask thử việc {task_title} vừa được cập nhật.\n"
+        "Hạn nộp hiện tại: {due_at} (giờ Việt Nam).\nXem chi tiết tại {task_url}",
+        ("full_name", "task_title", "due_at", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_SUBMITTED,
+        "Bài nộp mới – {task_title}",
+        "Nhân viên thử việc {trainee_name} đã nộp bài cho task {task_title} "
+        "lúc {submitted_at} (giờ Việt Nam){late_note}.\nĐánh giá bài nộp tại {task_url}",
+        ("trainee_name", "task_title", "submitted_at", "late_note", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_REVIEWED,
+        "Kết quả đánh giá – {task_title}",
+        "Xin chào {full_name},\nBài nộp cho task {task_title} đã được đánh giá: {result}.\n"
+        "Nhận xét: {comment}\nXem chi tiết tại {task_url}",
+        ("full_name", "task_title", "result", "comment", "task_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUDED,
+        "Kết luận thử việc – {full_name}",
+        "Đợt thử việc của {full_name}, vị trí {job_title} (từ {start_date} đến {end_date}) "
+        "đã được kết luận: {result}.\nNhận xét: {note}",
+        ("full_name", "job_title", "start_date", "end_date", "result", "note"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_PASSED_ADMIN,
+        "Tài khoản thử việc chờ xử lý – {full_name}",
+        "Nhân viên thử việc {full_name}, vị trí {job_title}, phòng {department} "
+        "(kết thúc thử việc {end_date}) đang chờ Admin xử lý tài khoản.\n"
+        "Gán vai trò mới hoặc khóa tài khoản tại {admin_url}",
+        ("full_name", "job_title", "department", "end_date", "admin_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUSION_REMINDER,
+        "Nhắc kết luận thử việc – {probation_count} đợt",
+        "Xin chào {full_name},\n{probation_count} đợt thử việc sau sắp đến hoặc đã qua ngày "
+        "kết thúc nhưng chưa được kết luận:\n{probation_list}\nKết luận tại {manager_url}",
+        ("full_name", "probation_count", "probation_list", "manager_url"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_CONCLUSION_OVERDUE,
+        "Thử việc quá hạn chưa kết luận – {probation_count} đợt",
+        "Xin chào {full_name},\n{probation_count} đợt thử việc sau đã qua ngày kết thúc nhưng "
+        "quản lý chưa kết luận:\n{probation_list}",
+        ("full_name", "probation_count", "probation_list"),
+    ),
+    TemplateSeed(
+        TemplateCode.PROBATION_TASK_DUE_REMINDER,
+        "Nhắc hạn nộp task thử việc – {task_count} task",
+        "Xin chào {full_name},\n{task_count} task sau đến hạn nộp vào ngày làm việc tới:\n"
+        "{task_list}\nNộp bài tại {task_url}",
+        ("full_name", "task_count", "task_list", "task_url"),
+    ),
+    TemplateSeed(
         TemplateCode.EMAIL_DELIVERY_FAILED,
         "[Nội bộ] Gửi email thất bại – hồ sơ #{application_id}",
         "[Thông báo nội bộ của hệ thống]\n\n"

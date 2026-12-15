@@ -234,10 +234,18 @@ async def _create_pending(
                 full_name="Test Employee",
                 email=email,
                 account_type=account_type,
-                roles=roles if roles is not None else ["HR"],
+                # Quản trị không tạo được vai trò PROBATION; test cấp nó trực tiếp bên dưới.
+                roles=["HR"] if roles in (None, ["PROBATION"]) else roles,
                 settings=settings,
                 email_client=outbox,
             )
+            if roles == ["PROBATION"] and not isinstance(result, Failure):
+                await session.execute(
+                    text("UPDATE accounts SET roles = ARRAY['PROBATION']::text[] WHERE id = :id"),
+                    {"id": result.account.id},
+                )
+                await session.commit()
+                result.account.roles = ["PROBATION"]
     assert isinstance(result, account_service.AccountDeliveryResult), result
     assert result.email_delivery == "queued"
     # Thư đã xếp hàng: chạy worker thật một lượt để lấy liên kết đặt mật khẩu.

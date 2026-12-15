@@ -458,3 +458,23 @@ async def test_simultaneous_completion_allows_exactly_one_success(
     assert len(successes) == 1
     assert len(failures) == 3
     assert all(item.status_code == 400 for item in failures)
+
+
+async def test_admin_recovery_sends_nothing_with_the_same_answer(
+    db_session, admin_account, settings, email_outbox
+) -> None:
+    # Admin không dùng Quên mật khẩu (do hệ thống lớn cấp lại); trả lời chung như mọi email.
+    before = len(email_outbox.messages)
+    outcome = await request_and_drain(
+        db_session, settings, email_outbox, email=admin_account.email, now=datetime.now(UTC)
+    )
+    assert outcome is None
+    assert len(email_outbox.messages) == before
+    links = await db_session.scalar(
+        text(
+            "SELECT count(*) FROM auth_password_links"
+            " WHERE account_id=:a AND consumed_at IS NULL AND invalidated_at IS NULL"
+        ),
+        {"a": admin_account.id},
+    )
+    assert links == 0

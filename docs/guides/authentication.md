@@ -157,8 +157,8 @@ uv run python -m app.cli bootstrap-admin \
 
 The command serializes concurrent attempts, refuses to run when any Admin account
 already exists, creates a `PENDING_SETUP` Admin, and sends an invitation. It never
-accepts a password argument. If delivery fails, the pending Admin can request
-another invitation through `POST /auth/password/recovery`.
+accepts a password argument. If delivery fails, the email worker retries it;
+`POST /auth/password/recovery` sends nothing to Admin accounts.
 
 Administration endpoints (all require a Bearer token from an active Admin):
 
@@ -181,8 +181,8 @@ sessions alive and apply to the next authorization check.
 
 - `POST /auth/password/recovery` always returns `202` with the same body,
   regardless of account existence, status, delivery outcome, or account throttling.
-  Locked/disabled accounts, and accounts already active with a pending password,
-  never receive a link.
+  Admin accounts, locked/disabled accounts, and accounts already active with a
+  pending password, never receive a link.
 - Invitation links expire after 24 hours; recovery/reset links after 30 minutes.
   Only token hashes are stored. Completing a link consumes it, invalidates every
   other outstanding link for that account, and is safe under concurrent use.

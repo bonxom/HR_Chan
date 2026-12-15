@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { getAiScreeningReport, getFunnelReport, getReportFilters } from "./api";
+import { getAiScreeningReport, getFunnelReport, getProbationReport, getReportFilters } from "./api";
 import type { ReportFilterParams } from "./types";
 
 export const reportKeys = {
@@ -10,6 +10,17 @@ export const reportKeys = {
     [
       "reports",
       "funnel",
+      {
+        fromDate: params.fromDate,
+        toDate: params.toDate,
+        departmentId: params.departmentId,
+        jobId: params.jobId,
+      },
+    ] as const,
+  probation: (params: ReportFilterParams) =>
+    [
+      "reports",
+      "probation",
       {
         fromDate: params.fromDate,
         toDate: params.toDate,
@@ -44,6 +55,16 @@ export function useFunnelReport(params: ReportFilterParams, enabled: boolean) {
   return useQuery({
     queryKey: reportKeys.funnel(params),
     queryFn: ({ signal }) => authorized((token) => getFunnelReport(token, params, signal)),
+    enabled: status === "authenticated" && enabled,
+    retry: false,
+  });
+}
+
+export function useProbationReport(params: ReportFilterParams, enabled: boolean) {
+  const { authorized, status } = useAuth();
+  return useQuery({
+    queryKey: reportKeys.probation(params),
+    queryFn: ({ signal }) => authorized((token) => getProbationReport(token, params, signal)),
     enabled: status === "authenticated" && enabled,
     retry: false,
   });

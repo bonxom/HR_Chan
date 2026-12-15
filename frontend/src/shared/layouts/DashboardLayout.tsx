@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   Shield,
+  UserPlus,
   UserCheck,
   UserCog,
   Users as UsersIcon,
@@ -56,6 +57,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
         label: "Quản trị",
         items: [
           { label: "Quản lý Người dùng & Quyền", path: "/app/admin/users", icon: UserCog },
+          { label: "Cấp tài khoản thử việc", path: "/app/admin/trainee-provisioning", icon: UserPlus },
+          { label: "Tài khoản thử việc chờ xử lý", path: "/app/admin/probation-accounts", icon: UserCheck },
           { label: "Nhật ký kiểm toán", path: "/app/admin/logs", icon: Shield },
           { label: "AI Usage", path: "/app/admin/ai-usage", icon: BarChart3 },
         ],
@@ -91,8 +94,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Quản lý bộ phận",
       items: [
-        { label: "Quản lý Đợt thử việc", path: "/app/manager", icon: Building, isMock: true },
-        { label: "Giao task & Đánh giá bài", path: "/app/manager/tasks", icon: CheckSquare, isMock: true },
+        { label: "Quản lý Đợt thử việc", path: "/app/manager", icon: Building },
+        { label: "Giao task & Đánh giá bài", path: "/app/manager/tasks", icon: CheckSquare },
       ],
     });
   }
@@ -100,8 +103,8 @@ function navigationFor(account: AuthAccount): NavGroup[] {
     groups.push({
       label: "Thử việc",
       items: [
-        { label: "Nhiệm vụ thử việc của tôi", path: "/app/trainee", icon: CheckSquare, isMock: true },
-        { label: "Kết quả đánh giá", path: "/app/trainee/results", icon: FileText, isMock: true },
+        { label: "Nhiệm vụ thử việc của tôi", path: "/app/trainee", icon: CheckSquare },
+        { label: "Kết quả đánh giá", path: "/app/trainee/results", icon: FileText },
       ],
     });
   }

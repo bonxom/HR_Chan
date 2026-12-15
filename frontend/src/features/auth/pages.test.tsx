@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, type MemoryRouterProps } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AuthProvider } from "./AuthProvider";
 import { AccountPage } from "./AccountPage";
@@ -12,7 +12,7 @@ import { RecoveryPage } from "./RecoveryPage";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch } from "@/test/apiStub";
 import { accountJson, adminAccountJson } from "@/test/fixtures";
 
-function renderRoutes(routes: ReactNode, initialEntries: string[] = ["/login"]) {
+function renderRoutes(routes: ReactNode, initialEntries: MemoryRouterProps["initialEntries"] = ["/login"]) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
@@ -67,6 +67,38 @@ describe("LoginPage", () => {
       email: "admin@sis.hust.edu.vn",
       password: "administrator-password-value",
     });
+  });
+
+  it.each([
+    ["/app/admin/trainee-provisioning", "trainee workspace"],
+    ["/app/trainee/results", "trainee results"],
+  ])("only restores %s when the new account may open it", async (from, expected) => {
+    const user = userEvent.setup();
+    stubFetch({
+      ...CSRF_ROUTE,
+      ...anonymousRefresh,
+      "POST /api/v1/auth/login": () =>
+        jsonResponse({
+          access_token: "trainee-token",
+          token_type: "bearer",
+          expires_in: 300,
+          account: accountJson({ roles: ["PROBATION"] }),
+        }),
+    });
+    renderRoutes(
+      <>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/app/trainee" element={<div>trainee workspace</div>} />
+        <Route path="/app/trainee/results" element={<div>trainee results</div>} />
+        <Route path="/app/admin/trainee-provisioning" element={<div>admin page</div>} />
+      </>,
+      [{ pathname: "/login", state: { from } }],
+    );
+    await user.type(screen.getByLabelText("Email công việc"), "employee@sis.hust.edu.vn");
+    await user.type(screen.getByLabelText("Mật khẩu"), "employee-password-value");
+    await user.click(screen.getByRole("button", { name: "Đăng nhập" }));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 
   it("offers one-click development logins through the dev endpoint", async () => {
@@ -242,6 +274,40 @@ describe("CompletePasswordPage", () => {
       token: "single-use-token",
       new_password: "brand-new-password",
     });
+  });
+
+  it("signs out the account already open in this browser before going to login", async () => {
+    window.history.replaceState(null, "", "/set-password#token=single-use-token");
+    const user = userEvent.setup();
+    const { calls } = stubFetch({
+      ...CSRF_ROUTE,
+      "POST /api/v1/auth/refresh": () =>
+        jsonResponse({
+          access_token: "admin-token",
+          token_type: "bearer",
+          expires_in: 300,
+          account: adminAccountJson(),
+        }),
+      "GET /api/v1/auth/me": () => jsonResponse(adminAccountJson()),
+      "POST /api/v1/auth/logout": () => jsonResponse(null, 204),
+      "POST /api/v1/auth/password/complete": () => jsonResponse(null, 204),
+    });
+    renderRoutes(
+      <>
+        <Route path="/set-password" element={<CompletePasswordPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/app" element={<p>Trang của Admin</p>} />
+      </>,
+      ["/set-password"],
+    );
+    await user.type(screen.getByLabelText("Mật khẩu mới"), "brand-new-password");
+    await user.type(screen.getByLabelText("Xác nhận mật khẩu"), "brand-new-password");
+    await user.click(screen.getByRole("button", { name: "Lưu mật khẩu" }));
+    await user.click(await screen.findByRole("button", { name: "Đi tới đăng nhập" }));
+
+    expect(await screen.findByPlaceholderText("Nhập mật khẩu")).toBeInTheDocument();
+    expect(screen.queryByText("Trang của Admin")).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.path === "/api/v1/auth/logout")).toHaveLength(1);
   });
 
   it("shows a safe message when the link cannot be used", async () => {

@@ -57,7 +57,17 @@ def build_embedding_client(
         return None
 
 
-def build_cv_storage(settings: Settings) -> EncryptedMinioStorage | None:
+def build_probation_storage(settings: Settings) -> EncryptedMinioStorage | None:
+    """Encrypted store for probation task/submission files, in its own bucket."""
+    if settings.minio_bucket is None:
+        return None
+    bucket = settings.minio_probation_bucket or f"{settings.minio_bucket}-probation"
+    return build_cv_storage(settings, bucket=bucket)
+
+
+def build_cv_storage(
+    settings: Settings, *, bucket: str | None = None
+) -> EncryptedMinioStorage | None:
     # Thiếu bất kỳ tham số MinIO hoặc khóa mã hóa nào thì trả None (fail-closed 503 khi dùng).
     if (
         settings.minio_endpoint is None
@@ -72,7 +82,7 @@ def build_cv_storage(settings: Settings) -> EncryptedMinioStorage | None:
             endpoint=settings.minio_endpoint,
             access_key=settings.minio_access_key.get_secret_value(),
             secret_key=settings.minio_secret_key.get_secret_value(),
-            bucket=settings.minio_bucket,
+            bucket=bucket or settings.minio_bucket,
             key=key,
             secure=settings.minio_secure,
             timeout=settings.minio_timeout_seconds,

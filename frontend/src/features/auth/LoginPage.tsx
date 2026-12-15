@@ -7,7 +7,7 @@ import { Input } from "@/shared/components/ui/Input";
 import { ApiError } from "@/shared/services/client";
 import { useAuth } from "./AuthProvider";
 import { DEV_LOGINS, devLoginsEnabled, type DevLogin } from "./devLogins";
-import { UnsupportedBrowserNotice, landingPathFor } from "./RequireAuth";
+import { UnsupportedBrowserNotice, pathAfterLogin } from "./RequireAuth";
 import { AmbientBackdrop } from "@/shared/components/ui/Glass";
 
 export function loginErrorMessage(error: unknown): string {
@@ -23,7 +23,7 @@ export function loginErrorMessage(error: unknown): string {
 }
 
 export function LoginPage() {
-  const { status, login, devLogin } = useAuth();
+  const { status, account: current, login, devLogin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState("");
@@ -32,19 +32,17 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [quickAccount, setQuickAccount] = useState<string | null>(null);
 
-  const requested = (location.state as { from?: string } | null)?.from;
-  // Only in-app workspace paths may be restored after login.
-  const from = requested?.startsWith("/app") ? requested : undefined;
+  const from = (location.state as { from?: string } | null)?.from;
 
   if (status === "unsupported") return <UnsupportedBrowserNotice />;
-  if (status === "authenticated") return <Navigate to={from ?? "/app"} replace />;
+  if (current) return <Navigate to={pathAfterLogin(current, from)} replace />;
 
   async function handleDevLogin(dev: DevLogin) {
     setError(null);
     setQuickAccount(dev.id);
     try {
       const account = await devLogin(dev.id);
-      navigate(from ?? landingPathFor(account), { replace: true });
+      navigate(pathAfterLogin(account, from), { replace: true });
     } catch (devError) {
       if (devError instanceof ApiError && devError.status === 404) {
         setError(
@@ -70,7 +68,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const account = await login(email.trim(), password);
-      navigate(from ?? landingPathFor(account), { replace: true });
+      navigate(pathAfterLogin(account, from), { replace: true });
     } catch (loginError) {
       setError(loginErrorMessage(loginError));
     } finally {

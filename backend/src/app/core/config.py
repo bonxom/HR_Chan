@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     minio_access_key: SecretStr | None = None
     minio_secret_key: SecretStr | None = None
     minio_bucket: str | None = None
+    # Tệp task/bài nộp thử việc ở bucket riêng: việc dọn CV mồ côi xóa mọi khóa trong
+    # bucket CV không thuộc CV nào. Mặc định "<minio_bucket>-probation".
+    minio_probation_bucket: str | None = None
     minio_secure: bool = False
     minio_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     cv_encryption_key: SecretStr | None = None
@@ -165,6 +168,7 @@ class Settings(BaseSettings):
         "minio_access_key",
         "minio_secret_key",
         "minio_bucket",
+        "minio_probation_bucket",
         "turnstile_expected_hostname",
         "turnstile_expected_action",
         mode="before",

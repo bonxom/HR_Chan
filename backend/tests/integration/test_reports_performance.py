@@ -23,16 +23,24 @@ TO_DATE = "2026-12-10"
 
 @pytest.fixture
 async def perf_cleanup(clean_database, session_factory) -> AsyncIterator[None]:
-    truncate_sql = text(
-        "TRUNCATE TABLE response_links, interview_results, interviews, applications, "
-        "cv_submissions, candidates, criteria_sets, job_postings, departments CASCADE"
+    # accounts.department_id references departments: TRUNCATE ... departments CASCADE would
+    # also empty accounts and the email templates the account fixtures need.
+    cleanup_sql = (
+        text(
+            "TRUNCATE TABLE response_links, interview_results, interviews, applications, "
+            "cv_submissions, candidates, criteria_sets, job_postings CASCADE"
+        ),
+        text("UPDATE accounts SET department_id = NULL WHERE department_id IS NOT NULL"),
+        text("DELETE FROM departments"),
     )
     async with session_factory() as session:
-        await session.execute(truncate_sql)
+        for statement in cleanup_sql:
+            await session.execute(statement)
         await session.commit()
     yield
     async with session_factory() as session:
-        await session.execute(truncate_sql)
+        for statement in cleanup_sql:
+            await session.execute(statement)
         await session.commit()
 
 

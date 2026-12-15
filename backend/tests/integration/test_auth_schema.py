@@ -102,9 +102,10 @@ async def test_email_uniqueness_is_case_insensitive_after_normalization(db_sessi
     await expect_integrity_error(db_session, email="duplicate@sis.hust.edu.vn")
 
 
-def test_account_model_documents_the_department_deferral() -> None:
+def test_account_model_has_optional_department() -> None:
+    # Đợt C (06/12): phòng ban của Trưởng bộ phận và nhân viên thử việc.
     from app.modules.accounts.models import Account
 
-    assert "Departments and department-scoped authorization are intentionally deferred" in (
-        Account.__doc__ or ""
-    )
+    column = Account.__table__.c.department_id
+    assert column.nullable
+    assert {fk.column.table.name for fk in column.foreign_keys} == {"departments"}

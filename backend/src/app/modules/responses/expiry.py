@@ -8,9 +8,14 @@ from app.modules.audit.schemas import AuditAction
 from app.modules.responses import repository
 from app.modules.responses.interview_handler import InterviewResponseHandler
 from app.modules.responses.notifications import audit_response, notify_expired
+from app.modules.responses.probation_handler import ProbationOfferResponseHandler
 
 logger = logging.getLogger(__name__)
-PURPOSES = (LinkPurpose.CONFIRM_INTERVIEW, LinkPurpose.TALENT_POOL_CONSENT)
+PURPOSES = (
+    LinkPurpose.CONFIRM_INTERVIEW,
+    LinkPurpose.PROBATION_OFFER,
+    LinkPurpose.TALENT_POOL_CONSENT,
+)
 
 
 class ResponseExpirySweep:
@@ -70,8 +75,12 @@ class ResponseExpirySweep:
                     ):
                         continue
                     await session.execute(text("SELECT set_config('app.actor_id','',true)"))
+                    handler = None
                     if link.purpose == LinkPurpose.CONFIRM_INTERVIEW:
                         handler = InterviewResponseHandler(session, self.settings)
+                    elif link.purpose == LinkPurpose.PROBATION_OFFER:
+                        handler = ProbationOfferResponseHandler(session, self.settings)
+                    if handler is not None:
                         try:
                             handler.validate(context)
                         except AppError:
@@ -80,7 +89,11 @@ class ResponseExpirySweep:
                                 session,
                                 context,
                                 AuditAction.RESPONSE_INVALIDATED,
-                                {"reason": "stale_interview"},
+                                {
+                                    "reason": "stale_offer"
+                                    if context.offer is not None
+                                    else "stale_interview"
+                                },
                             )
                             continue
                         await handler.expire(context)

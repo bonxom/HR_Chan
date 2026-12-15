@@ -55,7 +55,12 @@ async def notify_calendar_pending(session, settings, context):
 
 
 async def notify_expired(session, settings, context):
-    subject = "Lời mời phỏng vấn" if context.interview is not None else "Đề nghị đồng ý lưu hồ sơ"
+    if context.interview is not None:
+        subject = "Lời mời phỏng vấn"
+    elif context.offer is not None:
+        subject = "Lời mời thử việc"
+    else:
+        subject = "Đề nghị đồng ý lưu hồ sơ"
     variables = {
         "job_title": context.job.title,
         "response_subject": subject,

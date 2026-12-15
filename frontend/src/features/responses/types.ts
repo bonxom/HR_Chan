@@ -3,7 +3,7 @@ export type ResponseOutcome = ResponseAction | "EXPIRED";
 
 export interface ResponseView {
   completed: false;
-  purpose: "CONFIRM_INTERVIEW" | "TALENT_POOL_CONSENT";
+  purpose: "CONFIRM_INTERVIEW" | "TALENT_POOL_CONSENT" | "PROBATION_OFFER";
   job_title: string;
   expires_at: string;
   allowed_actions: ResponseAction[];
@@ -16,6 +16,10 @@ export interface ResponseView {
   retention_months?: number;
   consent_snapshot?: string;
   consent_expires_at?: string | null;
+  start_date?: string;
+  duration_days?: number;
+  location?: string;
+  manager_name?: string | null;
 }
 
 export interface ResponseReceipt {

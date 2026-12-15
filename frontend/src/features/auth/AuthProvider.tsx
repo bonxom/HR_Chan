@@ -178,8 +178,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
           queryClient.clear();
           return;
         }
+        // Cookie phiên dùng chung mọi tab: nhận ngay tài khoản mới, không giữ token cũ tới khi hết hạn.
         queryClient.clear();
-        void refreshAccount();
+        void refreshSession().then((restored) => (restored ? undefined : refreshAccount()));
       }),
     [queryClient, refreshAccount],
   );

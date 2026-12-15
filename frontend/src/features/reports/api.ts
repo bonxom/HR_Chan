@@ -3,6 +3,7 @@ import type {
   AiScreeningReport,
   ExportFormat,
   FunnelReport,
+  ProbationReport,
   ReportFilterParams,
   ReportFiltersResponse,
   ReportType,
@@ -56,6 +57,16 @@ export async function getFunnelReport(
   const qs = buildQuery(params, false).toString();
   const path = qs ? `/api/v1/reports/funnel?${qs}` : "/api/v1/reports/funnel";
   return apiRequest<FunnelReport>(path, { accessToken, signal });
+}
+
+export async function getProbationReport(
+  accessToken: string,
+  params: ReportFilterParams,
+  signal?: AbortSignal,
+): Promise<ProbationReport> {
+  const qs = buildQuery(params, false).toString();
+  const path = qs ? `/api/v1/reports/probation?${qs}` : "/api/v1/reports/probation";
+  return apiRequest<ProbationReport>(path, { accessToken, signal });
 }
 
 export async function exportReport(

@@ -24,11 +24,23 @@ class TemplateCode(StrEnum):
     INTERVIEW_CANCELLED = "INTERVIEW_CANCELLED"
     INTERVIEW_UPDATE_INTERVIEWER = "INTERVIEW_UPDATE_INTERVIEWER"
     INTERVIEW_OVERDUE_DIGEST = "INTERVIEW_OVERDUE_DIGEST"
-    # Chỉ dành tên mã cho chức năng sau (thư mời phỏng vấn, cảm ơn, thử việc);
-    # chưa có nội dung nên không seed.
+    PROBATION_OFFER = "PROBATION_OFFER"
+    PROBATION_ACCEPTED_ADMIN = "PROBATION_ACCEPTED_ADMIN"
+    PROBATION_RESPONSE_HR = "PROBATION_RESPONSE_HR"
+    TRAINEE_WELCOME = "TRAINEE_WELCOME"
+    TRAINEE_PROVISIONED = "TRAINEE_PROVISIONED"
+    PROBATION_TASK_ASSIGNED = "PROBATION_TASK_ASSIGNED"
+    PROBATION_TASK_UPDATED = "PROBATION_TASK_UPDATED"
+    PROBATION_TASK_SUBMITTED = "PROBATION_TASK_SUBMITTED"
+    PROBATION_TASK_REVIEWED = "PROBATION_TASK_REVIEWED"
+    PROBATION_CONCLUDED = "PROBATION_CONCLUDED"
+    PROBATION_PASSED_ADMIN = "PROBATION_PASSED_ADMIN"
+    PROBATION_CONCLUSION_REMINDER = "PROBATION_CONCLUSION_REMINDER"
+    PROBATION_CONCLUSION_OVERDUE = "PROBATION_CONCLUSION_OVERDUE"
+    PROBATION_TASK_DUE_REMINDER = "PROBATION_TASK_DUE_REMINDER"
+    # Chỉ dành tên mã cho chức năng sau; chưa có nội dung nên không seed.
     INTERVIEW_INVITATION = "INTERVIEW_INVITATION"
     THANK_YOU = "THANK_YOU"
-    PROBATION_OFFER = "PROBATION_OFFER"
 
 
 # Biến luôn bí mật theo mẫu, bất kể caller có khai báo secret_vars hay không: mã OTP
@@ -37,6 +49,8 @@ TEMPLATE_SECRET_VARS: dict[str, frozenset[str]] = {
     TemplateCode.OTP_APPLY.value: frozenset({"otp_code"}),
     TemplateCode.INTERVIEW_INVITE.value: frozenset({"confirm_url"}),
     TemplateCode.INTERVIEW_RESCHEDULED.value: frozenset({"confirm_url"}),
+    TemplateCode.PROBATION_OFFER.value: frozenset({"response_url"}),
+    TemplateCode.TRAINEE_WELCOME.value: frozenset({"set_password_url"}),
 }
 
 
