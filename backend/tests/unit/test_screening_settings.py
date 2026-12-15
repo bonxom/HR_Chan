@@ -151,3 +151,57 @@ async def test_factory_builds_closeable_adapter_without_network(monkeypatch):
     assert isinstance(adapter, OpenAICompatibleScreeningLLM)
     assert adapter.model == "m"
     await adapter.aclose()
+
+
+async def test_embedding_client_shares_chat_provider_by_default():
+    from app.integrations.factories import build_embedding_client
+
+    settings = Settings(
+        _env_file=None,
+        base_url="https://chat.example.test/v1",
+        api_key="chat-key",
+        model="m",
+        embedding_model="e",
+    )
+    embedder = build_embedding_client(settings)
+    try:
+        assert embedder._url == "https://chat.example.test/v1/embeddings"
+        assert embedder._client.headers["Authorization"] == "Bearer chat-key"
+    finally:
+        await embedder.aclose()
+
+
+async def test_embedding_client_can_use_its_own_provider(monkeypatch):
+    from app.integrations.factories import build_embedding_client
+
+    monkeypatch.setenv("EMBEDDING_BASE_URL", "https://embed.example.test/v1")
+    monkeypatch.setenv("EMBEDDING_API_KEY", "embed-key")
+    settings = Settings(
+        _env_file=None,
+        base_url="https://chat.example.test/v1",
+        api_key="chat-key",
+        model="m",
+        embedding_model="e",
+    )
+    assert "embed-key" not in repr(settings)
+    embedder = build_embedding_client(settings)
+    try:
+        assert embedder._url == "https://embed.example.test/v1/embeddings"
+        assert embedder._client.headers["Authorization"] == "Bearer embed-key"
+    finally:
+        await embedder.aclose()
+
+
+def test_embedding_only_provider_needs_no_chat_configuration():
+    from app.integrations.factories import build_embedding_client
+
+    settings = Settings(
+        _env_file=None,
+        embedding_base_url="https://embed.example.test/v1",
+        embedding_api_key="embed-key",
+        embedding_model="e",
+    )
+    assert build_embedding_client(settings) is not None
+    blank = Settings(_env_file=None, embedding_base_url=" ", embedding_model="e")
+    assert blank.embedding_base_url is None
+    assert build_embedding_client(blank) is None

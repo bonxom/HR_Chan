@@ -6,25 +6,27 @@ import json
 import logging
 import math
 import re
-import time
 from contextvars import ContextVar
-from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.core import clock
 from app.integrations.llm.capabilities import CapabilityDiscovery, unavailable
+from app.integrations.llm.metered import run_metered
 from app.integrations.llm.metering import current_ai_call_context
 from app.integrations.llm.screening import (
     CANDIDATE_COMPARE_PROMPT_VERSION,
     INTERVIEW_PREP_PROMPT_VERSION,
     JOB_DRAFT_PROMPT_VERSION,
+    JOB_MATCH_PROMPT_VERSION,
+    JOB_QUERY_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
     RESCHEDULE_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
+    TALENT_MATCH_PROMPT_VERSION,
+    TALENT_QUERY_PROMPT_VERSION,
     ScreeningProviderError,
 )
 from app.modules.ai_usage.contracts import (
@@ -32,7 +34,6 @@ from app.modules.ai_usage.contracts import (
     AiBudgetUnverifiable,
     Capability,
     Operation,
-    TransportStatus,
 )
 from app.modules.ai_usage.rules import normalize_usage
 from app.modules.applications.compare_schemas import LlmComparison
@@ -45,7 +46,9 @@ from app.modules.applications.screening_contracts import (
 from app.modules.applications.screening_rules import canonical_cv_text
 from app.modules.interviews.prep_schemas import LlmPrepQuestions
 from app.modules.interviews.reschedule_schemas import LlmRescheduleParse
+from app.modules.job_matching.schemas import LlmJobQuery, LlmMatchExplanations
 from app.modules.recruitment.draft_schemas import LlmJobDraft
+from app.modules.talent_pool.schemas import LlmTalentExplanations, LlmTalentQuery
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 _private_request = ContextVar("screening_private_request", default=False)
@@ -310,8 +313,12 @@ class OpenAICompatibleScreeningLLM:
                 RESCHEDULE_PROMPT_VERSION,
                 "Read the candidate's reschedule note and return the time windows it states. "
                 "Use today (and today_weekday) to turn relative words into dates: T2..T7 and CN "
-                "are Monday..Sunday, 'mai' is tomorrow, 'tuần sau' is next week; pick the next "
-                "matching date on or after today. Morning (sáng) is 08:00-12:00, afternoon "
+                "are Monday..Sunday, 'mai' is tomorrow, 'tuần sau' is next week (the Monday to "
+                "Sunday after the current week); otherwise pick the next matching date on or "
+                "after today. A week word such as 'tuần sau' or 'tuần này' applies to every day "
+                "in the note unless another week is stated for that day, wherever it appears: "
+                "'bận sáng T3, rảnh chiều T4-T5 tuần sau' means T3, T4 and T5 of next week. "
+                "Morning (sáng) is 08:00-12:00, afternoon "
                 "(chiều) is 13:00-17:30; use null start and end for a whole day. Mark times the "
                 "candidate can attend as kind 'available' and times they cannot as "
                 "'unavailable'. Never add windows the note does not state; return an empty "
@@ -346,6 +353,89 @@ class OpenAICompatibleScreeningLLM:
             timeout=timeout,
         )
 
+    async def rewrite_job_query(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Agent Rewrite: a candidate's needs and CV as a normalized search query."""
+        return await self._complete(
+            Operation.JOB_QUERY_REWRITE,
+            _prompt(
+                JOB_QUERY_PROMPT_VERSION,
+                "Rewrite a job seeker's needs (and optional CV text) into a normalized job "
+                "search query. skills: concrete technical and professional skills, canonical "
+                "names (e.g. 'PostgreSQL', 'Kế toán thuế'). roles: job titles the person is "
+                "looking for or qualified for. experience_years: total relevant years if "
+                "stated, else null. seniority: Intern, Fresher, Junior, Middle, Senior or Lead "
+                "if inferable, else null. preferred_locations and preferred_work_modes only if "
+                "stated. search_text: 2 to 4 sentences, in the language of the input, "
+                "describing the ideal job for this person for semantic search. Use only the "
+                "supplied data. Never include names, contact details, age, gender, marital "
+                "status, religion, health or origin.",
+                LlmJobQuery.model_json_schema(),
+            ),
+            {"job_seeker": context},
+            timeout=timeout,
+        )
+
+    async def explain_job_matches(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Why each suggested job fits, and what the candidate still needs; one call for all."""
+        return await self._complete(
+            Operation.JOB_MATCH_EXPLAIN,
+            _prompt(
+                JOB_MATCH_PROMPT_VERSION,
+                "Explain to a job seeker how each suggested job (identified by ref J1, J2, ...) "
+                "fits their profile. Write every text value in Vietnamese, addressed to the "
+                "candidate as 'bạn'. For every ref give 1 to 3 short reasons citing concrete "
+                "overlaps between the candidate and the job's requirements or criteria, and 0 "
+                "to 3 short items the candidate should add or strengthen (missing skills, "
+                "experience or certificates the job asks for, prioritizing mandatory "
+                "criteria). Never mention scores, weights, thresholds or rankings, and never "
+                "promise that the candidate will be hired.",
+                LlmMatchExplanations.model_json_schema(),
+            ),
+            {"matching": context},
+            timeout=timeout,
+        )
+
+    async def rewrite_talent_query(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Agent Rewrite for HR: a request or a posting as talent-pool search criteria."""
+        return await self._complete(
+            Operation.TALENT_QUERY_REWRITE,
+            _prompt(
+                TALENT_QUERY_PROMPT_VERSION,
+                "An HR officer is searching the company's pool of past candidates. Rewrite "
+                "their request (field 'request') or the job posting (field 'job') into "
+                "normalized search criteria. skills: concrete technical and professional "
+                "skills, canonical names (e.g. 'PostgreSQL', 'Kế toán thuế'). roles: job titles "
+                "of the wanted candidate. experience_years: minimum relevant years if stated, "
+                "else null. search_text: 2 to 4 sentences, in the language of the input, "
+                "describing the ideal candidate's skills and experience for semantic search "
+                "over CV summaries. Use only the supplied data. Never include names, contact "
+                "details, age, gender, marital status, religion, health or origin.",
+                LlmTalentQuery.model_json_schema(),
+            ),
+            {"talent_search": context},
+            timeout=timeout,
+        )
+
+    async def explain_talent_matches(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Why each past candidate fits an HR search; one call for the whole result list."""
+        return await self._complete(
+            Operation.TALENT_MATCH_EXPLAIN,
+            _prompt(
+                TALENT_MATCH_PROMPT_VERSION,
+                "Explain to an HR officer how each past candidate (identified by ref A, B, ...) "
+                "fits their search criteria. Write every text value in Vietnamese. For every "
+                "ref give matched_skills: up to 5 skills from the candidate's profile that "
+                "match the criteria; reasons: 1 to 3 short sentences citing concrete evidence "
+                "from the profile (roles, years, projects, certificates); gaps: 0 to 3 short "
+                "items the criteria ask for that the profile does not show. Use only the "
+                "supplied profiles; never invent experience, and never mention scores, "
+                "rankings, age, gender or other personal characteristics.",
+                LlmTalentExplanations.model_json_schema(),
+            ),
+            {"talent_matching": context},
+            timeout=timeout,
+        )
+
     async def _complete(
         self, operation: Operation, system: str, data: dict, *, timeout: float | None = None
     ) -> dict:
@@ -356,59 +446,19 @@ class OpenAICompatibleScreeningLLM:
         if not capability.ready:
             raise AiBudgetUnverifiable()
         duration = self._timeout if timeout is None else min(self._timeout, timeout)
-        started = time.monotonic()
-        reservation = await self._meter.reserve(
+        return await run_metered(
+            self._meter,
+            self._accounting_tasks,
             context=context,
             operation=operation,
             provider_key=self.provider_key,
-            provider_alias="Configured AI provider",
             model=self.model,
             capability=capability,
-            deadline=clock.utcnow() + timedelta(seconds=duration),
-        )
-        dispatched = False
-        accounting = {"usage": None, "reported_model": None}
-        status, error = TransportStatus.UNKNOWN, None
-        try:
-            dispatched = await self._meter.mark_dispatched(reservation)
-            if not dispatched:
-                raise AiAccountingUnavailable()
-            result = await self._request(
+            duration=duration,
+            send=lambda accounting: self._request(
                 system, data, timeout=duration, accounting=accounting, capability=capability
-            )
-            status = TransportStatus.SUCCEEDED
-            return result
-        except ScreeningProviderError as exc:
-            status, error = TransportStatus.FAILED, exc.reason.value
-            raise
-        except asyncio.CancelledError:
-            error = "request_cancelled"
-            raise
-        finally:
-            if dispatched:
-                cleanup = self._meter.settle(
-                    reservation,
-                    usage=accounting["usage"],
-                    transport_status=status,
-                    error_code=error,
-                    reported_model=accounting["reported_model"],
-                    duration_ms=int((time.monotonic() - started) * 1000),
-                )
-            else:
-                cleanup = self._meter.release_unsent(reservation, error_code="dispatch_failed")
-            task = asyncio.create_task(asyncio.wait_for(cleanup, timeout=5))
-            self._accounting_tasks.add(task)
-
-            def finished(task):
-                self._accounting_tasks.discard(task)
-                if not task.cancelled():
-                    task.exception()
-
-            task.add_done_callback(finished)
-            try:
-                await asyncio.shield(task)
-            except TimeoutError:
-                raise AiAccountingUnavailable() from None
+            ),
+        )
 
     async def _request(
         self,

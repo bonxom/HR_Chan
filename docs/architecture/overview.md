@@ -38,7 +38,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Job postings (HR only) | `/api/v1/jobs`: list, create, detail, update, publish, close, save criteria, criteria versions; `GET /api/v1/interviewers`, `GET /api/v1/departments` |
 | Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
 | Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
-| Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only) |
+| Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only), `POST /search` (AI semantic search by request or OPEN posting) |
 | Reports (HR only) | `/api/v1/reports`: `filters`, `ai-screening`, `funnel`, `{report_type}/export` (synchronous `.xlsx`/`.pdf` with `report.exported` audit) |
 | Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
@@ -71,17 +71,17 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/recruitment/` | Job postings, criteria sets/criteria (immutable, versioned), job interviewers, expiry closing |
 | `src/app/modules/departments/`, `settings/` | Read-only department reference data; `system_settings` parameters |
 | `src/app/modules/candidates/`, `applications/` | Validated CV upload/text extraction, encrypted storage, OTP submission with automatic talent-pool consent (`SUBMISSION_FORM`), typed AI screening, durable claims, HR review/decisions, and review reminders |
-| `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, and active-consent CV download/preview |
+| `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, active-consent CV download/preview, and the semantic search agent (CV indexing, query rewrite, pgvector search, explanations) |
 | `src/app/modules/reports/` | HR-only recruitment reports (`REPEATABLE READ, READ ONLY` snapshots, non-PII SQL projections, AI screening effectiveness, recruitment funnel, audited `.xlsx`/`.pdf` exporters with bundled Liberation Sans fonts) |
 | `src/app/modules/interviews/`, `core/interview_scheduler.py`, `core/response_links.py` | Interview persistence, shared scheduling and single-use response links |
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
-| `src/app/modules/recommendations/` | Interfaces for future job recommendations |
+| `src/app/modules/job_matching/` | UC2.03 job suggestions: query rewrite, embeddings, pgvector search, explanations and the job-embedding worker step |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
 | `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
 | `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
-| `alembic/` | Migration history (`0001`–`0013`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), and HR report read indexes (`0013`) |
+| `alembic/` | Migration history (`0001`–`0017`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), HR report read indexes (`0013`), job-matching AI usage (`0014`), the talent-pool CV embedding index (`0015`), and probations (`0016`) with probation tasks and submissions (`0017`) |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and
@@ -126,10 +126,17 @@ sends an interview invitation automatically. See
 [worker operations](../guides/local-development.md#cv-screening-worker) for
 settings, limits, retry delays and shutdown behavior.
 
-[RecommendationService](../../backend/src/app/modules/recommendations/service.py)
-holds injected Protocol clients for deferred cross-job recommendations, while
-`job_postings.embedding` (`vector(1536)`, HNSW cosine) exists per the schema and
-is not written yet. CVs use encrypted storage, and the email worker delivers
+[JobMatchService](../../backend/src/app/modules/job_matching/service.py)
+serves anonymous job suggestions (UC2.03): the worker fills
+`job_postings.embedding` (`vector(1536)`, HNSW cosine) for OPEN postings, and the
+public endpoint rewrites the candidate's needs, embeds them and searches that index.
+[TalentSearchService](../../backend/src/app/modules/talent_pool/search_service.py)
+is the HR talent-pool search agent: the same worker step embeds consented CVs into
+`cv_submissions.embedding` (from the parsed profile only, HNSW cosine, migration
+`0015`), and `POST /api/v1/talent-pool/search` rewrites a request or an OPEN posting,
+searches CVs whose consent is still active and explains matches to HR without sending
+names or contact details to the LLM.
+CVs use encrypted storage, and the email worker delivers
 messages through the outbox. HR review APIs provide protected application reads
 (with AI recommendations and verified evidence quotes), original CV downloads,
 interview invitations and rejection. The calendar interface uses a fake workspace.

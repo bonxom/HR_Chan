@@ -21,13 +21,19 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.otp.cleanup import purge_stale_codes
 from app.integrations.email.service import IEmailService, build_email_service
-from app.integrations.factories import build_cv_storage, build_google_workspace, build_screening_llm
+from app.integrations.factories import (
+    build_cv_storage,
+    build_embedding_client,
+    build_google_workspace,
+    build_screening_llm,
+)
 from app.modules.ai_usage.metering import MeteringService
 from app.modules.applications.reminders import remind_overdue_reviews
 from app.modules.applications.worker import screen_due_batch
 from app.modules.candidates.cleanup import cleanup_expired_submissions
 from app.modules.interviews.reminders import remind_overdue_interviews
 from app.modules.interviews.service import advance_started_interviews
+from app.modules.job_matching.indexing import index_open_jobs
 from app.modules.notifications.seeds import ensure_email_templates
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
 from app.modules.probation.account_service import lock_failed_after_end
@@ -36,6 +42,7 @@ from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
 from app.modules.responses.calendar_sync import CalendarCancellationSweep
 from app.modules.responses.expiry import ResponseExpirySweep
+from app.modules.talent_pool.indexing import index_talent_cvs
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +60,7 @@ CALENDAR_SYNC_JOB_ID = "retry-calendar-cancellations"
 INTERVIEW_ADVANCE_JOB_ID = "advance-started-interviews"
 PROBATION_LOCK_JOB_ID = "lock-failed-trainees"
 PROBATION_REMINDER_JOB_ID = "remind-probations"
+JOB_EMBEDDING_JOB_ID = "embed-open-jobs"
 
 
 async def close_expired_once(session_factory: async_sessionmaker[AsyncSession]) -> int:
@@ -244,6 +252,25 @@ class _InterviewAdvance(_Sweeper):
             logger.error("Interview advance sweep failed (%s)", type(exc).__name__)
 
 
+class _JobEmbedder(_Sweeper):
+    """Tạo embedding cho tin OPEN (UC2.03) và CV trong Talent Pool còn consent chưa có
+    vector; lỗi AI thì để lần sau."""
+
+    def __init__(self, session_factory, embedder):
+        super().__init__(session_factory)
+        self._embedder = embedder
+
+    async def _sweep(self):
+        for label, step in (("open job", index_open_jobs), ("talent CV", index_talent_cvs)):
+            try:
+                indexed = await step(self._session_factory, self._embedder)
+            except Exception as exc:
+                logger.error("Embedding sweep for %s failed (%s)", label, type(exc).__name__)
+                continue
+            if indexed:
+                logger.info("Embedded %d %s(s)", indexed, label)
+
+
 class _CalendarSync(_Sweeper):
     def __init__(self, session_factory, google):
         super().__init__(session_factory)
@@ -323,11 +350,14 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     scheduler = AsyncIOScheduler()
     started = False
     llm = None
+    embedder = None
+    job_embedder = None
     screening = None
     ai_usage_meter = MeteringService(session_factory)
     ai_usage_recovery = _AiUsageRecoverySweeper(session_factory, ai_usage_meter)
     try:
         llm = build_screening_llm(settings, meter=ai_usage_meter)
+        embedder = build_embedding_client(settings, meter=ai_usage_meter)
         screening = _ScreeningSweeper(session_factory, storage, llm, settings, stop_event)
         await ensure_email_templates(session_factory)
         await sweeper.run()
@@ -438,6 +468,16 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
                 coalesce=True,
             )
             await runner.run()
+        if embedder is not None:
+            job_embedder = _JobEmbedder(session_factory, embedder)
+            scheduler.add_job(
+                job_embedder.run,
+                "interval",
+                seconds=settings.job_embedding_interval_seconds,
+                id=JOB_EMBEDDING_JOB_ID,
+                max_instances=1,
+                coalesce=True,
+            )
         await stop_event.wait()
     finally:
         if started:
@@ -457,6 +497,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         await interview_advance.drain()
         await probation_locker.drain()
         await probation_reminder.drain()
+        if job_embedder is not None:
+            await job_embedder.drain()
         await ai_usage_recovery.drain()
         if started:
             scheduler.shutdown(wait=False)
@@ -465,6 +507,8 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         try:
             if llm is not None:
                 await llm.aclose()
+            if embedder is not None:
+                await embedder.aclose()
         finally:
             await engine.dispose()
         logger.info("Job expiry worker stopped")

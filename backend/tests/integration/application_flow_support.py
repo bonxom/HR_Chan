@@ -199,7 +199,9 @@ async def flow_factory(flow_cleanup, settings, session_factory):
 
     contexts = []
 
-    async def make(*, client_ip: str = "127.0.0.1", **settings_overrides) -> FlowApp:
+    async def make(
+        *, client_ip: str = "127.0.0.1", ai_adapters: dict | None = None, **settings_overrides
+    ) -> FlowApp:
         config = flow_settings(settings, **settings_overrides)
         email = ScriptedEmailService()
         # Transport kịch bản mô phỏng gửi thật thành công; guard 503 của API vẫn áp dụng cho Fake.
@@ -218,8 +220,14 @@ async def flow_factory(flow_cleanup, settings, session_factory):
             )
         )
         storage = make_storage(config, flow_cleanup) if configured else None
+        # ai_adapters: screening_llm / embedding_client fakes for AI-backed public flows.
         app = create_app(
-            config, email_service=email, storage=storage, scanner=scanner, captcha=captcha
+            config,
+            email_service=email,
+            storage=storage,
+            scanner=scanner,
+            captcha=captcha,
+            **(ai_adapters or {}),
         )
         lifespan = app.router.lifespan_context(app)
         await lifespan.__aenter__()

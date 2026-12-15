@@ -6,8 +6,8 @@ added by the idempotent startup seed, like the other templates.
 
 from alembic import op
 
-revision = "0014"
-down_revision = "0013"
+revision = "0016"
+down_revision = "0015"
 branch_labels = None
 depends_on = None
 

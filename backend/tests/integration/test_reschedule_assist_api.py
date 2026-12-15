@@ -131,7 +131,8 @@ async def test_hr_gets_top_three_slots_inside_the_candidate_windows(
     assert body["summary"] == PARSE["summary"] and body["message"] == PARSE["message"]
     assert body["model"] == "fake-reschedule-model"
     assert [w["date"] for w in body["windows"]] == ["2026-12-03", "2026-12-03", "2026-12-04"]
-    assert [iso(s["start_at"]) for s in body["slots"]] == [at(3, 14), at(3, 14, 30), at(3, 15)]
+    # Không chồng lên nhau, trải sang cả thứ Sáu thay vì dồn hết vào chiều thứ Năm.
+    assert [iso(s["start_at"]) for s in body["slots"]] == [at(3, 14), at(3, 16), at(4, 13)]
     assert {s["match"] for s in body["slots"]} == {"preferred"}
     assert "chiều T5 03/12" in body["slots"][0]["reason"]
 
@@ -258,5 +259,5 @@ async def test_windows_far_ahead_still_get_preferred_slots(world, settings, goog
     )
     assert response.status_code == 200, response.text
     slots = response.json()["slots"]
-    assert [iso(s["start_at"]) for s in slots] == [at(15, 13), at(15, 13, 30), at(15, 14)]
+    assert [iso(s["start_at"]) for s in slots] == [at(15, 13), at(15, 15), at(15, 16, 30)]
     assert {s["match"] for s in slots} == {"preferred"}

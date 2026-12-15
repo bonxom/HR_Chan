@@ -1,4 +1,7 @@
-export type Operation = 'cv_parse' | 'cv_score' | 'job_draft' | 'candidate_compare' | 'interview_questions' | 'reschedule_extract';
+export type Operation = 'cv_parse' | 'cv_score' | 'job_draft' | 'candidate_compare' | 'interview_questions' | 'reschedule_extract'
+  | 'job_query_rewrite' | 'job_match_explain' | 'job_embedding' | 'query_embedding'
+  | 'cv_embedding' | 'talent_query_rewrite' | 'talent_match_explain';
+export type ExecutionSource = 'API' | 'WORKER' | 'PUBLIC';
 export type CallStatus = 'RESERVED' | 'DISPATCHED' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' | 'BLOCKED';
 export interface PriceRates { input_rate: string; cache_read_rate: string; cache_write_rate: string; output_rate: string }
 export interface PriceRevision extends PriceRates { revision_id: string }
@@ -32,7 +35,7 @@ export interface AiBudget extends UsageTotals {
 }
 export interface UsageCall extends PriceRates {
   id: string; period_start: string; started_at: string; dispatched_at: string | null; finished_at: string | null;
-  operation: Operation; execution_source: 'API' | 'WORKER'; actor_id: string | null; actor_name: string | null;
+  operation: Operation; execution_source: ExecutionSource; actor_id: string | null; actor_name: string | null;
   provider_key: string; provider_alias: string; requested_model: string; reported_model: string | null; price_revision_id: string;
   reserved_usd: string; charged_usd: string; input_tokens: number | null; output_tokens: number | null;
   ordinary_input_tokens: number | null; cache_read_tokens: number | null; cache_write_tokens: number | null;
@@ -40,7 +43,7 @@ export interface UsageCall extends PriceRates {
 }
 export interface UsageFilters {
   from?: string; to?: string; operation?: Operation; provider_key?: string; model?: string;
-  actor_id?: string; execution_source?: 'API' | 'WORKER'; status?: CallStatus;
+  actor_id?: string; execution_source?: ExecutionSource; status?: CallStatus;
 }
 export interface UsageCallPage { items: UsageCall[]; next_cursor: string | null }
 export interface AiBudgetUpdate { monthly_limit_usd: string; expected_version: number }
@@ -52,6 +55,10 @@ export interface AiMutationResult { settings: AiSettings; budget: AiBudget }
 export const OPERATION_LABELS: Record<Operation, string> = {
   cv_parse: 'Đọc CV', cv_score: 'Chấm CV', job_draft: 'Soạn tin tuyển dụng',
   candidate_compare: 'So sánh ứng viên', interview_questions: 'Câu hỏi phỏng vấn', reschedule_extract: 'Phân tích đổi lịch',
+  job_query_rewrite: 'Chuẩn hoá nhu cầu tìm việc', job_match_explain: 'Giải thích gợi ý việc làm',
+  job_embedding: 'Vector hoá tin tuyển dụng', query_embedding: 'Vector hoá truy vấn tìm kiếm',
+  cv_embedding: 'Vector hoá CV kho ứng viên', talent_query_rewrite: 'Chuẩn hoá yêu cầu tìm ứng viên',
+  talent_match_explain: 'Giải thích ứng viên phù hợp',
 };
 export const STATUS_LABELS: Record<CallStatus, string> = {
   RESERVED: 'Đang giữ ngân sách', DISPATCHED: 'Đang gọi AI', SUCCEEDED: 'Đã nhận phản hồi',

@@ -41,12 +41,12 @@ async def _rejected(connection, sql, params=None, error=IntegrityError):
             await connection.execute(text(sql), params or {})
 
 
-async def test_schema_0015_probation_tasks_constraints_and_downgrade(db_engine):
+async def test_schema_0017_probation_tasks_constraints_and_downgrade(db_engine):
     async with create_async_engine(db_engine.url, poolclass=NullPool).connect() as connection:
         schema = "probation_d1_" + uuid4().hex
         await connection.execute(text(f"CREATE SCHEMA {schema}"))
         await connection.execute(text(f"SET LOCAL search_path = {schema}, public"))
-        await connection.run_sync(upgrade, "base", "0015")
+        await connection.run_sync(upgrade, "base", "0017")
         department = await insert_department(connection)
         manager = await insert_account(connection, roles=["DEPT_MANAGER"])
         trainee = await insert_account(connection, roles=["PROBATION"])
@@ -163,7 +163,7 @@ async def test_schema_0015_probation_tasks_constraints_and_downgrade(db_engine):
             error=DBAPIError,
         )
 
-        await connection.run_sync(downgrade, "0015", "0014")
+        await connection.run_sync(downgrade, "0017", "0016")
         for table in ("probation_tasks", "task_submissions"):
             assert await connection.scalar(text(f"SELECT to_regclass('{schema}.{table}')")) is None
         assert (

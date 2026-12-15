@@ -1101,3 +1101,55 @@ async def test_stale_update_waiting_on_the_expiry_sweep_fails(
     assert (row.status, row.version, row.title) == ("CLOSED", version + 1, "Lập trình viên Backend")
     assert len(await actions_for(session_factory, job_id, "job.closed")) == 1
     assert await actions_for(session_factory, job_id, "job.updated") == []
+
+
+async def _has_embedding(session_factory, job_id: int) -> bool:
+    async with session_factory() as session:
+        return await session.scalar(
+            text("SELECT embedding IS NOT NULL FROM job_postings WHERE id = :j"), {"j": job_id}
+        )
+
+
+async def _embed(session_factory, job_id: int) -> None:
+    async with session_factory.begin() as session:
+        await session.execute(
+            text("UPDATE job_postings SET embedding = :v WHERE id = :j"),
+            {"v": "[" + ",".join(["0.1"] * 1536) + "]", "j": job_id},
+        )
+
+
+async def test_content_edits_and_new_criteria_clear_the_job_embedding(
+    client, hr, departments, interviewers, session_factory
+) -> None:
+    job = await create_open_job(client, hr, departments, interviewers)
+    await _embed(session_factory, job["id"])
+
+    benefits_only = await client.put(
+        f"{JOBS_URL}/{job['id']}",
+        json=job_payload(departments, benefits="Thưởng quý", version=job["version"]),
+        headers=hr,
+    )
+    assert benefits_only.status_code == 200, benefits_only.text
+    assert await _has_embedding(session_factory, job["id"])
+
+    retitled = await client.put(
+        f"{JOBS_URL}/{job['id']}",
+        json=job_payload(
+            departments,
+            benefits="Thưởng quý",
+            requirements="Go, Kubernetes",
+            version=benefits_only.json()["version"],
+        ),
+        headers=hr,
+    )
+    assert retitled.status_code == 200, retitled.text
+    assert not await _has_embedding(session_factory, job["id"])
+
+    await _embed(session_factory, job["id"])
+    saved = await client.put(
+        f"{JOBS_URL}/{job['id']}/criteria",
+        json={**criteria(interviewers), "version": retitled.json()["version"]},
+        headers=hr,
+    )
+    assert saved.status_code == 200, saved.text
+    assert not await _has_embedding(session_factory, job["id"])

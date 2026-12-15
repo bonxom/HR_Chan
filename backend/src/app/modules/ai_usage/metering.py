@@ -16,6 +16,7 @@ from app.modules.ai_usage.contracts import (
     ChargeBasis,
     Reservation,
     TransportStatus,
+    valid_call_context,
 )
 from app.modules.ai_usage.models import AiUsageCall
 from app.modules.ai_usage.rules import COUNT_FIELDS, calculate_cost, reservation_cost
@@ -40,8 +41,7 @@ class MeteringService:
         if not capability.ready:
             raise AiBudgetUnverifiable()
         if (
-            context.execution_source not in {"API", "WORKER"}
-            or (context.execution_source == "API") != (context.actor_id is not None)
+            not valid_call_context(context.execution_source, context.actor_id)
             or not re.fullmatch(r"[a-f0-9]{64}", provider_key)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,199}", model)
             or not 0 < capability.input_ceiling <= 2**31 - 1

@@ -18,8 +18,10 @@ import { Card } from "@/shared/components/ui/Card";
 import { showToast } from "@/shared/components/ui/Toast";
 import { describeTalentPoolError, downloadTalentPoolCv, listTalentPool } from "./api";
 import { TalentPoolCvModal } from "./TalentPoolCvModal";
+import { TalentSearchPanel } from "./TalentSearchPanel";
 import type {
   ConsentSource,
+  TalentCvTarget,
   TalentPoolItem,
   TalentPoolOrder,
   TalentPoolSort,
@@ -113,7 +115,7 @@ export function TalentPoolPage() {
     sortPreset: "consented_desc",
   });
   const [search, setSearch] = useState("");
-  const [previewTarget, setPreviewTarget] = useState<TalentPoolItem | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<TalentCvTarget | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -207,6 +209,8 @@ export function TalentPoolPage() {
           icon={<Archive className="w-5 h-5" />}
         />
       </div>
+
+      <TalentSearchPanel onPreview={setPreviewTarget} />
 
       <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 flex flex-col md:flex-row gap-3 items-center">
         <div className="relative flex-1 w-full">

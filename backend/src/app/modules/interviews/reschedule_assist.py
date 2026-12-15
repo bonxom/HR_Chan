@@ -103,7 +103,10 @@ def _label(moment: datetime) -> str:
 
 
 def rank_slots(free_slots: list[dict], windows: list[Window], limit: int = 3) -> list[dict]:
-    """Drop slots that clash with busy windows; slots inside available windows go first."""
+    """Drop slots that clash with busy windows; slots inside available windows go first.
+
+    The picks never overlap and are spread out: one per day first, then wide gaps.
+    """
     busy = [w.bounds() for w in windows if w.kind == "unavailable"]
     available = [w.bounds() for w in windows if w.kind == "available"]
     preferred, others = [], []
@@ -139,7 +142,45 @@ def rank_slots(free_slots: list[dict], windows: list[Window], limit: int = 3) ->
                     reason="Giờ trống sớm nhất của người phỏng vấn, không trùng khung ứng viên bận",
                 )
             )
-    return (preferred + others)[:limit]
+    chosen: list[dict] = []
+    for tier in (preferred, others):
+        picked = _spread(tier, chosen, limit - len(chosen))
+        chosen += sorted(picked, key=lambda item: item["start_at"])
+    return chosen
+
+
+# Khoảng cách tối thiểu (phút) giữa hai slot gợi ý, nới dần khi không đủ slot.
+SPREAD_GAPS = (60, 30, 0)
+
+
+def _gap_minutes(a: dict, b: dict) -> float:
+    """Minutes between two slots; negative when they overlap."""
+    gap = max(a["start_at"] - b["end_at"], b["start_at"] - a["end_at"])
+    return gap.total_seconds() / 60
+
+
+def _spread(candidates: list[dict], chosen: list[dict], room: int) -> list[dict]:
+    """Pick up to `room` slots that never overlap, preferring new days, then wide gaps."""
+    picked: list[dict] = []
+
+    def take(accept) -> None:
+        for item in candidates:
+            if len(picked) >= room:
+                return
+            taken = chosen + picked
+            if item not in picked and accept(item, taken):
+                picked.append(item)
+
+    days = lambda taken: {t["start_at"].astimezone(COMPANY_TZ).date() for t in taken}  # noqa: E731
+    take(
+        lambda item, taken: (
+            item["start_at"].astimezone(COMPANY_TZ).date() not in days(taken)
+            and all(_gap_minutes(item, t) >= 0 for t in taken)
+        )
+    )
+    for minimum in SPREAD_GAPS:
+        take(lambda item, taken, m=minimum: all(_gap_minutes(item, t) >= m for t in taken))
+    return picked
 
 
 logger = logging.getLogger(__name__)

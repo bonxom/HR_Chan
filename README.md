@@ -97,6 +97,19 @@ The same command creates the "Demo Recruitment" department and a sample holiday.
 There is no department screen yet, so HR needs this (or a department inserted by
 an operator) before creating a job posting.
 
+#### Seeded Accounts
+
+| Role | Email | Full Name | Account Type |
+| --- | --- | --- | --- |
+| Admin | `dev.admin@sis.hust.edu.vn` | Dev Administrator | `ADMIN` |
+| HR | `dev.hr@sis.hust.edu.vn` | Dev HR | `EMPLOYEE` (`HR`) |
+| Interviewer | `dev.interviewer@sis.hust.edu.vn` | Dev Interviewer | `EMPLOYEE` (`INTERVIEWER`) |
+| Dept Manager | `dev.manager@sis.hust.edu.vn` | Dev Manager | `EMPLOYEE` (`DEPT_MANAGER`) |
+| Trainee / Probation | `dev.trainee@sis.hust.edu.vn` | Dev Trainee | `EMPLOYEE` (`PROBATION`) |
+
+- **Deployed server (`https://hr.orbit-todo.click`)**: password `hr@123456`.
+- **Local `seed-dev-accounts` default**: password `dev-only-password`.
+
 Run the API and the worker in two separate terminals from `backend/`:
 
 ```sh
@@ -149,7 +162,8 @@ Do not stop another service to free port 5432.
 | Admin AI Usage (`/app/admin/ai-usage`) | Real API: token/cache history, internal USD prices, shared $100 monthly budget, reservations and automatic admission blocking |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |
-| Job recommendations after a CV upload (UC2.03, `POST /api/v1/recommendations`) | Real API with a **deterministic keyword matcher** over the CV text (top 5 above `recommendation_threshold`, default 40), not an AI model |
+| Job suggestions in the CV upload form (UC2.03, "Việc làm phù hợp", `POST /api/v1/public/job-matches`) | Real API: uploaded CV (read in memory) + optional needs, PII removal, LLM query rewrite, pgvector semantic search over OPEN jobs and LLM explanations; falls back to open jobs when AI is unavailable or `EMBEDDING_MODEL` is unset |
+| HR talent-pool AI search (`/app/hr/talent-pool`, `POST /api/v1/talent-pool/search`) | Real API: natural-language request or an OPEN posting, LLM criteria rewrite, pgvector search over consented CVs (embedded by the worker from parsed profiles), matched skills, reasons and gaps; needs `EMBEDDING_MODEL` (optionally its own `EMBEDDING_BASE_URL`/`EMBEDDING_API_KEY`, e.g. Cohere `embed-v4.0`) |
 | CV text extraction & AI screening (`BASE_URL`, `API_KEY`, `MODEL`) | Real worker pipeline using OpenAI-compatible Chat Completions; routes to `PENDING_HR_REVIEW` (`llm_not_configured`) if unset (see [screening operations](docs/guides/local-development.md#cv-screening-worker)) |
 | HR review, AI recommendations/evidence, interview slots, invitation, rejection | Real API under `/api/v1/applications`, used by the HR pipeline screen (`/app/hr/applications`) |
 | HR overview (`/app/hr`): counts, pending applications, stage chart, upcoming interviews | Real API (`/api/v1/applications/counts`, list, jobs, `/api/v1/interviews`) |

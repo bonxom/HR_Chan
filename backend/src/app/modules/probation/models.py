@@ -66,7 +66,7 @@ class Probation(Base):
 
 
 class ProbationTask(Base):
-    """Task thử việc (migration 0015); xóa mềm kèm lý do, ``version`` chống ghi đè."""
+    """Task thử việc (migration 0017); xóa mềm kèm lý do, ``version`` chống ghi đè."""
 
     __tablename__ = "probation_tasks"
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -97,7 +97,7 @@ class ProbationTask(Base):
 
 
 class TaskSubmission(Base):
-    """Bài nộp của task (migration 0015); trigger khóa bài đã đánh giá, sửa phải tăng revision."""
+    """Bài nộp của task (migration 0017); trigger khóa bài đã đánh giá, sửa phải tăng revision."""
 
     __tablename__ = "task_submissions"
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

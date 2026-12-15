@@ -32,6 +32,8 @@ METADATA_ALLOWLIST = frozenset(
         "department_id",
         "job_id",
         "criteria_set_id",
+        # Talent-pool semantic search: how many candidates were returned (no query text).
+        "result_count",
     }
 )
 
@@ -118,6 +120,7 @@ class AuditAction(StrEnum):
     PROBATION_TASK_SUBMITTED = "probation.task_submitted"
     PROBATION_TASK_REVIEWED = "probation.task_reviewed"
     PROBATION_CONCLUDED = "probation.concluded"
+    TALENT_POOL_SEARCHED = "talent_pool.searched"
     REPORT_EXPORTED = "report.exported"
 
 
