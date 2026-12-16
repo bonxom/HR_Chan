@@ -154,3 +154,57 @@ export interface ProbationAccount {
 }
 
 export type TraineeNextRole = "HR" | "INTERVIEWER" | "DEPT_MANAGER";
+
+export interface WorkingHours {
+  start: string;
+  end: string;
+}
+
+export interface SettingItem {
+  key: string;
+  value: number | WorkingHours;
+  default: number | WorkingHours;
+  min: number | null;
+  max: number | null;
+  decimals: number;
+  unit: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface SettingChange {
+  key: string;
+  value: number | WorkingHours;
+  expectedUpdatedAt: string;
+}
+
+export interface Holiday {
+  date: string;
+  name: string;
+}
+
+export interface HolidayCreated extends Holiday {
+  affectedCount: number;
+  affectedStartTimes: string[];
+}
+
+export interface EmailTemplate {
+  code: string;
+  subject: string;
+  body: string;
+  variables: string[];
+  secretVariables: string[];
+  isDefault: boolean;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface TemplateContent {
+  subject: string;
+  body: string;
+}
+
+export interface TemplatePreview {
+  subject: string;
+  htmlBody: string;
+}

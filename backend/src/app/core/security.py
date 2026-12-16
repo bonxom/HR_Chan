@@ -5,7 +5,7 @@ principal, Admin requirements, and trusted client addressing.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from app.db.session import SessionDep
 from app.integrations.email.client import EmailClient
 from app.modules.accounts.rules import AccountStatus, AccountType, EmployeeRole
 from app.modules.auth import repository
+from app.modules.auth.sessions import idle_timeout
 from app.modules.auth.tokens import TokenError, verify_access_token
 
 
@@ -66,7 +67,7 @@ async def get_current_principal(
         raise unauthorized()
     session_row, account = loaded
 
-    idle_deadline = session_row.last_activity_at + timedelta(seconds=settings.session_idle_seconds)
+    idle_deadline = session_row.last_activity_at + await idle_timeout(session)
     if (
         account.id != claims.account_id
         or session_row.revoked_at is not None

@@ -39,6 +39,12 @@ describe("DashboardLayout — nhãn dữ liệu MOCK", () => {
     expect(link).toHaveAttribute('href', '/app/admin/ai-usage');
     expect(within(link).queryByText('MOCK')).not.toBeInTheDocument();
   });
+  it('shows system settings to Admin without a MOCK badge', async () => {
+    renderLayout(adminAccountJson());
+    await screen.findByText('Nội dung trang');
+    const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'Cấu hình hệ thống' });
+    expect(link).toHaveAttribute('href', '/app/admin/settings');
+  });
   it('does not expose AI Usage navigation to HR', async () => {
     renderLayout();
     await screen.findByText('Nội dung trang');

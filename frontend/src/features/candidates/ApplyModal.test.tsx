@@ -106,6 +106,7 @@ function matchJson(overrides: Record<string, unknown> = {}) {
 function happyRoutes(overrides: Record<string, (request: FlowRequest) => Response> = {}) {
   let submission = 0;
   return {
+    "GET /api/v1/public/application-policy": () => jsonResponse({ retention_months: 12 }),
     "POST /api/v1/candidates/submissions": () =>
       jsonResponse(
         {
@@ -141,7 +142,7 @@ async function fillValid(
   await user.type(screen.getByLabelText(/^email/i), values.email ?? "ung.vien@example.test");
   await user.type(screen.getByLabelText(/số điện thoại/i), values.phone ?? "0912345678");
   await user.upload(screen.getByLabelText(/tệp cv/i), values.file ?? cvFile());
-  await user.click(screen.getByLabelText(/đồng ý/i));
+  await user.click(await screen.findByLabelText(/đồng ý/i));
   await user.click(screen.getByRole("button", { name: /xác minh captcha/i }));
 }
 
@@ -153,6 +154,7 @@ describe("ApplyModal — kiểm tra tại client", () => {
     const user = userEvent.setup();
     const { calls } = stubFlowFetch(happyRoutes());
     renderApply();
+    await screen.findByLabelText(/đồng ý/i);
 
     await submitUpload(user);
 
@@ -171,16 +173,57 @@ describe("ApplyModal — kiểm tra tại client", () => {
     expect(summary).toBeVisible();
     expect(within(summary).getByText(/hoàn thành CAPTCHA/i)).toBeVisible();
     expect(within(summary).getByText(/họ tên/i)).toBeVisible();
-    expect(calls).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
 
-  it("checkbox đồng ý gộp điều khoản lưu hồ sơ 12 tháng vào kho ứng viên tiềm năng", () => {
+  it("checkbox đồng ý gộp điều khoản lưu hồ sơ 12 tháng vào kho ứng viên tiềm năng", async () => {
     stubFlowFetch(happyRoutes());
     renderApply();
 
-    const checkbox = screen.getByLabelText(/lưu hồ sơ trong 12 tháng vào kho ứng viên tiềm năng/i);
-    expect(checkbox).toBeInTheDocument();
+    const checkbox = await screen.findByLabelText(
+      /lưu hồ sơ trong 12 tháng vào kho ứng viên tiềm năng/i,
+    );
     expect(checkbox).toHaveAccessibleName(/Nghị định 13\/2023\/NĐ-CP/i);
+  });
+
+  it("số tháng lấy từ cấu hình và được gửi kèm khi nộp", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFlowFetch(
+      happyRoutes({
+        "GET /api/v1/public/application-policy": () => jsonResponse({ retention_months: 6 }),
+      }),
+    );
+    renderApply();
+    expect(await screen.findByLabelText(/lưu hồ sơ trong 6 tháng/i)).toBeInTheDocument();
+    await fillValid(user);
+    await submitUpload(user);
+    await user.type(await screen.findByLabelText(/mã xác thực/i), "482913");
+    await user.click(screen.getByRole("button", { name: /xác nhận/i }));
+    expect(await screen.findByText(/cảm ơn bạn đã ứng tuyển/i)).toBeInTheDocument();
+    expect(byPath(calls, "POST", "/api/v1/applications")[0].json).toMatchObject({
+      retention_months: 6,
+    });
+  });
+
+  it("chưa tải được thời hạn lưu hồ sơ: không cho nộp, có nút tải lại", async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    stubFlowFetch(
+      happyRoutes({
+        "GET /api/v1/public/application-policy": () =>
+          attempts++ === 0
+            ? appError(503, "configuration_error", "Thiếu cấu hình")
+            : jsonResponse({ retention_months: 12 }),
+      }),
+    );
+    renderApply();
+    const reload = await screen.findByRole("button", { name: /tải lại điều khoản/i });
+    expect(screen.queryByLabelText(/đồng ý/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /tải cv lên/i })).toBeDisabled();
+
+    await user.click(reload);
+    expect(await screen.findByLabelText(/lưu hồ sơ trong 12 tháng/i)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /tải cv lên/i })).toBeEnabled();
   });
 
   it.each([

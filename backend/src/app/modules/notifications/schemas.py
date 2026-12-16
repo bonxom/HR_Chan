@@ -47,6 +47,8 @@ class TemplateCode(StrEnum):
 # không bao giờ được lưu rõ (NFR22). Token khác vẫn do caller chỉ định secret_vars.
 TEMPLATE_SECRET_VARS: dict[str, frozenset[str]] = {
     TemplateCode.OTP_APPLY.value: frozenset({"otp_code"}),
+    TemplateCode.ACCOUNT_INVITATION.value: frozenset({"set_password_url"}),
+    TemplateCode.PASSWORD_RECOVERY.value: frozenset({"set_password_url"}),
     TemplateCode.INTERVIEW_INVITE.value: frozenset({"confirm_url"}),
     TemplateCode.INTERVIEW_RESCHEDULED.value: frozenset({"confirm_url"}),
     TemplateCode.PROBATION_OFFER.value: frozenset({"response_url"}),

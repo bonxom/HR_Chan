@@ -107,7 +107,7 @@ criterion. Scores equal to the floor pass.
 | `EMAIL_PROVIDER=smtp`, `SMTP_*` | Real delivery. `fake` is simulation only: OTP requests then return 503 and nothing is sent |
 | `OUTBOX_ENCRYPTION_KEY` | Encrypts secret values (links) while a mail is queued |
 | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`, `MINIO_SECURE`, `CV_ENCRYPTION_KEY` | Encrypted MinIO CV object store (app-layer AES-256-GCM `HRCV1`); missing config fails closed |
-| `SUBMISSION_TOKEN_SECRET`, `OTP_SECRET` | Sign upload capabilities (24 h) and hash OTPs |
+| `SUBMISSION_TOKEN_SECRET`, `OTP_SECRET` | Sign upload capabilities and hash OTPs |
 | `TURNSTILE_SECRET_KEY` (+ `TURNSTILE_EXPECTED_HOSTNAME`) | Server-side CAPTCHA check; missing config fails closed |
 | `CLAMAV_HOST`/`CLAMAV_PORT` | Virus scan of every CV before it is stored |
 | `VITE_TURNSTILE_SITE_KEY` (frontend) | Public site key for the apply form |
@@ -142,8 +142,9 @@ also available under /api/v1/applications. Authenticate as an employee with HR.
 Use the version from the application response for invitation and rejection.
 
 The development Google adapter starts with an empty calendar and supports
-configurable busy periods and failures in tests. INTERVIEW_DURATION_MINUTES
-defaults to 60. HR supplies a timezone-aware start time. The server validates the
+configurable busy periods and failures in tests. The interview length (default 60
+minutes) is a system setting at `/app/admin/settings`; `INTERVIEW_DURATION_MINUTES`
+in an existing `backend/.env` no longer has any effect. HR supplies a timezone-aware start time. The server validates the
 whole meeting against configured working hours, holidays, response deadlines and
 existing appointments. Suggested starts advance in 30-minute steps. Business
 calendar calculations and email times use Asia/Ho_Chi_Minh.

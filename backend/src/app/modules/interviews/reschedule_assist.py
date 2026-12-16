@@ -243,9 +243,7 @@ class RescheduleAssistService:
             )
 
         note = interview.reschedule_note
-        scheduler = InterviewScheduler(
-            self.session, self.google, self.settings.interview_duration_minutes
-        )
+        scheduler = InterviewScheduler(self.session, self.google)
         opening, closing, holidays = await scheduler.calendar()
         earliest = await scheduler.earliest(now, holidays)
         today = now.astimezone(COMPANY_TZ).date()

@@ -32,10 +32,10 @@ from app.modules.candidates import capability, repository
 from app.modules.candidates.documents import MAX_CV_BYTES, CvRejected, inspect_cv
 from app.modules.candidates.envelope import PendingContact, pack
 from app.modules.candidates.models import CvSubmission, ParseStatus, ScanStatus
+from app.modules.settings.repository import SUBMISSION_TTL_HOURS, get_int
 
 logger = logging.getLogger(__name__)
 
-SUBMISSION_TTL = timedelta(hours=24)
 UPLOAD_LIMIT = LimitRule(max_attempts=10, window_seconds=3600)
 FULL_NAME_MAX = 100
 PHONE_PATTERN = re.compile(r"[0-9]{10}")
@@ -174,6 +174,10 @@ class SubmissionService:
                 "file", "Tệp CV không an toàn (phát hiện mã độc) nên không được nhận."
             )
 
+        # Đọc trước khi lưu tệp: thiếu cấu hình thì không để lại tệp nào.
+        expires_at = now + timedelta(hours=await get_int(self.session, SUBMISSION_TTL_HOURS))
+        await self.session.rollback()
+
         digest = hashlib.sha256(data).hexdigest()
         try:
             storage_key = await storage.put(pack(data, contact))
@@ -183,7 +187,6 @@ class SubmissionService:
                 "application_unavailable", "Không lưu được CV lúc này. Vui lòng thử lại sau."
             ) from None
 
-        expires_at = now + SUBMISSION_TTL
         try:
             candidate_id = await repository.get_or_create_candidate(
                 self.session,

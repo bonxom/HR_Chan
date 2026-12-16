@@ -25,7 +25,7 @@
 | **Nhóm 2 — Ứng tuyển & Chấm điểm AI** | Hoàn thành phần lớn | Nộp CV (ClamAV + Turnstile + mã hóa), OTP, trích xuất & chấm điểm CV qua LLM thật (`OpenAICompatibleScreeningLLM`), phản hồi `/r/{token}` chạy thật; gợi ý việc làm (`UC2.03`) ngay trong form tải CV, dùng Agent Rewrite + embedding + tìm kiếm ngữ nghĩa pgvector; thiếu tự động mời (`UC2.09`). |
 | **Nhóm 3 — Phỏng vấn** | Hoàn thành phần lớn | Lịch HR, xếp lại/hủy lịch, lịch cá nhân và chấm kết quả của Người phỏng vấn, tự chuyển *Chờ kết quả*, nhắc quá hạn đều chạy thật; lịch/Meet vẫn qua `SqliteFakeGoogleWorkspace`. |
 | **Nhóm 4 — Thử việc & Onboarding** | Hoàn thành (Real API) | Gửi lời mời thử việc, ứng viên phản hồi, Admin cấp tài khoản thử việc và tạo đợt thử việc (đợt C, 06/12); giao task, nộp bài, đánh giá, tổng hợp và kết luận (đợt D1, 14/12); xử lý tài khoản sau kết luận và nhắc hạn hằng ngày (đợt D2, 14/12). |
-| **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản (kể cả sửa họ tên/email/phòng ban), role, phòng ban (thêm/đổi tên), nhật ký kiểm toán và xuất Excel/PDF chạy thật; chưa mở route/API cho Cấu hình hệ thống, Bàn giao công việc. |
+| **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản (kể cả sửa họ tên/email/phòng ban), role, phòng ban (thêm/đổi tên), nhật ký kiểm toán và xuất Excel/PDF chạy thật; cấu hình hệ thống, ngày nghỉ và mẫu email chạy thật; chưa mở route/API cho Bàn giao công việc. |
 | **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google giả | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Workspace vẫn dùng `SqliteFakeGoogleWorkspace`. |
 
 ---
@@ -115,7 +115,7 @@
 | `UC5.09` Bàn giao công việc chưa hoàn thành khi khóa/đổi role | Chưa làm | Component `WorkHandover.tsx` chưa gắn route và chưa có API bàn giao. |
 | `UC5.10` Xem nhật ký kiểm toán | Hoàn thành (Real API) | `GET /api/v1/audit-events`, `/app/admin/logs` (`AuditLogs.tsx`). |
 | `UC5.11` Xuất nhật ký kiểm toán (Excel/PDF) | Hoàn thành (Real API) | `GET /api/v1/audit-events/export?format=xlsx\|pdf` theo đúng bộ lọc danh sách; đầu tệp ghi bộ lọc, người xuất, thời điểm; ẩn metadata nghiệp vụ như màn hình; rỗng → 404, quá 50.000 dòng → 422; ghi `audit.exported`. Nút *Xuất Excel/PDF* trên `/app/admin/logs`. |
-| `UC5.12`–`UC5.16` Giao diện cấu hình hệ thống (giờ làm việc, ngày lễ, mẫu email, hạn xử lý, ngưỡng AI) | Chưa làm | Bảng `system_settings`, `holidays`, `email_templates` đã có và được seed qua CLI/migration; `SystemSettings.tsx` chưa gắn route và chưa có API Admin chỉnh sửa. |
+| `UC5.12`–`UC5.16` Giao diện cấu hình hệ thống (giờ làm việc, ngày lễ, mẫu email, hạn xử lý, ngưỡng AI) | Hoàn thành (Real API) | Trang `/app/admin/settings` (4 thẻ). `GET/PATCH /api/v1/admin/settings`: 12 tham số, khoảng cho phép lấy từ CSDL, khóa lạc quan (409 `stale_settings`), có hiệu lực ngay cho thao tác sau khi lưu. `/api/v1/admin/holidays`: xem theo năm, thêm, xóa; báo số buổi phỏng vấn trùng ngày, không nêu tên ứng viên. `/api/v1/admin/email-templates`: sửa, xem trước, gửi thử cho chính Admin, khôi phục mặc định. Mọi thay đổi ghi nhật ký. Migration `0018` thêm 6 tham số. `GET /api/v1/public/application-policy` cho form nộp hồ sơ biết số tháng lưu; `POST /api/v1/applications` cần `retention_months`, khác cấu hình → 409 `consent_changed`. |
 | `UC5.17`–`UC5.18` Đổi mật khẩu & khôi phục mật khẩu | Hoàn thành (Real API) | Đã chạy thật qua link email (thay cho OTP ở `UC5.18` bản gốc). |
 
 ---
@@ -124,7 +124,7 @@
 
 1. **Nhóm 4 đã xong (đợt C, D1, D2)**; phễu tuyển dụng vẫn chưa có các mốc thử việc (`probation_stage_available = false`).
 2. **Tích hợp Google Workspace thật & hiệu chỉnh Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; chạy thử `UC2.03` với model embedding thật và hiệu chỉnh ngưỡng mức phù hợp.
-3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `SystemSettings`, `WorkHandover`, quản lý `holidays`, trang `ReportsPage`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
+3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `WorkHandover`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
 
 ## Bổ sung ngày 2026-12-09: AI Usage cho Admin
 

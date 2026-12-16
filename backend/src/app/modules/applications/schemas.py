@@ -17,6 +17,8 @@ class OtpRequestIn(BaseModel):
 
 class ApplicationSubmitIn(OtpRequestIn):
     otp_code: str = Field(min_length=1, max_length=16)
+    # Số tháng lưu hồ sơ ứng viên đã thấy khi đồng ý; khác cấu hình hiện tại thì 409.
+    retention_months: int = Field(ge=1, le=1200)
 
 
 class OtpIssuedOut(BaseModel):

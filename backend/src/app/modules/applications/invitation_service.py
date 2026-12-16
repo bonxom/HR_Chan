@@ -24,7 +24,7 @@ class InterviewInvitationService:
         self.settings = settings
         self.google = google
         self.session_factory = session_factory
-        self.scheduler = InterviewScheduler(session, google, settings.interview_duration_minutes)
+        self.scheduler = InterviewScheduler(session, google)
 
     async def _application(self, application_id, version=None):
         application = await self.session.scalar(

@@ -40,12 +40,12 @@ from app.modules.job_matching.rules import (
 )
 from app.modules.job_matching.schemas import MatchIn, MatchItemOut, MatchOut
 from app.modules.recruitment.retention import COMPANY_TZ
+from app.modules.settings.repository import JOB_SUGGESTION_LIMIT, get_int
 
 logger = logging.getLogger(__name__)
 
 MATCH_LIMIT = LimitRule(max_attempts=20, window_seconds=3600)
 SEARCH_K = 10
-MAX_RESULTS = 5
 AI_TIMEOUT_SECONDS = 30.0
 
 
@@ -128,7 +128,8 @@ class JobMatchService:
             if not found:
                 await self.session.rollback()
                 raise _NoSemanticResult
-            ranked = [row for row in found if row[1] >= MIN_SIMILARITY][:MAX_RESULTS]
+            limit = await get_int(self.session, JOB_SUGGESTION_LIMIT)
+            ranked = [row for row in found if row[1] >= MIN_SIMILARITY][:limit]
             if not ranked:
                 return await self._open_jobs(today, "no_match")
             criteria = await repository.criteria_for(
