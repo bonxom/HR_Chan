@@ -7,6 +7,7 @@ from app.modules.applications.router import router as applications_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.candidates.router import router as candidates_router
+from app.modules.departments.router import router as departments_router
 from app.modules.interviews.router import router as interviews_router
 from app.modules.job_matching.router import router as job_matching_router
 from app.modules.probation.account_router import router as probation_account_router
@@ -27,6 +28,7 @@ for router in (
     accounts_router,
     audit_router,
     candidates_router,
+    departments_router,
     applications_router,
     application_review_router,
     interviews_router,

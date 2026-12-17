@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ShieldCheck } from "lucide-react";
+import { Download, ShieldCheck } from "lucide-react";
 import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { Input } from "@/shared/components/ui/Input";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { describeAdminError, listAuditEvents } from "./api";
-import type { AuditFilters } from "./types";
+import { showToast } from "@/shared/components/ui/Toast";
+import { describeAdminError, exportAuditEvents, listAuditEvents } from "./api";
+import type { AuditExportFormat, AuditFilters } from "./types";
 
 function summary(value: Record<string, unknown>): string {
   const entries = Object.entries(value);
@@ -33,6 +34,36 @@ export function AuditLogs() {
   });
 
   const events = eventsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const [exporting, setExporting] = useState<AuditExportFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function handleExport(format: AuditExportFormat) {
+    setExportError(null);
+    setExporting(format);
+    try {
+      // Xuất đúng bộ lọc đang áp trên danh sách (không phải ô đang gõ dở).
+      const result = await authorized((token) => exportAuditEvents(token, format, filters));
+      const filename = result.filename ?? `nhat-ky-hoat-dong.${format}`;
+      const url = URL.createObjectURL(result.blob);
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      showToast({ type: "success", message: `Đã tải xuống ${filename}.` });
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message ? err.message : "Không thể xuất nhật ký. Vui lòng thử lại.",
+      );
+    } finally {
+      setExporting(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -45,6 +76,27 @@ export function AuditLogs() {
           Chỉ hiển thị siêu dữ liệu thật do backend ghi nhận: hành động, kết quả, đối tượng và thời
           điểm. Nhật ký không thể sửa hoặc xóa.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {(["xlsx", "pdf"] as AuditExportFormat[]).map((format) => (
+            <Button
+              key={format}
+              size="sm"
+              variant="outline"
+              leftIcon={<Download className="w-3.5 h-3.5" />}
+              isLoading={exporting === format}
+              disabled={events.length === 0 || exporting !== null}
+              onClick={() => void handleExport(format)}
+            >
+              {format === "xlsx" ? "Xuất Excel" : "Xuất PDF"}
+            </Button>
+          ))}
+          {exportError && (
+            <span role="alert" className="text-xs text-rose-600">
+              {exportError}{" "}
+              <span className="text-slate-500">Bấm lại nút xuất để thử lại.</span>
+            </span>
+          )}
+        </div>
       </div>
 
       <Card className="p-4">

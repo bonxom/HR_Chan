@@ -57,7 +57,9 @@ export function accountJson(overrides: Partial<AccountReadJson> = {}): AccountRe
     roles: ["HR"],
     status: "ACTIVE",
     created_at: "2026-11-01T08:00:00Z",
+    updated_at: "2026-11-10T08:00:00.123456Z",
     last_login_at: "2026-11-14T09:30:00Z",
+    department_id: null,
     ...overrides,
   };
 }

@@ -23,6 +23,8 @@ METADATA_ALLOWLIST = frozenset(
         "persona",
         # Job posting history: {field: {"before": ..., "after": ...}} for changed fields.
         "changes",
+        # Account edits (UC5.04): names of changed fields only, never their values.
+        "changed_fields",
         "version_no",
         # HR report exports (non-PII operational metadata only).
         "report_type",
@@ -79,6 +81,10 @@ class AuditAction(StrEnum):
     ACCOUNT_DISABLED = "account.disabled"
     ACCOUNT_ROLES_REPLACED = "account.roles_replaced"
     ACCOUNT_INVITATION_RESENT = "account.invitation_resent"
+    ACCOUNT_UPDATED = "account.updated"
+    DEPARTMENT_CREATED = "department.created"
+    DEPARTMENT_RENAMED = "department.renamed"
+    AUDIT_EXPORTED = "audit.exported"
     JOB_CREATED = "job.created"
     JOB_UPDATED = "job.updated"
     JOB_PUBLISHED = "job.published"

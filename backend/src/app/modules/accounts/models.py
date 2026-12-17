@@ -20,6 +20,8 @@ class Account(Base):
     """
 
     __tablename__ = "accounts"
+    # Lấy updated_at do DB đặt (onupdate) ngay khi ghi, để trả về và so khóa lạc quan.
+    __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)

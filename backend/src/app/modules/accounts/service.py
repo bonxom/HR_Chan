@@ -41,6 +41,7 @@ from app.modules.auth.tokens import limiter_identifier
 from app.modules.departments.models import Department
 from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
+from app.modules.probation import repository as probation_repository
 
 # Thư tài khoản đi qua hộp thư đi: "queued" nghĩa là đã ghi vào outbox cùng giao dịch,
 # worker sẽ gửi sau; không bao giờ báo "đã gửi" trước khi worker gửi xong.
@@ -776,3 +777,149 @@ async def unlock_account(
         return email_unavailable()
     await session.commit()
     return AccountDeliveryResult(account=target, email_delivery=delivery)
+
+
+@dataclass(frozen=True)
+class AccountUpdateResult:
+    account: Account
+    email_delivery: str | None
+
+
+UPDATABLE_FIELDS = frozenset({"full_name", "email", "department_id"})
+
+
+async def update_account(
+    session: AsyncSession,
+    *,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    changes: dict[str, object],
+    expected_updated_at: datetime,
+    settings: Settings,
+    now: datetime | None = None,
+) -> AccountUpdateResult | Failure:
+    """Sửa họ tên, email công ty, phòng ban (UC5.04).
+
+    ``changes`` chỉ chứa trường Admin gửi lên. Đổi email kết thúc mọi phiên và gửi link
+    đặt mật khẩu (hoặc thư mời nếu chưa thiết lập) tới email mới (BR36).
+    """
+    moment = now or clock.utcnow()
+    unknown = set(changes) - UPDATABLE_FIELDS
+    if unknown:
+        return failure(400, "invalid_account", "Unknown account fields")
+    try:
+        if "full_name" in changes:
+            changes["full_name"] = validate_full_name(changes["full_name"])
+        if "email" in changes:
+            changes["email"] = ensure_allowed_email_domain(
+                changes["email"], settings.allowed_email_domains
+            )
+    except (RuleViolation, TypeError) as exc:
+        return failure(400, "invalid_account", str(exc))
+
+    await repository.acquire_administration_lock(session)
+    if await live_admin(session, actor_id) is None:
+        await session.rollback()
+        return _forbidden()
+    target = await repository.get_by_id(session, account_id, for_update=True)
+    if target is None:
+        await session.rollback()
+        return failure(404, "account_not_found", "Account not found")
+    if target.account_type is not AccountType.EMPLOYEE:
+        await session.rollback()
+        return failure(
+            409,
+            "invalid_account_type",
+            "Chỉ sửa được tài khoản nhân viên; Admin do công ty mẹ quản lý",
+        )
+    if target.status is AccountStatus.DISABLED:
+        await session.rollback()
+        return failure(409, "invalid_status_transition", "Tài khoản đã vô hiệu hóa không sửa được")
+    if target.updated_at != expected_updated_at:
+        await session.rollback()
+        return failure(
+            409, "stale_account", "Tài khoản vừa được người khác sửa; hãy tải lại rồi thử lại"
+        )
+
+    changed = {field: value for field, value in changes.items() if getattr(target, field) != value}
+    if not changed:
+        # Commit (không rollback) để nhả khóa mà vẫn giữ dữ liệu đã nạp cho phản hồi.
+        await session.commit()
+        return AccountUpdateResult(account=target, email_delivery=None)
+
+    if "department_id" in changed:
+        new_department = changed["department_id"]
+        if new_department is not None:
+            department = await session.get(Department, new_department)
+            if department is None or not department.is_active:
+                await session.rollback()
+                return failure(
+                    400, "invalid_account", "Phòng ban không hợp lệ hoặc đã ngừng hoạt động"
+                )
+        ongoing = await probation_repository.ongoing_count_for_account(session, target.id)
+        if ongoing:
+            await session.rollback()
+            return failure(
+                409,
+                "probation_in_progress",
+                f"Tài khoản đang gắn với {ongoing} đợt thử việc chưa kết luận; "
+                "chỉ đổi phòng ban sau khi các đợt đó kết luận",
+            )
+    if "email" in changed:
+        existing = await repository.get_by_email(session, changed["email"])
+        if existing is not None and existing.id != target.id:
+            await session.rollback()
+            return failure(409, "duplicate_email", "An account with this email already exists")
+
+    previous_department = target.department_id
+    for field, value in changed.items():
+        setattr(target, field, value)
+
+    token: str | None = None
+    purpose: PasswordLinkPurpose | None = None
+    if "email" in changed:
+        await sessions.revoke_all_sessions(
+            session, target.id, now=moment, reason=sessions.REASON_EMAIL_CHANGE
+        )
+        await password_links.invalidate_outstanding(session, target.id, now=moment)
+        if target.status is AccountStatus.PENDING_SETUP:
+            purpose = PasswordLinkPurpose.INVITATION
+        elif target.status in (AccountStatus.ACTIVE, AccountStatus.PASSWORD_RESET_REQUIRED):
+            target.status = AccountStatus.PASSWORD_RESET_REQUIRED
+            target.password_hash = None
+            purpose = PasswordLinkPurpose.RECOVERY
+        # LOCKED: chỉ đổi email; link gửi khi mở khóa.
+        if purpose is not None:
+            _, token = await password_links.create_link(
+                session, target.id, purpose, settings=settings, now=moment
+            )
+
+    metadata: dict[str, object] = {"changed_fields": sorted(changed)}
+    if "department_id" in changed:
+        metadata["changes"] = {
+            "department_id": {"before": previous_department, "after": target.department_id}
+        }
+    await record_event(
+        session,
+        AuditEventInput(
+            action=AuditAction.ACCOUNT_UPDATED,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id=actor_id,
+            target_type="account",
+            target_id=str(target.id),
+            metadata=metadata,
+        ),
+    )
+    delivery: str | None = None
+    if token is not None and purpose is not None:
+        try:
+            delivery = await _queue_link_email(session, target, token, purpose, settings=settings)
+        except LinkEmailNotQueued:
+            await session.rollback()
+            return email_unavailable()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        return failure(409, "duplicate_email", "An account with this email already exists")
+    return AccountUpdateResult(account=target, email_delivery=delivery)

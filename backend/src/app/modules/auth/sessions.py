@@ -14,6 +14,7 @@ REASON_PASSWORD_RESET = "password_reset"
 REASON_LOCKED = "account_locked"
 REASON_DISABLED = "account_disabled"
 REASON_REPLAY = "refresh_replay"
+REASON_EMAIL_CHANGE = "email_change"
 
 
 async def revoke_all_sessions(

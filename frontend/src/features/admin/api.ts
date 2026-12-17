@@ -1,16 +1,20 @@
-import { ApiError, apiRequest } from "@/shared/services/client";
+import { ApiError, apiBlob, apiRequest, type BlobResult } from "@/shared/services/client";
 import { mapAccount, type AccountDeliveryJson, type AccountReadJson } from "@/features/auth/types";
 import type {
+  AccountChanges,
   AccountDeliveryResult,
   AccountListFilters,
+  AccountUpdateResult,
   AccountPage,
   AccountPageJson,
   AuditEventJson,
   AuditEventPage,
   AuditEventPageJson,
+  AuditExportFormat,
   AuditFilters,
   CreateAccountInput,
   Department,
+  ManagedDepartment,
   PendingTrainee,
   PendingTraineeJson,
   ProbationAccount,
@@ -230,4 +234,81 @@ export async function lockCompletedTrainee(accessToken: string, accountId: strin
     method: "POST",
     accessToken,
   });
+}
+
+export async function updateAccount(
+  accessToken: string,
+  accountId: string,
+  changes: AccountChanges,
+  expectedUpdatedAt: string,
+): Promise<AccountUpdateResult> {
+  const body: Record<string, unknown> = {};
+  if (changes.fullName !== undefined) body.full_name = changes.fullName;
+  if (changes.email !== undefined) body.email = changes.email;
+  if (changes.departmentId !== undefined) body.department_id = changes.departmentId;
+  body.expected_updated_at = expectedUpdatedAt;
+  const data = await apiRequest<{
+    account: AccountReadJson;
+    email_delivery: AccountDeliveryResult["emailDelivery"] | null;
+  }>(`/api/v1/accounts/${accountId}`, { method: "PATCH", accessToken, body });
+  return { account: mapAccount(data.account), emailDelivery: data.email_delivery };
+}
+
+interface ManagedDepartmentJson {
+  id: number;
+  name: string;
+  is_active: boolean;
+}
+
+const toManaged = (item: ManagedDepartmentJson): ManagedDepartment => ({
+  id: item.id,
+  name: item.name,
+  isActive: item.is_active,
+});
+
+export async function listAllDepartments(accessToken: string): Promise<ManagedDepartment[]> {
+  const data = await apiRequest<{ items: ManagedDepartmentJson[] }>(
+    "/api/v1/admin/departments?include_inactive=true",
+    { accessToken },
+  );
+  return data.items.map(toManaged);
+}
+
+export async function createDepartment(accessToken: string, name: string): Promise<ManagedDepartment> {
+  const data = await apiRequest<ManagedDepartmentJson>("/api/v1/admin/departments", {
+    method: "POST",
+    accessToken,
+    body: { name },
+  });
+  return toManaged(data);
+}
+
+export async function renameDepartment(
+  accessToken: string,
+  departmentId: number,
+  name: string,
+): Promise<ManagedDepartment> {
+  const data = await apiRequest<ManagedDepartmentJson>(`/api/v1/admin/departments/${departmentId}`, {
+    method: "PATCH",
+    accessToken,
+    body: { name },
+  });
+  return toManaged(data);
+}
+
+export async function exportAuditEvents(
+  accessToken: string,
+  format: AuditExportFormat,
+  filters: AuditFilters = {},
+): Promise<BlobResult> {
+  const query = queryString({
+    format,
+    action: filters.action,
+    actor_id: filters.actorId,
+    target_type: filters.targetType,
+    target_id: filters.targetId,
+    from: filters.from,
+    to: filters.to,
+  });
+  return apiBlob(`/api/v1/audit-events/export${query}`, { accessToken });
 }

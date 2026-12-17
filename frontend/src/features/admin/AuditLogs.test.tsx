@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { AuditLogs } from "./AuditLogs";
 import { CSRF_ROUTE, jsonResponse, stubFetch } from "@/test/apiStub";
@@ -106,5 +106,39 @@ describe("AuditLogs", () => {
     renderAudit(<AuditLogs />);
     await user.click(await screen.findByRole("button", { name: "Tải thêm" }));
     expect(calls.some((call) => call.path.includes("cursor=next-page-cursor"))).toBe(true);
+  });
+
+  it("exports the applied filters to Excel and disables export when empty", async () => {
+    const user = userEvent.setup();
+    let items = [event];
+    const { calls } = stubFetch({
+      ...adminSessionRoutes(),
+      "GET /api/v1/audit-events": () => jsonResponse({ items, next_cursor: null }),
+      "GET /api/v1/audit-events/export": () =>
+        new Response(new Blob(["xlsx"]), {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="nhat-ky.xlsx"' },
+        }),
+    });
+    URL.createObjectURL = vi.fn(() => "blob:audit-test");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    renderAudit(<AuditLogs />);
+    await screen.findByText("account.locked");
+    await user.type(screen.getByLabelText("Hành động"), "account.locked");
+    await user.click(screen.getByRole("button", { name: "Lọc" }));
+    await screen.findByText("account.locked");
+    await user.click(screen.getByRole("button", { name: "Xuất Excel" }));
+
+    const exportCall = calls.find((call) => call.path.startsWith("/api/v1/audit-events/export"));
+    expect(exportCall?.path).toContain("format=xlsx");
+    expect(exportCall?.path).toContain("action=account.locked");
+    expect(click).toHaveBeenCalled();
+
+    items = [];
+    await user.click(screen.getByRole("button", { name: "Xóa lọc" }));
+    expect(await screen.findByText("Chưa có sự kiện phù hợp.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Xuất PDF" })).toBeDisabled();
   });
 });

@@ -12,6 +12,8 @@ from app.modules.accounts.schemas import (
     AccountDeliveryRead,
     AccountPageRead,
     AccountRead,
+    AccountUpdateRead,
+    AccountUpdateRequest,
     ReasonRequest,
     RolesReplaceRequest,
 )
@@ -61,6 +63,36 @@ async def create_account(
     if isinstance(result, Failure):
         result.raise_error()
     return AccountDeliveryRead(
+        account=AccountRead.from_account(result.account),
+        email_delivery=result.email_delivery,
+    )
+
+
+@router.patch("/{account_id}", response_model=AccountUpdateRead)
+async def update_account(
+    account_id: UUID,
+    payload: AccountUpdateRequest,
+    principal: AdminPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> AccountUpdateRead:
+    changes = {
+        field: getattr(payload, field)
+        for field in payload.model_fields_set - {"expected_updated_at"}
+    }
+    if "email" in changes and changes["email"] is not None:
+        changes["email"] = str(changes["email"])
+    result = await service.update_account(
+        session,
+        actor_id=principal.account_id,
+        account_id=account_id,
+        changes=changes,
+        expected_updated_at=payload.expected_updated_at,
+        settings=settings,
+    )
+    if isinstance(result, Failure):
+        result.raise_error()
+    return AccountUpdateRead(
         account=AccountRead.from_account(result.account),
         email_delivery=result.email_delivery,
     )

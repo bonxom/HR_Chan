@@ -37,6 +37,25 @@ export interface Department {
   name: string;
 }
 
+/** Phòng ban kèm trạng thái, cho trang quản lý phòng ban. */
+export interface ManagedDepartment extends Department {
+  isActive: boolean;
+}
+
+/** Chỉ các trường Admin đổi; trường không có thì giữ nguyên. */
+export interface AccountChanges {
+  fullName?: string;
+  email?: string;
+  departmentId?: number | null;
+}
+
+export interface AccountUpdateResult {
+  account: AuthAccount;
+  emailDelivery: EmailDelivery | null;
+}
+
+export type AuditExportFormat = "xlsx" | "pdf";
+
 /** Hồ sơ đã đồng ý thử việc, chờ Admin cấp tài khoản; không có CV hay điểm. */
 export interface PendingTraineeJson {
   application_id: number;
