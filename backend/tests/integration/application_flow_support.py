@@ -311,10 +311,18 @@ async def request_otp(client: AsyncClient, submission: dict, job_id: int):
     return await client.post(OTP_URL, json=capability(submission, job_id))
 
 
-async def submit(client: AsyncClient, submission: dict, job_id: int, code: str):
-    return await client.post(
-        APPLICATIONS_URL, json={**capability(submission, job_id), "otp_code": code}
-    )
+async def submit(
+    client: AsyncClient,
+    submission: dict,
+    job_id: int,
+    code: str,
+    *,
+    retention_months: int | None = 12,
+):
+    body = {**capability(submission, job_id), "otp_code": code}
+    if retention_months is not None:
+        body["retention_months"] = retention_months
+    return await client.post(APPLICATIONS_URL, json=body)
 
 
 def last_otp(email: ScriptedEmailService) -> str:

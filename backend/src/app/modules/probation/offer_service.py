@@ -72,7 +72,8 @@ class ProbationOfferService:
 
     async def _earliest(self, now):
         holidays = set(await self.session.scalars(select(Holiday.holiday_date)))
-        return await self.scheduler.earliest(now, holidays), holidays
+        # BR53: luôn 1 ngày làm việc sau hạn phản hồi; khoảng cách cấu hình chỉ cho phỏng vấn.
+        return await self.scheduler.earliest(now, holidays, gap_days=1), holidays
 
     async def _job(self, application):
         return await self.session.get(JobPosting, application.job_id)

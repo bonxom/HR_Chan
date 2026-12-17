@@ -43,10 +43,10 @@ from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
 from app.modules.recruitment.models import JobPosting, JobStatus
 from app.modules.recruitment.retention import COMPANY_TZ
+from app.modules.settings.repository import OTP_TTL_MINUTES, get_int
 
 logger = logging.getLogger(__name__)
 
-OTP_TTL = timedelta(minutes=5)
 RESEND_COOLDOWN = timedelta(seconds=60)
 RESEND_WINDOW = timedelta(hours=1)
 MAX_CODES_PER_WINDOW = 4  # mã đầu tiên + tối đa 3 lần gửi lại mỗi giờ
@@ -204,6 +204,9 @@ class ApplicationService:
             submission_id, submission_token, token_secret, now
         )
         contact = await self._pending_contact(storage, submission)
+        # Hạn chỉ tính cho mã phát hành từ lúc này; mã cũ giữ expires_at đã lưu.
+        ttl_minutes = await get_int(self.session, OTP_TTL_MINUTES)
+        otp_expires_at = now + timedelta(minutes=ttl_minutes)
         await self.session.rollback()  # kết thúc giao dịch đọc trước khi bắt đầu khóa
 
         # Cùng thứ tự khóa với submit: tin -> submission -> ứng viên -> (email) -> mã OTP.
@@ -271,7 +274,7 @@ class ApplicationService:
             job_id=job.id,
             attempts=carried,
             created_at=now,
-            expires_at=now + OTP_TTL,
+            expires_at=otp_expires_at,
             ip=None,
         )
         self.session.add(otp)
@@ -290,7 +293,7 @@ class ApplicationService:
                 vars={
                     "full_name": contact.full_name,
                     "otp_code": code,
-                    "ttl_minutes": str(int(OTP_TTL.total_seconds() // 60)),
+                    "ttl_minutes": str(ttl_minutes),
                     "job_title": job_title,
                 },
                 secret_vars=frozenset({"otp_code"}),
@@ -305,7 +308,7 @@ class ApplicationService:
         if result.status is not EmailStatus.SENT:
             # sendNow đã vô hiệu đúng mã này (metadata otp_id); không đụng mã khác.
             raise _email_unavailable()
-        return OtpIssued(expires_at=now + OTP_TTL, resend_available_at=now + RESEND_COOLDOWN)
+        return OtpIssued(expires_at=otp_expires_at, resend_available_at=now + RESEND_COOLDOWN)
 
     # ---- submit --------------------------------------------------------------------
 
@@ -316,6 +319,7 @@ class ApplicationService:
         submission_token: str,
         job_id: int,
         otp_code: str,
+        retention_months: int,
         storage,
     ) -> ApplicationCreated:
         otp_secret = self.settings.require_otp_secret()
@@ -389,6 +393,7 @@ class ApplicationService:
                 self.settings,
                 candidate_id=candidate.id,
                 application_id=application_id,
+                agreed_months=retention_months,
                 now=now,
             )
             await self.session.commit()

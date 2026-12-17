@@ -182,9 +182,7 @@ class InterviewManageService:
     # ---- xếp lại lịch --------------------------------------------------------------------
 
     def _scheduler(self):
-        return InterviewScheduler(
-            self.session, self.google, self.settings.interview_duration_minutes
-        )
+        return InterviewScheduler(self.session, self.google)
 
     async def slots(self, interview_id, date_from, date_to):
         if date_from > date_to:
