@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.accounts.models import Account
 from app.modules.accounts.rules import AccountStatus, AccountType
+from app.modules.probation.models import Probation, ProbationStatus
 
 # One fixed transaction-scoped advisory lock serializes account administration.
 ADMINISTRATION_LOCK_KEY = 8_002_412_345_678
@@ -97,3 +98,13 @@ async def list_accounts(
         statement = statement.where(_keyset_condition(cursor))
     rows = list((await session.scalars(statement.limit(limit + 1))).all())
     return rows[:limit], len(rows) > limit
+
+
+async def has_concluded_probation(session: AsyncSession, account_id: uuid.UUID) -> bool:
+    """True when the account was a trainee whose probation already has a conclusion."""
+    statement = select(
+        select(Probation.id)
+        .where(Probation.trainee_id == account_id, Probation.status != ProbationStatus.ONGOING)
+        .exists()
+    )
+    return bool(await session.scalar(statement))

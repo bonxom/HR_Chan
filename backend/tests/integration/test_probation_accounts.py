@@ -172,3 +172,47 @@ async def test_generic_role_change_refuses_probation_role(api, apply_cleanup, se
     )
     assert ordinary.status_code == 200, ordinary.text
     assert (await account_row(session_factory, passed["trainee"])).roles == ["PROBATION"]
+
+
+async def lock_directly(session_factory, account_id):
+    async with session_factory.begin() as session:
+        await session.execute(
+            text("UPDATE accounts SET status='LOCKED' WHERE id=:a"), {"a": account_id}
+        )
+
+
+async def test_unlock_refuses_trainee_with_recorded_conclusion(api, apply_cleanup, session_factory):
+    """UC5.05: a probation account whose period has a conclusion stays locked."""
+    admin = await add_admin(session_factory)
+    passed, failed, ongoing = await worlds(session_factory)
+    for world in (passed, failed):
+        await lock_directly(session_factory, world["trainee"])
+        refused = await api(admin, "POST", f"{ACCOUNTS}/{world['trainee']}/unlock")
+        assert (refused.status_code, refused.json()["error"]["code"]) == (
+            409,
+            "probation_concluded",
+        )
+        row = await account_row(session_factory, world["trainee"])
+        assert (row.roles, row.status) == (["PROBATION"], "LOCKED")
+        assert await audit_rows(session_factory, "account.unlocked", world["trainee"]) == []
+
+    # Probation still running: the ordinary unlock applies.
+    await lock_directly(session_factory, ongoing["trainee"])
+    reopened = await api(admin, "POST", f"{ACCOUNTS}/{ongoing['trainee']}/unlock")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["account"]["status"] == "PASSWORD_RESET_REQUIRED"
+
+
+async def test_unlock_allows_former_trainee_with_official_roles(
+    api, apply_cleanup, session_factory
+):
+    admin = await add_admin(session_factory)
+    passed = await make_world(session_factory, status="PASSED")
+    assigned = await api(
+        admin, "POST", f"{PENDING}/{passed['trainee']}/roles", json={"roles": ["INTERVIEWER"]}
+    )
+    assert assigned.status_code == 200, assigned.text
+    await lock_directly(session_factory, passed["trainee"])
+    reopened = await api(admin, "POST", f"{ACCOUNTS}/{passed['trainee']}/unlock")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["account"]["status"] == "PASSWORD_RESET_REQUIRED"

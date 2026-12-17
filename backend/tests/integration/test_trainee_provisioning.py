@@ -102,7 +102,8 @@ async def test_provision_creates_account_probation_emails_and_audit(
     assert probation.manager_id == world["manager"]
     assert probation.department_id == world["department"]
     assert probation.start_date == start
-    assert probation.end_date == start + timedelta(days=60)
+    # 60 ngày tính cả hai đầu: ngày cuối là start + 59.
+    assert probation.end_date == start + timedelta(days=59)
     assert probation.status == "ONGOING"
     state = await app_state(session_factory, world["application"])
     assert (state.status, state.version) == ("ON_PROBATION", 4)
