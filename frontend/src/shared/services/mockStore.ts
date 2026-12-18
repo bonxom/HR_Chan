@@ -8,7 +8,6 @@ import {
   Probation,
   ProbationTask,
   AuditLog,
-  SystemSettings,
   UserRole,
 } from '../types/models';
 
@@ -354,18 +353,6 @@ const INITIAL_TASKS: ProbationTask[] = [
   },
 ];
 
-const INITIAL_SETTINGS: SystemSettings = {
-  workingHours: { start: '08:30', end: '17:30' },
-  workingDays: [1, 2, 3, 4, 5],
-  otpExpiryMinutes: 5,
-  candidateResponseDays: 2,
-  hrReviewDays: 5,
-  retentionMonths: 12,
-  defaultAutoInviteThreshold: 80,
-  defaultSuggestionThreshold: 60,
-  maxSuggestions: 5,
-};
-
 const INITIAL_AUDIT_LOGS: AuditLog[] = [
   {
     id: 1,
@@ -399,7 +386,6 @@ class MockStore {
   private interviews = [...INITIAL_INTERVIEWS];
   private probations = [...INITIAL_PROBATIONS];
   private tasks = [...INITIAL_TASKS];
-  private settings: SystemSettings = { ...INITIAL_SETTINGS };
   private auditLogs = [...INITIAL_AUDIT_LOGS];
   private listeners: (() => void)[] = [];
 
@@ -741,17 +727,6 @@ class MockStore {
       reason,
     };
     this.auditLogs.unshift(log);
-  }
-
-  // --- Settings ---
-  getSettings() {
-    return this.settings;
-  }
-
-  updateSettings(newSettings: Partial<SystemSettings>) {
-    this.settings = { ...this.settings, ...newSettings };
-    this.addAuditLog('CONFIG', 'Cập nhật cấu hình hệ thống');
-    this.notify();
   }
 }
 

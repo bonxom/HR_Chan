@@ -34,9 +34,10 @@ failures into `AppError` responses after the service commits defensive state.
 | AI usage administration (Admin only) | `/api/v1/admin/ai-usage`: settings, budget, prices/default, prices/override, summary, calls and acknowledge-anomaly |
 | Authentication | `/api/v1/auth`: login, csrf, refresh, logout, me, activity, password change/recovery/complete |
 | Administration | `/api/v1/accounts`: list, create, replace roles, lock, unlock, disable, resend invitation |
+| System configuration (Admin only) | `/api/v1/admin/settings` (12 parameters), `/api/v1/admin/holidays`, `/api/v1/admin/email-templates` (edit, `preview`, `test`, `reset`); saves use `expected_updated_at` and return 409 when stale |
 | Audit | `GET /api/v1/audit-events` — read-only, metadata-only, cursor paginated |
 | Job postings (HR only) | `/api/v1/jobs`: list, create, detail, update, publish, close, save criteria, criteria versions; `GET /api/v1/interviewers`, `GET /api/v1/departments` |
-| Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
+| Public jobs & applications | `GET /api/v1/public/jobs`, `GET /api/v1/public/jobs/{job_id}`; `GET /api/v1/public/application-policy` (retention months shown in the consent text); `POST /api/v1/candidates/submissions`; `POST /api/v1/applications/otp`, `POST /api/v1/applications` |
 | Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
 | Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only), `POST /search` (AI semantic search by request or OPEN posting) |
 | Reports (HR only) | `/api/v1/reports`: `filters`, `ai-screening`, `funnel`, `{report_type}/export` (synchronous `.xlsx`/`.pdf` with `report.exported` audit) |
@@ -69,7 +70,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/auth/` | Passwords, JWTs, sessions, refresh rotation, CSRF, throttling, password links, resource policies |
 | `src/app/modules/audit/` | Append-only allowlisted writer and Admin listing |
 | `src/app/modules/recruitment/` | Job postings, criteria sets/criteria (immutable, versioned), job interviewers, expiry closing |
-| `src/app/modules/departments/`, `settings/` | Read-only department reference data; `system_settings` parameters |
+| `src/app/modules/departments/`, `settings/` | Departments; Admin-editable `system_settings` and holidays, read from the database on every use (no cache) |
 | `src/app/modules/candidates/`, `applications/` | Validated CV upload/text extraction, encrypted storage, OTP submission with automatic talent-pool consent (`SUBMISSION_FORM`), typed AI screening, durable claims, HR review/decisions, and review reminders |
 | `src/app/modules/talent_pool/` | HR-only talent-pool listing, expiry counts, active-consent CV download/preview, and the semantic search agent (CV indexing, query rewrite, pgvector search, explanations) |
 | `src/app/modules/reports/` | HR-only recruitment reports (`REPEATABLE READ, READ ONLY` snapshots, non-PII SQL projections, AI screening effectiveness, recruitment funnel, audited `.xlsx`/`.pdf` exporters with bundled Liberation Sans fonts) |
@@ -165,7 +166,7 @@ portal from the guarded internal workspace.
 | Path under `frontend/src/` | Responsibility |
 | --- | --- |
 | `features/auth/` | In-memory session store, refresh coordination, activity reporting, guards, login/recovery/set-password/account pages |
-| `features/admin/` | Real account administration and audit screens backed by the API |
+| `features/admin/` | Real account administration, system configuration (`settings/`) and audit screens backed by the API |
 | `features/jobs/` | HR job management (`/app/hr/jobs`) and the public job board/detail (`/api/v1/public/jobs`), both backed by the API |
 | `features/candidates/` (apply form, OTP) | Real flow: CV upload → email OTP → application, via `candidates` and `applications` APIs; capability and OTP state stay in memory |
 | `features/applications/` | HR application pipeline (`/app/hr/applications`), review modal (scores, AI recommendations, evidence quotes), CV download, reject, and interview invitation backed by real APIs |

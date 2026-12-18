@@ -159,6 +159,7 @@ Do not stop another service to free port 5432.
 | Area | Status |
 | --- | --- |
 | Login, sessions, password flows, Admin accounts and audit log | Real API |
+| Admin system settings, holidays and email templates (`/app/admin/settings`) | Real API; needs migration `0018` |
 | Admin AI Usage (`/app/admin/ai-usage`) | Real API: token/cache history, internal USD prices, shared $100 monthly budget, reservations and automatic admission blocking |
 | HR job postings and scoring criteria (`/app/hr/jobs`, mandatory `min_score`) | Real API |
 | Public job board, CV upload (virus scan, CAPTCHA), email OTP, application | Real API |

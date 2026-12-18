@@ -128,6 +128,10 @@ class AuditAction(StrEnum):
     PROBATION_CONCLUDED = "probation.concluded"
     TALENT_POOL_SEARCHED = "talent_pool.searched"
     REPORT_EXPORTED = "report.exported"
+    SETTINGS_UPDATED = "settings.updated"
+    HOLIDAY_CREATED = "holiday.created"
+    HOLIDAY_DELETED = "holiday.deleted"
+    EMAIL_TEMPLATE_UPDATED = "email_template.updated"
 
 
 class AuditEventInput(BaseModel):

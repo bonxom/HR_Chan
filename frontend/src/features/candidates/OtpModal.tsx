@@ -4,7 +4,8 @@ import { Mail, AlertCircle, RefreshCw } from 'lucide-react';
 import { Modal } from '../../shared/components/ui/Modal';
 import { Button } from '../../shared/components/ui/Button';
 import { ApiError } from '../../shared/services/client';
-import { requestApplicationOtp, submitApplication } from './api';
+import { getRetentionMonths, requestApplicationOtp, submitApplication } from './api';
+import { RetentionConsentText } from './RetentionConsentText';
 import type { ApplicationCreated } from './types';
 import { formatWait, withRetry } from './validation';
 
@@ -14,6 +15,8 @@ interface OtpModalProps {
   submissionId: number;
   submissionToken: string;
   jobId: number;
+  /** Số tháng lưu hồ sơ ứng viên đã đồng ý ở form. */
+  retentionMonths: number;
   /** Thời điểm hết hạn/được gửi lại do server trả về; không tự tính ở trình duyệt. */
   expiresAt: string;
   resendAvailableAt: string;
@@ -22,6 +25,8 @@ interface OtpModalProps {
 }
 
 const CODE_LENGTH = 6;
+// Hiệu lực OTP cấu hình được tới 15 phút; xa hơn là đồng hồ máy lệch nên không đếm ngược.
+const MAX_OTP_SECONDS = 900;
 const toMs = (iso: string) => {
   const value = Date.parse(iso);
   return Number.isNaN(value) ? 0 : value;
@@ -35,6 +40,7 @@ export const OtpModal: React.FC<OtpModalProps> = ({
   submissionId,
   submissionToken,
   jobId,
+  retentionMonths,
   expiresAt,
   resendAvailableAt,
   onClose,
@@ -60,14 +66,33 @@ export const OtpModal: React.FC<OtpModalProps> = ({
 
   const capability = { submissionId, submissionToken, jobId };
 
+  // Thời hạn lưu hồ sơ đổi giữa chừng: tải số mới và bắt đồng ý lại; mã OTP chưa bị dùng nên giữ nguyên.
+  const [months, setMonths] = useState(retentionMonths);
+  const [needsConsent, setNeedsConsent] = useState(false);
+  const [agreedAgain, setAgreedAgain] = useState(false);
+  const policy = useMutation({
+    mutationFn: getRetentionMonths,
+    onSuccess: (current) => {
+      setMonths(current);
+      setAgreedAgain(false);
+      setNeedsConsent(true);
+    },
+    onError: () => setAlertMessage('Thời hạn lưu hồ sơ vừa thay đổi nhưng chưa tải được. Vui lòng bấm nộp lại.'),
+  });
+
   const submit = useMutation({
-    mutationFn: (otpCode: string) => submitApplication({ ...capability, otpCode }),
+    mutationFn: (otpCode: string) => submitApplication({ ...capability, otpCode, retentionMonths: months }),
     onSuccess: (result) => onSubmitted(result),
     onError: (error) => {
       if (error instanceof ApiError) {
         const issue = error.validationIssues?.find((item) => item.loc[item.loc.length - 1] === 'otp_code');
         if (error.status === 422 && issue) {
           setFieldError(issue.msg);
+          return;
+        }
+        if (error.code === 'consent_changed') {
+          setAlertMessage(error.message);
+          policy.mutate();
           return;
         }
         if (error.status === 429 && error.code === 'otp_locked') {
@@ -111,7 +136,7 @@ export const OtpModal: React.FC<OtpModalProps> = ({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (submit.isPending || isLocked) return;
+    if (submit.isPending || policy.isPending || isLocked || (needsConsent && !agreedAgain)) return;
     if (code.length !== CODE_LENGTH) {
       setFieldError('Vui lòng nhập đủ 6 chữ số của mã xác thực.');
       return;
@@ -144,7 +169,7 @@ export const OtpModal: React.FC<OtpModalProps> = ({
           <p className="text-xs text-slate-600 mt-1 break-words">
             Mã gồm 6 chữ số đã được gửi tới <strong className="text-slate-800">{email}</strong>.
           </p>
-          {expiresSeconds > 0 && expiresSeconds <= 600 && (
+          {expiresSeconds > 0 && expiresSeconds <= MAX_OTP_SECONDS && (
             <p className="text-xs text-slate-500 mt-1">Mã còn hiệu lực {clock(Math.ceil(expiresSeconds))}.</p>
           )}
           {expiresSeconds <= 0 && times.expires > 0 && (
@@ -183,6 +208,18 @@ export const OtpModal: React.FC<OtpModalProps> = ({
           )}
         </div>
 
+        {needsConsent && (
+          <label className="flex items-start gap-2.5 text-left text-xs text-slate-600 cursor-pointer p-3 bg-slate-50 border border-slate-200 rounded-xl">
+            <input
+              type="checkbox"
+              checked={agreedAgain}
+              onChange={(e) => setAgreedAgain(e.target.checked)}
+              className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
+            />
+            <RetentionConsentText months={months} />
+          </label>
+        )}
+
         {alertMessage && (
           <div role="alert" className="flex items-start justify-center gap-1.5 text-xs text-rose-600 font-medium">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -196,7 +233,7 @@ export const OtpModal: React.FC<OtpModalProps> = ({
         )}
 
         <div className="pt-2 flex flex-col gap-3">
-          <Button type="submit" size="md" className="w-full" isLoading={submit.isPending} disabled={isLocked}>
+          <Button type="submit" size="md" className="w-full" isLoading={submit.isPending || policy.isPending} disabled={isLocked || (needsConsent && !agreedAgain)}>
             Xác nhận và nộp hồ sơ
           </Button>
           <button

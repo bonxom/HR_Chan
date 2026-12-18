@@ -167,7 +167,7 @@ export function ProbationOfferPanel({
         </label>
       </div>
       <p className="text-slate-500">
-        Ứng viên có 2 ngày làm việc để phản hồi qua đường dẫn trong email; quá hạn được xem là từ chối.
+        Ứng viên phản hồi qua đường dẫn trong email; hạn phản hồi ghi trong thư, quá hạn được xem là từ chối.
       </p>
       {error && (
         <p role="alert" className="text-rose-700 font-semibold">

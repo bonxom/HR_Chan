@@ -95,7 +95,7 @@ describe("requestApplicationOtp / submitApplication", () => {
     };
 
     const issued = await requestApplicationOtp(capability);
-    const created = await submitApplication({ ...capability, otpCode: "482913" });
+    const created = await submitApplication({ ...capability, otpCode: "482913", retentionMonths: 12 });
 
     expect(calls[0].path).toBe("/api/v1/applications/otp");
     expect(calls[0].json).toEqual({
@@ -109,6 +109,7 @@ describe("requestApplicationOtp / submitApplication", () => {
       submission_token: SUBMISSION_JSON.submission_token,
       job_id: 11,
       otp_code: "482913",
+      retention_months: 12,
     });
     for (const call of calls) expect(call.path).not.toContain(SUBMISSION_JSON.submission_token);
     expect(issued).toEqual({
@@ -129,7 +130,13 @@ describe("requestApplicationOtp / submitApplication", () => {
       "POST /api/v1/applications": () => jsonResponse(APPLICATION_CREATED_JSON, 201),
     });
     await requestApplicationOtp({ submissionId: 1, submissionToken: "tok", jobId: 2 });
-    await submitApplication({ submissionId: 1, submissionToken: "tok", jobId: 2, otpCode: "111111" });
+    await submitApplication({
+      submissionId: 1,
+      submissionToken: "tok",
+      jobId: 2,
+      otpCode: "111111",
+      retentionMonths: 12,
+    });
     expect(setItem).not.toHaveBeenCalled();
   });
 

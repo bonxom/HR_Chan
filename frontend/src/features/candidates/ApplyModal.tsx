@@ -10,8 +10,9 @@ import { listPublicJobs } from '../jobs/publicApi';
 import { findJobMatches } from '../job-matching/api';
 import { MatchResults } from '../job-matching/MatchResults';
 import { ApiError } from '../../shared/services/client';
-import { createSubmission, requestApplicationOtp } from './api';
+import { createSubmission, getRetentionMonths, requestApplicationOtp } from './api';
 import { OtpModal } from './OtpModal';
+import { RetentionConsentText } from './RetentionConsentText';
 import { TurnstileWidget } from './TurnstileWidget';
 import type { ApplicationCreated, OtpIssued, Submission, SubmissionInput } from './types';
 import {
@@ -54,7 +55,6 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [consent, setConsent] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -71,6 +71,20 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
   const [targetJob, setTargetJob] = useState<TargetJob | null>(null);
   const [otp, setOtp] = useState<OtpIssued | null>(null);
   const [created, setCreated] = useState<ApplicationCreated | null>(null);
+
+  // Câu đồng ý phải nêu đúng thời hạn đang cấu hình; chưa tải được thì chưa cho nộp.
+  const policy = useQuery({
+    queryKey: ['application-policy'],
+    queryFn: getRetentionMonths,
+    enabled: isOpen,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const retentionMonths = policy.isError ? undefined : policy.data;
+  // Đồng ý gắn với số tháng đã hiện; số tháng đổi thì phải đồng ý lại.
+  const [agreedMonths, setAgreedMonths] = useState<number | null>(null);
+  const consent = retentionMonths !== undefined && agreedMonths === retentionMonths;
 
   const firstInvalid = APPLY_FIELD_ORDER.find((field) => errors[field]);
   useFocusFirstError(focusRequest, firstInvalid ? FIELD_IDS[firstInvalid] : undefined, 'apply-summary');
@@ -89,7 +103,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
     setFullName('');
     setEmail('');
     setPhone('');
-    setConsent(false);
+    setAgreedMonths(null);
     setFile(null);
     setCaptchaToken(null);
     setCaptchaReset((n) => n + 1);
@@ -167,7 +181,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
 
   const handleUpload = (event: React.FormEvent) => {
     event.preventDefault();
-    if (uploadMutation.isPending || otpMutation.isPending) return;
+    if (uploadMutation.isPending || otpMutation.isPending || retentionMonths === undefined) return;
     const found = validateApply({ fullName, email, phone, file, consent, captchaToken });
     if (Object.keys(found).length > 0 || !file || !captchaToken) {
       showErrors(found);
@@ -355,24 +369,42 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
               </div>
 
               <div>
-                <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <input
-                    id={FIELD_IDS.consent}
-                    type="checkbox"
-                    checked={consent}
-                    aria-invalid={errors.consent ? true : undefined}
-                    aria-describedby={describe('consent')}
-                    onChange={(e) => {
-                      setConsent(e.target.checked);
-                      clearError('consent');
-                    }}
-                    className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span className="leading-relaxed">
-                    Tôi đồng ý cho công ty thu thập, xử lý dữ liệu cá nhân trong hồ sơ để phục vụ tuyển dụng và lưu hồ sơ trong
-                    12 tháng vào kho ứng viên tiềm năng theo Nghị định 13/2023/NĐ-CP.
-                  </span>
-                </label>
+                {retentionMonths === undefined ? (
+                  <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                    <span role={policy.isError ? 'alert' : 'status'}>
+                      {policy.isError && !policy.isFetching
+                        ? 'Không tải được điều khoản lưu hồ sơ nên chưa thể nộp.'
+                        : 'Đang tải điều khoản lưu hồ sơ...'}
+                    </span>
+                    {policy.isError && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        isLoading={policy.isFetching}
+                        onClick={() => void policy.refetch()}
+                      >
+                        Tải lại điều khoản
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                    <input
+                      id={FIELD_IDS.consent}
+                      type="checkbox"
+                      checked={consent}
+                      aria-invalid={errors.consent ? true : undefined}
+                      aria-describedby={describe('consent')}
+                      onChange={(e) => {
+                        setAgreedMonths(e.target.checked ? retentionMonths : null);
+                        clearError('consent');
+                      }}
+                      className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <RetentionConsentText months={retentionMonths} />
+                  </label>
+                )}
                 {errors.consent && (
                   <p id={`${FIELD_IDS.consent}-error`} className="mt-1 text-xs text-rose-600">
                     {errors.consent}
@@ -411,7 +443,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
                 <Button type="button" variant="outline" onClick={close}>
                   Hủy bỏ
                 </Button>
-                <Button type="submit" isLoading={isBusy}>
+                <Button type="submit" isLoading={isBusy} disabled={retentionMonths === undefined}>
                   {preselectedJob ? 'Tải CV lên' : 'Việc làm phù hợp'}
                 </Button>
               </div>
@@ -527,13 +559,14 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ isOpen, onClose, presele
         </div>
       </Modal>
 
-      {isOpen && step === 'OTP' && submission && targetJob && otp && (
+      {isOpen && step === 'OTP' && submission && targetJob && otp && agreedMonths !== null && (
         <OtpModal
           isOpen
           email={email.trim()}
           submissionId={submission.submissionId}
           submissionToken={submission.submissionToken}
           jobId={targetJob.id}
+          retentionMonths={agreedMonths}
           expiresAt={otp.expiresAt}
           resendAvailableAt={otp.resendAvailableAt}
           onClose={close}

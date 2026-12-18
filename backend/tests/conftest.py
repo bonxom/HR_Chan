@@ -111,7 +111,13 @@ async def clean_database(
                 " ('response_deadline_days',2,NULL,2,1,5),"
                 " ('talent_pool_months',12,NULL,12,1,24),"
                 " ('max_reschedule_requests',2,NULL,2,0,5),"
-                " ('reschedule_handle_days',1,NULL,1,1,3)"
+                " ('reschedule_handle_days',1,NULL,1,1,3),"
+                " ('interview_duration_minutes',60,NULL,60,15,180),"
+                " ('interview_gap_days',1,NULL,1,1,5),"
+                " ('otp_ttl_minutes',5,NULL,5,1,15),"
+                " ('submission_ttl_hours',24,NULL,24,1,72),"
+                " ('session_idle_minutes',30,NULL,30,5,120),"
+                " ('job_suggestion_limit',5,NULL,5,1,10)"
                 " ON CONFLICT (key) DO NOTHING"
             )
         )
