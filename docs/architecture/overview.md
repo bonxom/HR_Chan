@@ -41,6 +41,7 @@ failures into `AppError` responses after the service commits defensive state.
 | Application review (HR only) | `/api/v1/applications` (and `/api/applications`): list, `counts`, detail (including AI recommendations & evidence quotes), `cv`, `cv/preview`, `reject`, `interview-slots`, `invite` |
 | Talent pool (HR only) | `/api/v1/talent-pool`: paginated list + expiry counts, `/{candidate_id}/cv`, `/{candidate_id}/cv/preview` (active consent only), `POST /search` (AI semantic search by request or OPEN posting) |
 | Reports (HR only) | `/api/v1/reports`: `filters`, `ai-screening`, `funnel`, `{report_type}/export` (synchronous `.xlsx`/`.pdf` with `report.exported` audit) |
+| Probation plan agent (owning DEPT_MANAGER) | `POST /api/v1/manager/probations/{id}/plan-draft` (AI draft per phase from the job, the duration and the recruitment results; not stored), `POST /api/v1/manager/probations/{id}/tasks/batch` (assign the approved tasks, all or none) |
 | Interviews & responses | `GET /api/v1/interviews` (HR read-only schedule); `POST /api/v1/responses/resolve`, `POST /api/v1/responses/submit` |
 
 HR can permanently delete DRAFT postings with `DELETE /api/v1/jobs/{id}` and the
@@ -82,7 +83,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
-| `alembic/` | Migration history (`0001`–`0017`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), HR report read indexes (`0013`), job-matching AI usage (`0014`), the talent-pool CV embedding index (`0015`), and probations (`0016`) with probation tasks and submissions (`0017`) |
+| `alembic/` | Migration history (`0001`–`0017`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), HR report read indexes (`0013`), job-matching AI usage (`0014`), the talent-pool CV embedding index (`0015`), and probations (`0016`) with probation tasks and submissions (`0017`), and the probation plan AI usage operation (`0019`) |
 | `tests/unit/`, `tests/integration/` | Rules, crypto, templates, policies, HTTP/session/concurrency tests |
 
 [AppError](../../backend/src/app/core/exceptions.py) produces `error.code` and

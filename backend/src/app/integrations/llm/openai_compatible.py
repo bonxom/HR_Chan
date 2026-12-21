@@ -23,6 +23,7 @@ from app.integrations.llm.screening import (
     JOB_MATCH_PROMPT_VERSION,
     JOB_QUERY_PROMPT_VERSION,
     PARSER_PROMPT_VERSION,
+    PROBATION_PLAN_PROMPT_VERSION,
     RESCHEDULE_PROMPT_VERSION,
     SCORER_PROMPT_VERSION,
     TALENT_MATCH_PROMPT_VERSION,
@@ -47,6 +48,7 @@ from app.modules.applications.screening_rules import canonical_cv_text
 from app.modules.interviews.prep_schemas import LlmPrepQuestions
 from app.modules.interviews.reschedule_schemas import LlmRescheduleParse
 from app.modules.job_matching.schemas import LlmJobQuery, LlmMatchExplanations
+from app.modules.probation.schemas import LlmPlan
 from app.modules.recruitment.draft_schemas import LlmJobDraft
 from app.modules.talent_pool.schemas import LlmTalentExplanations, LlmTalentQuery
 
@@ -302,6 +304,33 @@ class OpenAICompatibleScreeningLLM:
                 LlmPrepQuestions.model_json_schema(),
             ),
             {"interview": context},
+            timeout=timeout,
+        )
+
+    async def probation_plan(self, context: dict, *, timeout: float | None = None) -> dict:
+        """Raw phased onboarding plan for one trainee; the caller validates and normalizes it."""
+        return await self._complete(
+            Operation.PROBATION_PLAN,
+            _prompt(
+                PROBATION_PLAN_PROMPT_VERSION,
+                "Draft a probation onboarding plan for a department manager. Write every text "
+                "value in Vietnamese. Return tasks only for the phase keys listed in "
+                "probation.phases (week_1_2 = weeks 1-2: onboarding, environment, processes "
+                "and a first small deliverable; month_1 = the rest of month one: real work "
+                "with guidance; month_2 = month two onward: independent work proving the role) "
+                "and leave the other keys empty. Give 2 to 4 tasks per listed phase, sized to "
+                "fit inside the phase dates. Build tasks from job.requirements and target "
+                "focus_areas (points the recruitment round found weak) so each one gets at "
+                "least one task; set focus_area to that point's name, otherwise null. Use "
+                "strong_areas to give stretch tasks. Every task needs a short actionable "
+                "title, a description of what to do and why, and 2 to 4 acceptance_criteria "
+                "that a manager can check objectively (a deliverable, a measurable result or "
+                "a demo). Do not invent tools, systems or people that the data does not "
+                "mention; keep them generic. Never refer to age, gender, marital status, "
+                "family, religion, health, origin or other personal matters.",
+                LlmPlan.model_json_schema(),
+            ),
+            {"plan": context},
             timeout=timeout,
         )
 

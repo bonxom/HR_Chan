@@ -8,14 +8,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, Response, UploadFile
 
-from app.core.adapters import get_probation_scanner, get_probation_storage
+from app.core.adapters import get_llm, get_probation_scanner, get_probation_storage
 from app.core.security import Principal, SettingsDep, require_role
 from app.db.session import SessionDep
 from app.modules.accounts.rules import EmployeeRole
 from app.modules.probation import files
 from app.modules.probation.conclusion_service import ProbationConclusionService
+from app.modules.probation.plan_service import ProbationPlanService
 from app.modules.probation.schemas import (
+    BatchTasksIn,
     ConclusionIn,
+    PlanDraftOut,
     ReviewIn,
     TaskDeleteIn,
     TaskIn,
@@ -82,6 +85,35 @@ async def create_task(
 ):
     return await ProbationTaskService(session, settings).create_task(
         probation_id, principal.account_id, payload
+    )
+
+
+@router.post("/manager/probations/{probation_id}/plan-draft", response_model=PlanDraftOut)
+async def draft_plan(
+    probation_id: Id,
+    principal: ManagerPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+    llm=Depends(get_llm),  # noqa: B008
+):
+    # Bản nháp không lưu: quản lý chỉnh sửa trên màn hình rồi giao qua /tasks/batch.
+    response.headers["Cache-Control"] = NO_STORE
+    return await ProbationPlanService(session, settings, llm).draft(
+        probation_id, principal.account_id
+    )
+
+
+@router.post("/manager/probations/{probation_id}/tasks/batch", status_code=201)
+async def create_tasks(
+    probation_id: Id,
+    payload: BatchTasksIn,
+    principal: ManagerPrincipal,
+    session: SessionDep,
+    settings: SettingsDep,
+):
+    return await ProbationTaskService(session, settings).create_tasks(
+        probation_id, principal.account_id, payload.tasks
     )
 
 

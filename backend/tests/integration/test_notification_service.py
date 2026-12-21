@@ -124,6 +124,7 @@ EXPECTED_REQUIRED_VARS = {
     },
     "TRAINEE_PROVISIONED": {"full_name", "job_title", "department", "start_date", "end_date"},
     "PROBATION_TASK_ASSIGNED": {"full_name", "task_title", "due_at", "task_url"},
+    "PROBATION_PLAN_ASSIGNED": {"full_name", "task_count", "task_list", "task_url"},
     "PROBATION_TASK_UPDATED": {"full_name", "task_title", "due_at", "task_url"},
     "PROBATION_TASK_SUBMITTED": {
         "trainee_name",

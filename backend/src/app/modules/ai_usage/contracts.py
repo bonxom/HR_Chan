@@ -23,6 +23,7 @@ class Operation(StrEnum):
     CV_EMBEDDING = "cv_embedding"
     TALENT_QUERY_REWRITE = "talent_query_rewrite"
     TALENT_MATCH_EXPLAIN = "talent_match_explain"
+    PROBATION_PLAN = "probation_plan"
 
 
 class TransportStatus(StrEnum):

@@ -155,3 +155,64 @@ export interface SubmissionInput {
   /** Revision the trainee saw; null for the first submission. */
   revision: number | null;
 }
+
+// ---- probation plan agent -----------------------------------------------------------------
+
+export type PlanPhaseKey = "week_1_2" | "month_1" | "month_2";
+
+export interface PlanTaskJson {
+  title: string;
+  description: string;
+  acceptance_criteria: string[];
+  focus_area: string | null;
+  due_at: string;
+}
+
+export interface PlanDraftJson {
+  probation_id: number;
+  phases: { key: PlanPhaseKey; label: string; starts_on: string; ends_on: string; tasks: PlanTaskJson[] }[];
+  focus_areas: { name: string; source: "screening" | "interview"; detail: string | null }[];
+  focus_available: boolean;
+  model: string | null;
+  generated_at: string;
+}
+
+export interface PlanTask {
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  focusArea: string | null;
+  /** ISO 8601 with offset. */
+  dueAt: string;
+}
+
+export interface PlanPhase {
+  key: PlanPhaseKey;
+  label: string;
+  startsOn: string;
+  endsOn: string;
+  tasks: PlanTask[];
+}
+
+export interface FocusArea {
+  name: string;
+  source: "screening" | "interview";
+  detail: string | null;
+}
+
+export interface PlanDraft {
+  probationId: number;
+  phases: PlanPhase[];
+  focusAreas: FocusArea[];
+  focusAvailable: boolean;
+  model: string | null;
+  generatedAt: string;
+}
+
+export interface PlanTaskInput {
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  /** ISO 8601 with offset. */
+  dueAt: string;
+}

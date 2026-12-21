@@ -1,6 +1,9 @@
 import { ApiError, apiBlob, apiRequest } from "@/shared/services/client";
 import type {
   ConclusionResult,
+  PlanDraft,
+  PlanDraftJson,
+  PlanTaskInput,
   Probation,
   ProbationDetail,
   ProbationDetailJson,
@@ -19,7 +22,7 @@ export type ProbationRole = "manager" | "trainee";
 export function describeProbationError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 413) return "Tệp vượt quá dung lượng tối đa 10 MB.";
-    if ([400, 409, 422, 503].includes(error.status)) return error.message;
+    if ([400, 409, 422, 429, 502, 503].includes(error.status)) return error.message;
     if (error.status === 404) return "Không tìm thấy đợt thử việc hoặc task.";
     if (error.status === 403) return "Bạn không có quyền thực hiện thao tác này.";
   }
@@ -116,6 +119,56 @@ export async function createTask(token: string, probationId: number, input: Task
       body: taskBody(input),
     }),
   );
+}
+
+export function mapPlanDraft(data: PlanDraftJson): PlanDraft {
+  return {
+    probationId: data.probation_id,
+    phases: data.phases.map((phase) => ({
+      key: phase.key,
+      label: phase.label,
+      startsOn: phase.starts_on,
+      endsOn: phase.ends_on,
+      tasks: phase.tasks.map((task) => ({
+        title: task.title,
+        description: task.description,
+        acceptanceCriteria: task.acceptance_criteria,
+        focusArea: task.focus_area,
+        dueAt: task.due_at,
+      })),
+    })),
+    focusAreas: data.focus_areas,
+    focusAvailable: data.focus_available,
+    model: data.model,
+    generatedAt: data.generated_at,
+  };
+}
+
+/** Ask the agent for a phased plan; the draft is not stored. */
+export async function draftPlan(token: string, probationId: number): Promise<PlanDraft> {
+  return mapPlanDraft(
+    await apiRequest<PlanDraftJson>(`${MANAGER}/probations/${probationId}/plan-draft`, {
+      method: "POST",
+      accessToken: token,
+    }),
+  );
+}
+
+/** Assign the approved tasks together: all or none, one email to the trainee. */
+export async function assignPlan(token: string, probationId: number, tasks: PlanTaskInput[]): Promise<ProbationTask[]> {
+  const data = await apiRequest<{ items: TaskJson[] }>(`${MANAGER}/probations/${probationId}/tasks/batch`, {
+    method: "POST",
+    accessToken: token,
+    body: {
+      tasks: tasks.map((task) => ({
+        title: task.title,
+        description: task.description || null,
+        acceptance_criteria: task.acceptanceCriteria,
+        due_at: task.dueAt,
+      })),
+    },
+  });
+  return data.items.map(mapTask);
 }
 
 export async function updateTask(

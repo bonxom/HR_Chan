@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Clock, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { ClipboardCheck, Clock, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { Input, Textarea } from "@/shared/components/ui/Input";
@@ -31,6 +31,7 @@ import {
   fromLocalInput,
   toLocalInput,
 } from "./ProbationParts";
+import { PlanDraftDialog } from "./PlanDraftDialog";
 import type { Attachment, ConclusionResult, ProbationDetail, ProbationTask, ReviewResult } from "./types";
 
 type Dialog =
@@ -38,6 +39,7 @@ type Dialog =
   | { kind: "delete"; task: ProbationTask }
   | { kind: "review"; task: ProbationTask }
   | { kind: "conclude" }
+  | { kind: "plan" }
   | null;
 
 const LIST_KEY = ["manager-probations"];
@@ -155,7 +157,15 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
             </p>
           </div>
           {ongoing ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                onClick={() => setDialog({ kind: "plan" })}
+              >
+                Đề xuất kế hoạch (AI)
+              </Button>
               <Button size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => setDialog({ kind: "task", task: null })}>
                 Giao task
               </Button>
@@ -253,6 +263,9 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
       )}
       {dialog?.kind === "review" && (
         <ReviewDialog task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
+      {dialog?.kind === "plan" && (
+        <PlanDraftDialog probation={probation} onClose={() => setDialog(null)} onSaved={onChanged} />
       )}
       {dialog?.kind === "conclude" && (
         <ConcludeDialog probation={probation} onClose={() => setDialog(null)} onSaved={onChanged} />

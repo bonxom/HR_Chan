@@ -8,6 +8,7 @@ deleted only after the commit.
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from sqlalchemy import select, text
@@ -33,6 +34,18 @@ NOTE_MAX = 1000
 REVIEW_COMMENT_MAX = 2000
 RESULT_LABELS = {"PASS": "Đạt", "FAIL": "Không đạt"}
 CONCLUSION_WINDOW_WORKING_DAYS = 5  # BR60
+CRITERIA_HEADING = "Tiêu chí nghiệm thu:"
+
+
+def compose_description(description: str | None, criteria: list[str]) -> str | None:
+    """Stored task description: the text, then the acceptance criteria as a list."""
+    parts = []
+    text = (description or "").strip()
+    if text:
+        parts.append(text)
+    if criteria:
+        parts.append("\n".join([CRITERIA_HEADING, *(f"- {item}" for item in criteria)]))
+    return "\n\n".join(parts) or None
 
 
 @dataclass(frozen=True)
@@ -377,6 +390,48 @@ class ProbationTaskService:
             await self.session.rollback()
             raise
 
+    async def create_tasks(self, probation_id, manager_id, items):
+        """Assign an approved plan: all tasks or none, one email listing them, audit per task."""
+        now = clock.utcnow()
+        try:
+            probation = await self._writable_probation(probation_id, manager_id)
+            tasks = []
+            for index, item in enumerate(items, start=1):
+                payload = SimpleNamespace(
+                    title=item.title,
+                    description=compose_description(item.description, item.acceptance_criteria),
+                    due_at=item.due_at,
+                )
+                try:
+                    title, description = self._validate(payload, probation, now)
+                except AppError as exc:
+                    raise AppError(
+                        f"Task {index}: {exc.message}", exc.status_code, exc.code
+                    ) from None
+                task = ProbationTask(
+                    probation_id=probation.id,
+                    title=title,
+                    description=description,
+                    attachments=[],
+                    due_at=payload.due_at,
+                    created_by=manager_id,
+                )
+                self.session.add(task)
+                tasks.append(task)
+            await self.session.flush()
+            for task in tasks:
+                await self._audit(AuditAction.PROBATION_TASK_CREATED, manager_id, task)
+            await self._notify_plan(probation, tasks)
+            result = []
+            for task in tasks:
+                await self.session.refresh(task)
+                result.append(task_out(task, None))
+            await self.session.commit()
+            return {"items": result}
+        except Exception:
+            await self.session.rollback()
+            raise
+
     async def update_task(self, task_id, manager_id, payload):
         now = clock.utcnow()
         try:
@@ -598,6 +653,24 @@ class ProbationTaskService:
                 "full_name": trainee.full_name,
                 "task_title": task.title,
                 "due_at": display_time(task.due_at),
+                "task_url": self._url("/app/trainee"),
+            },
+        )
+
+    async def _notify_plan(self, probation, tasks):
+        trainee = await self.session.get(repository.Account, probation.trainee_id)
+        await NotificationService(self.settings).enqueue(
+            self.session,
+            template_code=TemplateCode.PROBATION_PLAN_ASSIGNED,
+            to=trainee.email,
+            user_id=trainee.id,
+            vars={
+                "full_name": trainee.full_name,
+                "task_count": str(len(tasks)),
+                "task_list": "\n".join(
+                    f"- {task.title}, hạn {display_time(task.due_at)}"
+                    for task in sorted(tasks, key=lambda task: task.due_at)
+                ),
                 "task_url": self._url("/app/trainee"),
             },
         )
