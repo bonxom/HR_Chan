@@ -19,6 +19,7 @@ JOB_QUERY_PROMPT_VERSION = "job-query-rewrite-v1"
 JOB_MATCH_PROMPT_VERSION = "job-match-explain-v1"
 TALENT_QUERY_PROMPT_VERSION = "talent-query-rewrite-v1"
 TALENT_MATCH_PROMPT_VERSION = "talent-match-explain-v1"
+PROBATION_PLAN_PROMPT_VERSION = "probation-plan-v2"
 
 
 class ScreeningProviderError(Exception):
@@ -40,6 +41,8 @@ class ScreeningLLM(Protocol):
     async def draft_job(self, brief: dict, *, timeout: float | None = None) -> dict: ...
 
     async def interview_questions(self, context: dict, *, timeout: float | None = None) -> dict: ...
+
+    async def probation_plan(self, context: dict, *, timeout: float | None = None) -> dict: ...
 
     async def compare_candidates(self, context: dict, *, timeout: float | None = None) -> dict: ...
 

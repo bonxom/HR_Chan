@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckSquare, Clock, Send } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
+import { FileDropzone } from "@/shared/components/ui/FileDropzone";
 import { Input, Textarea } from "@/shared/components/ui/Input";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
@@ -18,6 +19,7 @@ import {
   formatDate,
   formatDateTime,
 } from "./ProbationParts";
+import { ProbationCalendar } from "./ProbationCalendar";
 import type { ProbationTask } from "./types";
 
 const QUERY_KEY = ["trainee-probation"];
@@ -119,40 +121,28 @@ export function TraineeDashboard() {
 
       <SummaryStrip summary={probation.summary} />
 
-      <div className="space-y-4">
-        {probation.tasks.map((task) => (
-          <Card key={task.id} className="p-6 space-y-3">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">{task.title}</h3>
-              <TaskStatusBadge task={task} />
-            </div>
-            {task.description && (
-              <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{task.description}</p>
-            )}
-            <AttachmentList role="trainee" task={task} />
-            <p className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              Hạn nộp: {formatDateTime(task.dueAt)}
-            </p>
-            {task.submission && <SubmissionView role="trainee" task={task} submission={task.submission} />}
-            {ongoing && !task.submission?.result && (
-              <div className="pt-2 flex justify-end">
-                <Button size="sm" onClick={() => open(task)} leftIcon={<Send className="w-3.5 h-3.5" />}>
-                  {task.submission ? "Cập nhật bài nộp" : "Nộp bài"}
-                </Button>
-              </div>
-            )}
-          </Card>
-        ))}
-
-        {probation.tasks.length === 0 && (
-          <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
-            <CheckSquare className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h4 className="text-sm font-bold text-slate-700">Bạn chưa có task nào</h4>
-            <p className="text-xs text-slate-400 mt-1">Khi quản lý giao việc, task sẽ xuất hiện tại đây.</p>
-          </div>
-        )}
-      </div>
+      {probation.tasks.length > 0 ? (
+        <>
+          <ProbationCalendar
+            tasks={probation.tasks}
+            startDate={probation.startDate}
+            endDate={probation.endDate}
+            renderTask={(task) => <TaskCard task={task} ongoing={ongoing} onSubmit={open} />}
+          />
+          <section aria-label="Tất cả task" className="space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">Tất cả task ({probation.tasks.length})</h3>
+            {probation.tasks.map((task) => (
+              <TaskCard key={task.id} task={task} ongoing={ongoing} onSubmit={open} />
+            ))}
+          </section>
+        </>
+      ) : (
+        <div className="p-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
+          <CheckSquare className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+          <h4 className="text-sm font-bold text-slate-700">Bạn chưa có task nào</h4>
+          <p className="text-xs text-slate-400 mt-1">Khi quản lý giao việc, task sẽ xuất hiện tại đây.</p>
+        </div>
+      )}
 
       <Modal isOpen={target !== null} onClose={() => setTarget(null)} title="Nộp bài làm" subtitle={target?.title}>
         <div className="space-y-4">
@@ -164,15 +154,14 @@ export function TraineeDashboard() {
             onChange={(e) => setLink(e.target.value)}
           />
           <div>
-            <label htmlFor="submission-file" className="block text-xs font-bold text-slate-700 mb-1.5">
-              Tệp bài làm (PDF, DOCX, XLSX, PPTX, PNG, JPEG, ZIP; tối đa 10 MB)
-            </label>
-            <input
+            <FileDropzone
               id="submission-file"
-              type="file"
+              label="Tệp bài làm"
+              hint="PDF, DOCX, XLSX, PPTX, PNG, JPEG, ZIP; tối đa 10 MB"
               accept={ACCEPTED_FILES}
-              className="text-xs"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              files={file ? [file] : []}
+              onChange={(chosen) => setFile(chosen[0] ?? null)}
+              disabled={mutation.isPending}
             />
             {target?.submission?.fileName && !file && (
               <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
@@ -206,5 +195,44 @@ export function TraineeDashboard() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+/** One task: green when passed, red when failed; attachments, submission and review. */
+function TaskCard({
+  task,
+  ongoing,
+  onSubmit,
+}: {
+  task: ProbationTask;
+  ongoing: boolean;
+  onSubmit: (task: ProbationTask) => void;
+}) {
+  const result = task.submission?.result;
+  const tone =
+    result === "PASS" ? "border-l-4 border-l-emerald-500" : result === "FAIL" ? "border-l-4 border-l-rose-500" : "";
+  return (
+    <Card className={`p-6 space-y-3 ${tone}`}>
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+        <h4 className="text-base font-bold text-slate-900">{task.title}</h4>
+        <TaskStatusBadge task={task} />
+      </div>
+      {task.description && (
+        <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{task.description}</p>
+      )}
+      <AttachmentList role="trainee" task={task} />
+      <p className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+        <Clock className="w-3.5 h-3.5 text-slate-400" />
+        Bắt đầu {formatDate(task.startsOn)} · Hạn nộp: {formatDateTime(task.dueAt)}
+      </p>
+      {task.submission && <SubmissionView role="trainee" task={task} submission={task.submission} />}
+      {ongoing && !result && (
+        <div className="pt-2 flex justify-end">
+          <Button size="sm" onClick={() => onSubmit(task)} leftIcon={<Send className="w-3.5 h-3.5" />}>
+            {task.submission ? "Cập nhật bài nộp" : "Nộp bài"}
+          </Button>
+        </div>
+      )}
+    </Card>
   );
 }

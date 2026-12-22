@@ -170,7 +170,7 @@ class AiUsageCall(_Rates, Base):
             "operation IN ('cv_parse','cv_score','job_draft','candidate_compare',"
             "'interview_questions','reschedule_extract','job_query_rewrite','job_match_explain',"
             "'job_embedding','query_embedding','cv_embedding','talent_query_rewrite',"
-            "'talent_match_explain')",
+            "'talent_match_explain','probation_plan')",
             name="ai_call_operation",
         ),
         CheckConstraint("execution_source IN ('API','WORKER','PUBLIC')", name="ai_call_source"),

@@ -210,6 +210,13 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "task_title", "due_at", "task_url"),
     ),
     TemplateSeed(
+        TemplateCode.PROBATION_PLAN_ASSIGNED,
+        "Kế hoạch thử việc – {task_count} task mới",
+        "Xin chào {full_name},\nQuản lý của bạn vừa giao {task_count} task thử việc:\n"
+        "{task_list}\nHạn nộp tính theo giờ Việt Nam.\nXem chi tiết và nộp bài tại {task_url}",
+        ("full_name", "task_count", "task_list", "task_url"),
+    ),
+    TemplateSeed(
         TemplateCode.PROBATION_TASK_UPDATED,
         "Task thử việc được cập nhật – {task_title}",
         "Xin chào {full_name},\nTask thử việc {task_title} vừa được cập nhật.\n"

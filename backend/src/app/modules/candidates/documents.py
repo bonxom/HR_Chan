@@ -186,6 +186,11 @@ def extract_cv_text(data: bytes, filename: str) -> ExtractedCv:
     """
     if len(data) > MAX_CV_BYTES:
         raise CvRejected("too_large")
+    return extract_text(data)
+
+
+def extract_text(data: bytes) -> ExtractedCv:
+    """Bounded text of a PDF or DOCX detected from its content; the caller limits size."""
     if data.startswith(b"%PDF-"):
         return _extract_pdf(data)
     if data.startswith(b"PK\x03\x04"):

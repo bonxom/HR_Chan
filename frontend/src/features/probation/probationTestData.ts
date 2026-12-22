@@ -7,6 +7,7 @@ export function taskJson(overrides: Partial<TaskJson> = {}): TaskJson {
     title: "Đọc tài liệu kiến trúc",
     description: "Tóm tắt kiến trúc hệ thống.",
     due_at: "2026-12-20T10:00:00Z",
+    starts_on: "2026-12-14",
     created_at: "2026-12-14T02:00:00Z",
     version: 1,
     attachments: [],

@@ -8,6 +8,7 @@ deleted only after the commit.
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from sqlalchemy import select, text
@@ -33,6 +34,18 @@ NOTE_MAX = 1000
 REVIEW_COMMENT_MAX = 2000
 RESULT_LABELS = {"PASS": "Đạt", "FAIL": "Không đạt"}
 CONCLUSION_WINDOW_WORKING_DAYS = 5  # BR60
+CRITERIA_HEADING = "Tiêu chí nghiệm thu:"
+
+
+def compose_description(description: str | None, criteria: list[str]) -> str | None:
+    """Stored task description: the text, then the acceptance criteria as a list."""
+    parts = []
+    text = (description or "").strip()
+    if text:
+        parts.append(text)
+    if criteria:
+        parts.append("\n".join([CRITERIA_HEADING, *(f"- {item}" for item in criteria)]))
+    return "\n\n".join(parts) or None
 
 
 @dataclass(frozen=True)
@@ -94,6 +107,7 @@ def task_out(task, submission):
         "title": task.title,
         "description": task.description,
         "due_at": task.due_at,
+        "starts_on": task.starts_on,
         "created_at": task.created_at,
         "version": task.version,
         "attachments": attachment_out(task.attachments),
@@ -356,13 +370,14 @@ class ProbationTaskService:
         now = clock.utcnow()
         try:
             probation = await self._writable_probation(probation_id, manager_id)
-            title, description = self._validate(payload, probation, now)
+            title, description, starts_on = self._validate(payload, probation, now)
             task = ProbationTask(
                 probation_id=probation.id,
                 title=title,
                 description=description,
                 attachments=[],
                 due_at=payload.due_at,
+                starts_on=starts_on,
                 created_by=manager_id,
             )
             self.session.add(task)
@@ -377,14 +392,106 @@ class ProbationTaskService:
             await self.session.rollback()
             raise
 
+    async def create_tasks(
+        self, probation_id, manager_id, items, references=(), *, storage=None, scanner=None
+    ):
+        """Assign an approved plan: all tasks or none, linked references attached per task.
+
+        ``references`` holds ``(file name, bytes)`` in the order used while drafting. Each
+        linked file is scanned once and stored once per task, so removing it from one task
+        leaves the others intact. One email lists every task; one audit event per task.
+        """
+        now = clock.utcnow()
+        # Kiểm tra quyền và từng task trước khi quét, lưu tệp; kiểm tra lại dưới khóa sau đó.
+        try:
+            probation = await self._writable_probation(probation_id, manager_id)
+            self._prepare_plan(items, probation, now, len(references))
+        finally:
+            await self.session.rollback()
+        mime_types = {}
+        for index in sorted({i for item in items for i in item.reference_indexes}):
+            name, data = references[index]
+            try:
+                mime_types[index] = await files.check_upload(data, scanner=scanner)
+            except AppError as exc:
+                raise AppError(f"{name}: {exc.message}", exc.status_code, exc.code) from None
+        stored = []
+        try:
+            attachments = []
+            for item in items:
+                row = []
+                for index in item.reference_indexes:
+                    name, data = references[index]
+                    key = await files.put_file(storage, data)
+                    stored.append(key)
+                    row.append(
+                        files.StoredFile(
+                            key, files.clean_file_name(name), len(data), mime_types[index]
+                        ).as_attachment()
+                    )
+                attachments.append(row)
+            probation = await self._writable_probation(probation_id, manager_id)
+            prepared = self._prepare_plan(items, probation, now, len(references))
+            tasks = []
+            for (title, description, starts_on, due_at), row in zip(
+                prepared, attachments, strict=True
+            ):
+                task = ProbationTask(
+                    probation_id=probation.id,
+                    title=title,
+                    description=description,
+                    attachments=row,
+                    due_at=due_at,
+                    starts_on=starts_on,
+                    created_by=manager_id,
+                )
+                self.session.add(task)
+                tasks.append(task)
+            await self.session.flush()
+            for task in tasks:
+                await self._audit(AuditAction.PROBATION_TASK_CREATED, manager_id, task)
+            await self._notify_plan(probation, tasks)
+            result = []
+            for task in tasks:
+                await self.session.refresh(task)
+                result.append(task_out(task, None))
+            await self.session.commit()
+            return {"items": result}
+        except Exception:
+            await self.session.rollback()
+            await files.discard(storage, stored)
+            raise
+
+    def _prepare_plan(self, items, probation, now, reference_count):
+        """(title, description, start day, due time) per item; errors name the position."""
+        prepared = []
+        for position, item in enumerate(items, start=1):
+            payload = SimpleNamespace(
+                title=item.title,
+                description=compose_description(item.description, item.acceptance_criteria),
+                due_at=item.due_at,
+                starts_on=item.starts_on,
+            )
+            try:
+                if any(not 0 <= i < reference_count for i in item.reference_indexes):
+                    raise AppError("Tài liệu tham khảo không tồn tại", 422, "invalid_task")
+                title, description, starts_on = self._validate(payload, probation, now)
+            except AppError as exc:
+                raise AppError(
+                    f"Task {position}: {exc.message}", exc.status_code, exc.code
+                ) from None
+            prepared.append((title, description, starts_on, item.due_at))
+        return prepared
+
     async def update_task(self, task_id, manager_id, payload):
         now = clock.utcnow()
         try:
             task, probation = await self._editable_task(task_id, manager_id, payload.version)
-            title, description = self._validate(payload, probation, now)
+            title, description, starts_on = self._validate(payload, probation, now, task=task)
             task.title = title
             task.description = description
             task.due_at = payload.due_at
+            task.starts_on = starts_on
             task.version += 1
             await self.session.flush()
             await self._notify_trainee(TemplateCode.PROBATION_TASK_UPDATED, probation, task)
@@ -516,7 +623,8 @@ class ProbationTaskService:
         return task, probation
 
     @staticmethod
-    def _validate(payload, probation, now):
+    def _validate(payload, probation, now, task=None):
+        """Title, description and start day; ``task`` is the task being edited."""
         title = payload.title.strip()
         if not title or len(title) > TITLE_MAX:
             raise AppError("Tiêu đề task là bắt buộc, tối đa 200 ký tự", 422, "invalid_task")
@@ -530,7 +638,15 @@ class ProbationTaskService:
             raise AppError("Hạn nộp không được ở quá khứ", 422, "invalid_task")
         if due_at > end_of_probation(probation.end_date):
             raise AppError("Hạn nộp không được sau ngày kết thúc thử việc", 422, "invalid_task")
-        return title, description
+        starts_on = getattr(payload, "starts_on", None)
+        if starts_on is None:
+            starts_on = task.starts_on if task is not None else company_today(now)
+        changed = task is None or starts_on != task.starts_on
+        if changed and starts_on < company_today(now):
+            raise AppError("Ngày bắt đầu không được ở quá khứ", 422, "invalid_task")
+        if starts_on > company_today(due_at):
+            raise AppError("Ngày bắt đầu không được sau hạn nộp", 422, "invalid_task")
+        return title, description, starts_on
 
     def _url(self, path):
         return f"{self.settings.frontend_url.rstrip('/')}{path}"
@@ -598,6 +714,25 @@ class ProbationTaskService:
                 "full_name": trainee.full_name,
                 "task_title": task.title,
                 "due_at": display_time(task.due_at),
+                "task_url": self._url("/app/trainee"),
+            },
+        )
+
+    async def _notify_plan(self, probation, tasks):
+        trainee = await self.session.get(repository.Account, probation.trainee_id)
+        await NotificationService(self.settings).enqueue(
+            self.session,
+            template_code=TemplateCode.PROBATION_PLAN_ASSIGNED,
+            to=trainee.email,
+            user_id=trainee.id,
+            vars={
+                "full_name": trainee.full_name,
+                "task_count": str(len(tasks)),
+                "task_list": "\n".join(
+                    f"- {task.title}: bắt đầu {task.starts_on:%d/%m/%Y},"
+                    f" hạn {display_time(task.due_at)}"
+                    for task in sorted(tasks, key=lambda task: (task.starts_on, task.due_at))
+                ),
                 "task_url": self._url("/app/trainee"),
             },
         )

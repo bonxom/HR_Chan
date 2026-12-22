@@ -41,6 +41,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   TRAINEE_WELCOME: "Chào mừng nhân viên thử việc",
   TRAINEE_PROVISIONED: "Báo đã cấp tài khoản thử việc",
   PROBATION_TASK_ASSIGNED: "Giao nhiệm vụ thử việc",
+  PROBATION_PLAN_ASSIGNED: "Giao kế hoạch thử việc",
   PROBATION_TASK_UPDATED: "Cập nhật nhiệm vụ thử việc",
   PROBATION_TASK_SUBMITTED: "Báo quản lý có bài nộp",
   PROBATION_TASK_REVIEWED: "Kết quả đánh giá bài nộp",

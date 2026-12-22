@@ -30,6 +30,8 @@ export interface TaskJson {
   title: string;
   description: string | null;
   due_at: string;
+  /** Ngày bắt đầu làm (YYYY-MM-DD, giờ Việt Nam). */
+  starts_on: string;
   created_at: string;
   version: number;
   attachments: AttachmentJson[];
@@ -98,6 +100,8 @@ export interface ProbationTask {
   title: string;
   description: string | null;
   dueAt: string;
+  /** YYYY-MM-DD, company time. */
+  startsOn: string;
   createdAt: string;
   version: number;
   attachments: Attachment[];
@@ -143,6 +147,8 @@ export interface ProbationDetail extends Probation {
 export interface TaskInput {
   title: string;
   description: string;
+  /** YYYY-MM-DD; empty keeps the server default (today on create, unchanged on edit). */
+  startsOn: string;
   /** ISO 8601 with offset, e.g. 2026-12-20T17:00:00+07:00 */
   dueAt: string;
 }
@@ -155,3 +161,64 @@ export interface SubmissionInput {
   /** Revision the trainee saw; null for the first submission. */
   revision: number | null;
 }
+
+// ---- probation plan agent -----------------------------------------------------------------
+
+export interface PlanTaskJson {
+  title: string;
+  description: string;
+  acceptance_criteria: string[];
+  starts_on: string;
+  due_at: string;
+  reference_indexes: number[];
+}
+
+export interface PlanFileJson {
+  name: string;
+  kind: "plan" | "reference";
+  characters: number;
+  truncated: boolean;
+}
+
+export interface PlanDraftJson {
+  probation_id: number;
+  first_day: string;
+  deadline: string;
+  tasks: PlanTaskJson[];
+  files: PlanFileJson[];
+  truncated: boolean;
+  model: string | null;
+  generated_at: string;
+}
+
+export interface PlanTask {
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  /** YYYY-MM-DD, company time. */
+  startsOn: string;
+  /** ISO 8601 with offset. */
+  dueAt: string;
+  /** Positions in the reference files sent with the draft. */
+  referenceIndexes: number[];
+}
+
+export interface PlanDraft {
+  probationId: number;
+  firstDay: string;
+  deadline: string;
+  tasks: PlanTask[];
+  files: PlanFileJson[];
+  truncated: boolean;
+  model: string | null;
+  generatedAt: string;
+}
+
+export interface PlanFilesInput {
+  planFile: File;
+  referenceFiles: File[];
+  /** YYYY-MM-DD */
+  deadline: string;
+}
+
+export type PlanTaskInput = PlanTask;

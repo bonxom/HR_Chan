@@ -23,6 +23,11 @@ export function toLocalInput(value: string): string {
 }
 
 /** <input type="datetime-local"> value (company time) → ISO with +07:00. */
+/** Today in company time (UTC+7), YYYY-MM-DD. */
+export function companyToday(): string {
+  return toLocalInput(new Date().toISOString()).slice(0, 10);
+}
+
 export function fromLocalInput(value: string): string {
   return `${value}:00+07:00`;
 }
