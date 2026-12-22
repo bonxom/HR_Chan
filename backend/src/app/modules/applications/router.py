@@ -51,6 +51,7 @@ async def submit_application(
         submission_token=payload.submission_token,
         job_id=payload.job_id,
         otp_code=payload.otp_code,
+        retention_months=payload.retention_months,
         storage=storage,
     )
     return ApplicationCreatedOut(

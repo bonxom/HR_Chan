@@ -12,7 +12,7 @@ from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
 from app.modules.candidates.consent_models import ConsentSource, TalentPoolConsent
 from app.modules.responses.consent_policy import policy_text
-from app.modules.settings.models import SystemSetting
+from app.modules.settings.repository import TALENT_POOL_MONTHS, get_int
 
 
 def _grant_snapshot(grant: TalentPoolConsent | None) -> dict | None:
@@ -35,21 +35,24 @@ async def grant_submission_consent(
     *,
     candidate_id: int,
     application_id: int,
+    agreed_months: int,
     now: datetime,
 ) -> TalentPoolConsent:
     """Create or refresh the candidate's active talent-pool consent in the caller's transaction.
 
     Caller must already hold a row lock on ``candidates`` for ``candidate_id`` so concurrent
     applications by the same candidate serialize cleanly against ``talent_pool_one_active``.
+    ``agreed_months`` is the retention period shown to the candidate; a different current
+    setting raises 409 ``consent_changed`` and the caller rolls everything back.
     """
-    setting = await session.get(SystemSetting, "talent_pool_months")
-    if setting is None or setting.value is None:
+    months = await get_int(session, TALENT_POOL_MONTHS)
+    if agreed_months != months:
+        # Admin đổi thời hạn giữa chừng: không lưu khác mức ứng viên đã đồng ý.
         raise AppError(
-            "Thiếu cấu hình thời hạn lưu hồ sơ",
-            status_code=503,
-            code="configuration_error",
+            f"Thời hạn lưu hồ sơ đã đổi thành {months} tháng. Vui lòng xem và đồng ý lại.",
+            status_code=409,
+            code="consent_changed",
         )
-    months = int(setting.value)
     version = settings.talent_pool_policy_version
     display_policy = policy_text(version, months)
 

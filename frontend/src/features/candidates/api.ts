@@ -46,12 +46,23 @@ export async function requestApplicationOtp(capability: ApplicationCapability): 
   return { expiresAt: data.expires_at, resendAvailableAt: data.resend_available_at };
 }
 
+/** Số tháng lưu hồ sơ hiện hành, để hiện đúng trong câu đồng ý. */
+export async function getRetentionMonths(): Promise<number> {
+  const data = await apiRequest<{ retention_months: number }>("/api/v1/public/application-policy");
+  return data.retention_months;
+}
+
+/** retentionMonths là số tháng ứng viên đã thấy khi đồng ý; khác cấu hình thì server trả 409. */
 export async function submitApplication(
-  input: ApplicationCapability & { otpCode: string },
+  input: ApplicationCapability & { otpCode: string; retentionMonths: number },
 ): Promise<ApplicationCreated> {
   const data = await apiRequest<ApplicationCreatedJson>("/api/v1/applications", {
     method: "POST",
-    body: { ...capabilityBody(input), otp_code: input.otpCode },
+    body: {
+      ...capabilityBody(input),
+      otp_code: input.otpCode,
+      retention_months: input.retentionMonths,
+    },
   });
   return {
     applicationId: data.application_id,

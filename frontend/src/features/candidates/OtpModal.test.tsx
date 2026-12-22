@@ -40,6 +40,7 @@ function renderOtp(overrides: Partial<ComponentProps<typeof OtpModal>> = {}) {
     submissionId: 501,
     submissionToken: "capability-token",
     jobId: 11,
+    retentionMonths: 12,
     expiresAt: FUTURE,
     resendAvailableAt: FUTURE,
     onClose: vi.fn(),
@@ -89,6 +90,7 @@ describe("OtpModal", () => {
       submission_token: "capability-token",
       job_id: 11,
       otp_code: "482913",
+      retention_months: 12,
     });
   });
 
@@ -198,5 +200,32 @@ describe("OtpModal", () => {
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/đã gửi mã mới/i)).not.toBeInTheDocument();
+  });
+
+  it("thời hạn lưu hồ sơ đổi giữa chừng: phải đồng ý lại mới nộp, dùng lại mã cũ", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFlowFetch({
+      "GET /api/v1/public/application-policy": () => jsonResponse({ retention_months: 24 }),
+      "POST /api/v1/applications": ({ json }) =>
+        (json as { retention_months: number }).retention_months === 24
+          ? jsonResponse(APPLICATION_CREATED_JSON, 201)
+          : appError(409, "consent_changed", "Thời hạn lưu hồ sơ đã đổi thành 24 tháng."),
+    });
+    const props = renderOtp();
+    await user.type(screen.getByLabelText(/mã xác thực/i), "482913");
+    await user.click(screen.getByRole("button", { name: /xác nhận/i }));
+
+    const consent = await screen.findByLabelText(/lưu hồ sơ trong 24 tháng/i);
+    expect(consent).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /xác nhận/i })).toBeDisabled();
+    expect(submits(calls)).toHaveLength(1);
+
+    await user.click(consent);
+    await user.click(screen.getByRole("button", { name: /xác nhận/i }));
+    await waitFor(() => expect(props.onSubmitted).toHaveBeenCalledTimes(1));
+    expect(submits(calls).map((call) => call.json)).toMatchObject([
+      { otp_code: "482913", retention_months: 12 },
+      { otp_code: "482913", retention_months: 24 },
+    ]);
   });
 });

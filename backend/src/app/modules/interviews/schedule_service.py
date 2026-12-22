@@ -75,7 +75,7 @@ class InterviewScheduleService:
         self.session = session
         self.settings = settings
         self.google = google
-        self.scheduler = InterviewScheduler(session, google, settings.interview_duration_minutes)
+        self.scheduler = InterviewScheduler(session, google)
 
     async def _interviewer(self, interviewer_id: uuid.UUID) -> Account:
         account = await self.session.get(Account, interviewer_id)

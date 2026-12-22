@@ -383,7 +383,7 @@ async def refresh(
         await session.commit()
         return _invalid_session()
 
-    idle_deadline = session_row.last_activity_at + timedelta(seconds=settings.session_idle_seconds)
+    idle_deadline = session_row.last_activity_at + await sessions.idle_timeout(session)
     if (
         session_row.revoked_at is not None
         or session_row.absolute_expires_at <= moment
@@ -416,7 +416,7 @@ async def record_activity(
     if session_row.absolute_expires_at <= moment:
         await session.rollback()
         return False
-    idle_deadline = session_row.last_activity_at + timedelta(seconds=settings.session_idle_seconds)
+    idle_deadline = session_row.last_activity_at + await sessions.idle_timeout(session)
     if idle_deadline <= moment:
         await session.rollback()
         return False

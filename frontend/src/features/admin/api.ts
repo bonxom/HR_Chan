@@ -14,11 +14,18 @@ import type {
   AuditFilters,
   CreateAccountInput,
   Department,
+  EmailTemplate,
+  Holiday,
+  HolidayCreated,
   ManagedDepartment,
   PendingTrainee,
   PendingTraineeJson,
   ProbationAccount,
   ProbationAccountJson,
+  SettingChange,
+  SettingItem,
+  TemplateContent,
+  TemplatePreview,
   TraineeNextRole,
 } from "./types";
 
@@ -311,4 +318,146 @@ export async function exportAuditEvents(
     to: filters.to,
   });
   return apiBlob(`/api/v1/audit-events/export${query}`, { accessToken });
+}
+
+/** Trang cấu hình: 404 và 503 đã có thông điệp riêng từ server nên hiện nguyên văn. */
+export function describeSettingsError(error: unknown): string {
+  if (error instanceof ApiError && (error.status === 404 || error.status === 503)) return error.message;
+  return describeAdminError(error);
+}
+
+interface SettingItemJson extends Omit<SettingItem, "updatedAt" | "updatedBy"> {
+  updated_at: string;
+  updated_by: string | null;
+}
+
+const toSetting = ({ updated_at, updated_by, ...item }: SettingItemJson): SettingItem => ({
+  ...item,
+  updatedAt: updated_at,
+  updatedBy: updated_by,
+});
+
+export async function listSettings(accessToken: string): Promise<SettingItem[]> {
+  const data = await apiRequest<{ items: SettingItemJson[] }>("/api/v1/admin/settings", { accessToken });
+  return data.items.map(toSetting);
+}
+
+export async function updateSettings(
+  accessToken: string,
+  changes: SettingChange[],
+): Promise<SettingItem[]> {
+  const data = await apiRequest<{ items: SettingItemJson[] }>("/api/v1/admin/settings", {
+    method: "PATCH",
+    accessToken,
+    body: {
+      changes: changes.map((change) => ({
+        key: change.key,
+        value: change.value,
+        expected_updated_at: change.expectedUpdatedAt,
+      })),
+    },
+  });
+  return data.items.map(toSetting);
+}
+
+export async function listHolidays(accessToken: string, year: number): Promise<Holiday[]> {
+  const data = await apiRequest<{ items: Holiday[] }>(`/api/v1/admin/holidays?year=${year}`, {
+    accessToken,
+  });
+  return data.items;
+}
+
+export async function createHoliday(accessToken: string, holiday: Holiday): Promise<HolidayCreated> {
+  const data = await apiRequest<
+    Holiday & { affected_interviews: { count: number; start_times: string[] } }
+  >("/api/v1/admin/holidays", { method: "POST", accessToken, body: holiday });
+  return {
+    date: data.date,
+    name: data.name,
+    affectedCount: data.affected_interviews.count,
+    affectedStartTimes: data.affected_interviews.start_times,
+  };
+}
+
+export async function deleteHoliday(accessToken: string, date: string): Promise<void> {
+  await apiRequest<void>(`/api/v1/admin/holidays/${date}`, { method: "DELETE", accessToken });
+}
+
+interface EmailTemplateJson {
+  code: string;
+  subject: string;
+  body: string;
+  variables: string[];
+  secret_variables: string[];
+  is_default: boolean;
+  updated_at: string;
+  updated_by: string | null;
+}
+
+const toTemplate = (item: EmailTemplateJson): EmailTemplate => ({
+  code: item.code,
+  subject: item.subject,
+  body: item.body,
+  variables: item.variables,
+  secretVariables: item.secret_variables,
+  isDefault: item.is_default,
+  updatedAt: item.updated_at,
+  updatedBy: item.updated_by,
+});
+
+const templatePath = (code: string) => `/api/v1/admin/email-templates/${code}`;
+
+export async function listEmailTemplates(accessToken: string): Promise<EmailTemplate[]> {
+  const data = await apiRequest<{ items: EmailTemplateJson[] }>("/api/v1/admin/email-templates", {
+    accessToken,
+  });
+  return data.items.map(toTemplate);
+}
+
+export async function updateEmailTemplate(
+  accessToken: string,
+  code: string,
+  content: TemplateContent,
+  expectedUpdatedAt: string,
+): Promise<EmailTemplate> {
+  const data = await apiRequest<EmailTemplateJson>(templatePath(code), {
+    method: "PATCH",
+    accessToken,
+    body: { ...content, expected_updated_at: expectedUpdatedAt },
+  });
+  return toTemplate(data);
+}
+
+export async function resetEmailTemplate(
+  accessToken: string,
+  code: string,
+  expectedUpdatedAt: string,
+): Promise<EmailTemplate> {
+  const data = await apiRequest<EmailTemplateJson>(`${templatePath(code)}/reset`, {
+    method: "POST",
+    accessToken,
+    body: { expected_updated_at: expectedUpdatedAt },
+  });
+  return toTemplate(data);
+}
+
+export async function previewEmailTemplate(
+  accessToken: string,
+  code: string,
+  content: TemplateContent,
+): Promise<TemplatePreview> {
+  const data = await apiRequest<{ subject: string; html_body: string }>(`${templatePath(code)}/preview`, {
+    method: "POST",
+    accessToken,
+    body: content,
+  });
+  return { subject: data.subject, htmlBody: data.html_body };
+}
+
+export async function sendTestEmail(
+  accessToken: string,
+  code: string,
+  content: TemplateContent,
+): Promise<void> {
+  await apiRequest(`${templatePath(code)}/test`, { method: "POST", accessToken, body: content });
 }

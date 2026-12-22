@@ -36,7 +36,7 @@ and implemented by `modules/auth`, `modules/accounts`, `modules/audit`,
   delivered in an `HttpOnly` cookie scoped to `/api/v1/auth`. Every refresh rotates
   the cookie; reuse of a consumed token revokes that session and records an audit
   event without affecting other devices.
-- Every protected request checks session revocation, idle expiry (30 minutes),
+- Every protected request checks session revocation, idle expiry (default 30 minutes),
   absolute expiry (12 hours from login), account status, and the credential
   version. Refresh and polling do not extend either timer; only `POST
   /api/v1/auth/activity` does, at most once per minute, using server time.
@@ -68,13 +68,17 @@ credential endpoints fail closed with `503 authentication_unavailable`.
 `backend/.env` is resolved relative to the backend directory, not the shell's
 current directory, so starting the API from the repository root behaves the same.
 
-Other groups: session/link lifetimes (`SESSION_IDLE_SECONDS`,
-`SESSION_ABSOLUTE_SECONDS`, `INVITATION_TTL_SECONDS`, `RECOVERY_TTL_SECONDS`),
+Other groups: session/link lifetimes (`SESSION_ABSOLUTE_SECONDS`,
+`INVITATION_TTL_SECONDS`, `RECOVERY_TTL_SECONDS`),
 throttling (`LOGIN_FAILURE_*`, `LOGIN_IP_*`, `RECOVERY_IP_*`,
 `EMAIL_MIN_INTERVAL_SECONDS`, `EMAIL_HOURLY_LIMIT`), cookies (`COOKIE_SECURE`,
 `COOKIE_SAMESITE`, `COOKIE_DOMAIN`), and SMTP (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_STARTTLS`, `SMTP_FROM_EMAIL`, ...). Production cookies require
 `COOKIE_SECURE=true` and a same-site web deployment.
+
+The idle session limit (default 30 minutes) is the `session_idle_minutes` system
+setting, edited by Admin at `/app/admin/settings` and applied to open sessions at
+once. `SESSION_IDLE_SECONDS` in an existing `backend/.env` no longer has any effect.
 
 ### Troubleshooting `authentication_unavailable`
 

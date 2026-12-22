@@ -6,16 +6,25 @@ from sqlalchemy import select, text
 from app.core.exceptions import AppError
 from app.modules.interviews.models import Interview
 from app.modules.settings.models import Holiday, SystemSetting
+from app.modules.settings.repository import (
+    INTERVIEW_DURATION_MINUTES,
+    INTERVIEW_GAP_DAYS,
+    get_int,
+)
 
 COMPANY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 ACTIVE = ("SCHEDULED", "CONFIRMED", "RESCHEDULE_REQUESTED")
 
 
 class InterviewScheduler:
-    def __init__(self, session, google, duration_minutes=60):
+    """Interview length and gap come from ``system_settings`` on every use (BR45, BR47)."""
+
+    def __init__(self, session, google):
         self.session = session
         self.google = google
-        self.duration = timedelta(minutes=duration_minutes)
+
+    async def duration(self):
+        return timedelta(minutes=await get_int(self.session, INTERVIEW_DURATION_MINUTES))
 
     async def calendar(self):
         settings = await self.session.get(SystemSetting, "working_hours")
@@ -32,10 +41,15 @@ class InterviewScheduler:
             {"now": now},
         )
 
-    async def earliest(self, now, holidays):
-        day = (await self.deadline(now)).astimezone(COMPANY_TZ).date() + timedelta(days=1)
-        while day.weekday() >= 5 or day in holidays:
+    async def earliest(self, now, holidays, *, gap_days=None):
+        """The ``gap_days``-th working day after the response deadline (default: setting)."""
+        if gap_days is None:
+            gap_days = await get_int(self.session, INTERVIEW_GAP_DAYS)
+        day = (await self.deadline(now)).astimezone(COMPANY_TZ).date()
+        while gap_days > 0:
             day += timedelta(days=1)
+            if day.weekday() < 5 and day not in holidays:
+                gap_days -= 1
         return day
 
     async def validate(self, interviewer, start, now):
@@ -43,7 +57,7 @@ class InterviewScheduler:
             raise AppError("Giờ phỏng vấn cần có múi giờ", 422, "invalid_slot")
         opening, closing, holidays = await self.calendar()
         local = start.astimezone(COMPANY_TZ)
-        end = local + self.duration
+        end = local + await self.duration()
         if (
             local.weekday() >= 5
             or local.date() in holidays
@@ -74,12 +88,13 @@ class InterviewScheduler:
         """Valid free starts every 30 minutes, earliest first, at most ``limit``."""
         opening, closing, holidays = await self.calendar()
         day = max(date_from, await self.earliest(now, holidays))
+        duration = await self.duration()
         result = []
         while day <= date_to and len(result) < limit:
             if day.weekday() < 5 and day not in holidays:
                 start = datetime.combine(day, opening, COMPANY_TZ)
                 end_of_day = datetime.combine(day, closing, COMPANY_TZ)
-                while start + self.duration <= end_of_day and len(result) < limit:
+                while start + duration <= end_of_day and len(result) < limit:
                     try:
                         end = await self.validate(interviewer, start, now)
                         result.append({"start_at": start, "end_at": end})

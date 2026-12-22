@@ -34,7 +34,6 @@ class Settings(BaseSettings):
     trusted_origins: list[str] | None = None
     frontend_url: str = "http://localhost:5173"
     public_base_url: str = "http://localhost:5173"
-    interview_duration_minutes: PositiveInt = 60
     talent_pool_policy_version: str = Field(default="talent-pool-v1", min_length=1, max_length=20)
     fake_google_db_path: Path = BACKEND_DIR / ".local" / "fake-google.sqlite3"
     allowed_email_domains: list[str] = ["sis.hust.edu.vn"]
@@ -48,7 +47,6 @@ class Settings(BaseSettings):
     # HMAC key used to store unguessable limiter identifiers.
     limiter_secret: SecretStr | None = None
 
-    session_idle_seconds: int = 1800
     session_absolute_seconds: int = 43200
     activity_min_interval_seconds: int = 60
 

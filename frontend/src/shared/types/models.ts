@@ -205,16 +205,3 @@ export interface AuditLog {
   reason?: string;
   details: string;
 }
-
-export interface SystemSettings {
-  workingHours: { start: string; end: string };
-  workingDays: number[]; // 1 = Mon ... 5 = Fri
-  otpExpiryMinutes: number; // default 5
-  candidateResponseDays: number; // default 2
-  hrReviewDays: number; // default 5
-  retentionMonths: number; // default 12
-  defaultAutoInviteThreshold: number; // default 80
-  defaultSuggestionThreshold: number; // default 60
-  maxSuggestions: number; // default 5
-}
-
