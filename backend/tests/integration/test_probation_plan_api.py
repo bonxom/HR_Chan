@@ -1,21 +1,28 @@
-"""Probation plan agent: draft from recruitment data, then assign the approved batch."""
+"""Probation plan agent: draft from the manager's files, then assign with references."""
 
+import io
 import json
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from apply_support import apply_cleanup, insert_criteria_set, outbox_rows
+from apply_support import apply_cleanup, outbox_rows
+from cv_samples import make_docx, make_image_only_pdf, make_pdf
 from sqlalchemy import text
 from test_probation_offer import Store, principal
 from test_probation_tasks import (
     COMPANY_TZ_OFFSET,
     MANAGER,
+    TRAINEE,
+    FakeScanner,
+    MemoryStorage,
     as_manager,
     as_trainee,
     due,
     make_world,
 )
 
+from app.integrations.antivirus.client import ScanVerdict
 from app.integrations.llm.screening import ScreeningProviderError
 from app.modules.applications.screening_contracts import ReasonCode
 from app.modules.notifications.payloads import QUEUED_PREFIX
@@ -23,21 +30,32 @@ from app.modules.notifications.payloads import QUEUED_PREFIX
 __all__ = ["apply_cleanup"]
 pytestmark = pytest.mark.database
 
+PLAN_TEXT = "Ke hoach thu viec cho Le Thu Viec: hoc FastAPI, viet API danh sach"
+PLAN_DOCX = make_docx(PLAN_TEXT)
+GUIDE_PDF = make_pdf("Huong dan API noi bo")
+STYLE_DOCX = make_docx("Quy uoc dat ten bien")
 
-def _task(title, focus=None):
+
+def _xlsx():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("xl/workbook.xml", "<x/>")
+    return buffer.getvalue()
+
+
+def _task(title, start="2000-01-01", due_on="2000-01-02", refs=()):
     return {
         "title": title,
         "description": f"Mô tả {title}",
         "acceptance_criteria": ["Có sản phẩm bàn giao", "Trình bày được với quản lý"],
-        "focus_area": focus,
+        "start_date": start,
+        "due_date": due_on,
+        "reference_indexes": list(refs),
     }
 
 
-PLAN = {
-    "week_1_2": [_task("Làm quen hệ thống"), _task("Cài môi trường")],
-    "month_1": [_task("Viết API đầu tiên", "Docker")],
-    "month_2": [_task("Tự xử lý một tính năng")],
-}
+PLAN = {"tasks": [_task("Đọc tài liệu API", refs=[0]), _task("Viết API đầu tiên", refs=[0, 9])]}
 
 
 class FakeLlm:
@@ -64,6 +82,8 @@ class Api:
     def __init__(self, settings, llm):
         self.settings = settings
         self.llm = llm
+        self.storage = MemoryStorage()
+        self.scanner = FakeScanner()
 
     async def __call__(self, who, method, path, **kwargs):
         from httpx import ASGITransport, AsyncClient
@@ -71,11 +91,17 @@ class Api:
         from app.core.security import get_current_principal
         from app.main import create_app
 
-        app = create_app(self.settings, storage=Store(), screening_llm=self.llm)
+        app = create_app(
+            self.settings,
+            storage=Store(),
+            screening_llm=self.llm,
+            scanner=self.scanner,
+            probation_storage=self.storage,
+        )
         app.dependency_overrides[get_current_principal] = lambda: who
         async with app.router.lifespan_context(app):
             async with AsyncClient(transport=ASGITransport(app), base_url="http://t") as client:
-                return await client.request(method, MANAGER + path, **kwargs)
+                return await client.request(method, path, **kwargs)
 
 
 @pytest.fixture
@@ -88,240 +114,224 @@ def api(settings, fake_llm):
     return Api(settings, fake_llm)
 
 
-def _criterion(cid, name, score, quote):
-    return {
-        "criterion_id": cid,
-        "name": name,
-        "description": name,
-        "weight": 50,
-        "is_mandatory": False,
-        "min_score": None,
-        "score": score,
-        "contribution": score / 2,
-        "explanation": f"Nguyễn Văn Ứng Viên – {name}",
-        "evidence_quote": quote,
-        "meets_mandatory": None,
-    }
-
-
-async def add_recruitment_data(session_factory, world):
-    """Screening result (Docker weak) and an interview rating SQL 2/5 with a comment."""
-    async with session_factory.begin() as session:
-        job = await session.scalar(
-            text("SELECT job_id FROM applications WHERE id=:a"), {"a": world["application"]}
-        )
-        criteria_set = await insert_criteria_set(session, job_id=job, created_by=world["hr"])
-        ids = {}
-        for name, weight in (("Python", 40), ("Docker", 30), ("SQL", 30)):
-            ids[name] = await session.scalar(
-                text(
-                    "INSERT INTO criteria(criteria_set_id,name,description,weight,is_mandatory)"
-                    " VALUES (:s,:n,:d,:w,false) RETURNING id"
-                ),
-                {"s": criteria_set, "n": name, "d": name, "w": weight},
-            )
-        ai_result = {
-            "model": "m",
-            "scored_at": "2026-12-01T00:00:00Z",
-            "criteria_set_id": criteria_set,
-            "criteria_version_no": 1,
-            "job_threshold": 60,
-            "recommendation": "CONSIDER",
-            "reason_codes": [],
-            "criteria": [
-                _criterion(ids["Python"], "Python", 85, "5 năm Python"),
-                _criterion(ids["Docker"], "Docker", 40, None),
-            ],
-        }
-        await session.execute(
-            text("UPDATE applications SET ai_result=CAST(:r AS jsonb) WHERE id=:a"),
-            {"r": json.dumps(ai_result), "a": world["application"]},
-        )
-        interview = await session.scalar(
-            text(
-                "INSERT INTO interviews (application_id, interviewer_id, start_at, end_at,"
-                " status, auto_scheduled, created_by) VALUES (:a, :i, now() - interval '20 days',"
-                " now() - interval '20 days' + interval '1 hour', 'COMPLETED', false, :i)"
-                " RETURNING id"
-            ),
-            {"a": world["application"], "i": world["hr"]},
-        )
-        await session.execute(
-            text(
-                "INSERT INTO interview_results (interview_id, result, no_show, evaluation,"
-                " comment, entered_by) VALUES (:i, 'PASS', false, CAST(:e AS jsonb), :c, :by)"
-            ),
-            {
-                "i": interview,
-                "e": json.dumps({str(ids["Python"]): 4, str(ids["SQL"]): 2}),
-                "c": "Nguyễn Văn Ứng Viên cần học thêm SQL, gọi 0912345678",
-                "by": world["hr"],
-            },
-        )
-
-
 @pytest.fixture
 async def world(apply_cleanup, session_factory):
-    built = await make_world(session_factory)
-    await add_recruitment_data(session_factory, built)
-    return built
+    world = await make_world(session_factory)
+    async with session_factory.begin() as session:
+        await session.execute(
+            text("UPDATE accounts SET full_name='Le Thu Viec' WHERE id=:t"), {"t": world["trainee"]}
+        )
+    return world
 
 
-async def test_draft_builds_context_from_recruitment_round(api, world, fake_llm):
-    response = await api(as_manager(world), "POST", f"/probations/{world['probation']}/plan-draft")
+def _files(plan=("ke-hoach.docx", PLAN_DOCX), references=(("api.pdf", GUIDE_PDF),)):
+    parts = [("plan_file", (plan[0], plan[1], "application/octet-stream"))] if plan else []
+    parts += [("reference_files", (n, d, "application/octet-stream")) for n, d in references]
+    return parts
+
+
+async def draft(api, world, *, who=None, deadline=None, **files):
+    return await api(
+        who or as_manager(world),
+        "POST",
+        f"{MANAGER}/probations/{world['probation']}/plan-draft",
+        data={"deadline": (deadline or world["end_date"]).isoformat()},
+        files=_files(**files),
+    )
+
+
+def _code(response):
+    return response.status_code, response.json()["error"]["code"]
+
+
+def _today():
+    return (datetime.now(UTC) + COMPANY_TZ_OFFSET).date()
+
+
+async def test_draft_reads_files_and_schedules_tasks(api, world, fake_llm):
+    response = await draft(api, world)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     body = response.json()
-    assert [p["key"] for p in body["phases"]] == ["week_1_2", "month_1", "month_2"]
-    assert [p["label"] for p in body["phases"]] == ["Tuần 1–2", "Tháng 1", "Tháng 2"]
-    assert [t["title"] for t in body["phases"][0]["tasks"]] == [
-        "Làm quen hệ thống",
-        "Cài môi trường",
+    assert body["deadline"] == world["end_date"].isoformat()
+    assert [(f["name"], f["kind"], f["truncated"]) for f in body["files"]] == [
+        ("ke-hoach.docx", "plan", False),
+        ("api.pdf", "reference", False),
     ]
-    assert body["phases"][1]["tasks"][0]["focus_area"] == "Docker"
-    for phase in body["phases"]:
-        for task in phase["tasks"]:
-            assert task["acceptance_criteria"]
-            due_local = datetime.fromisoformat(task["due_at"]).astimezone(UTC) + COMPANY_TZ_OFFSET
-            assert due_local.date() <= world["end_date"]
-    assert [(f["name"], f["source"]) for f in body["focus_areas"]] == [
-        ("Docker", "screening"),
-        ("SQL", "interview"),
-    ]
-    assert body["focus_available"] is True
+    first, second = body["tasks"]
+    assert first["starts_on"] == body["first_day"]
+    assert first["due_at"].endswith("T17:00:00+07:00")
+    assert (first["reference_indexes"], second["reference_indexes"]) == ([0], [0])
     assert body["model"] == "fake-plan-model"
 
     [(context, timeout)] = fake_llm.calls
-    assert timeout <= 60
-    assert context["job"]["title"] == "Lập trình viên Backend"
-    assert context["job"]["department"] == "Phòng Kỹ thuật"
-    assert context["probation"]["duration_days"] == 61
-    assert context["strong_areas"] == ["Python"]
-    flat = json.dumps(context, ensure_ascii=False)
-    for secret in ("Nguyễn Văn Ứng Viên", "Lê Thử Việc", "0912345678", world["trainee_email"]):
-        assert secret not in flat
-    assert "cần học thêm SQL" in flat
+    assert timeout <= 90
+    assert "hoc FastAPI" in context["plan"]["text"]
+    assert context["references"] == [
+        {"index": 0, "name": "api.pdf", "text": "Huong dan API noi bo"}
+    ]
+    assert context["schedule"]["deadline"] == world["end_date"].isoformat()
+    assert "Le Thu Viec" not in json.dumps(context, ensure_ascii=False)
+    assert world["trainee_email"] not in json.dumps(context)
+    assert api.storage.blobs == {}
 
 
-async def test_draft_access_and_errors(api, world, settings, session_factory):
-    path = f"/probations/{world['probation']}/plan-draft"
+async def test_draft_access_deadline_and_file_errors(api, world, settings, session_factory):
     other = principal(world["other_manager"], "DEPT_MANAGER")
-    assert (await api(other, "POST", path)).status_code == 404
-    assert (await api(as_trainee(world), "POST", path)).status_code == 403
+    assert (await draft(api, world, who=other)).status_code == 404
+    assert (await draft(api, world, who=as_trainee(world))).status_code == 403
+    for deadline in (world["end_date"] + timedelta(days=1), _today() - timedelta(days=1)):
+        assert _code(await draft(api, world, deadline=deadline)) == (422, "invalid_deadline")
+
+    four = tuple((f"r{i}.pdf", GUIDE_PDF) for i in range(4))
+    assert _code(await draft(api, world, references=four)) == (422, "too_many_references")
+    assert (await draft(api, world, plan=None)).status_code == 422
+    for plan in (("a.txt", b"plain text"), ("scan.pdf", make_image_only_pdf())):
+        response = await draft(api, world, plan=plan)
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["message"].startswith(plan[0])
+    xlsx = await draft(api, world, references=(("bang.xlsx", _xlsx()),))
+    assert _code(xlsx) == (422, "invalid_file")
+    api.scanner.verdict = ScanVerdict.INFECTED
+    assert _code(await draft(api, world)) == (422, "file_infected")
+    api.scanner.verdict = ScanVerdict.CLEAN
+    assert api.llm.calls == []
 
     concluded = await make_world(session_factory, status="PASSED")
-    refused = await api(
-        as_manager(concluded), "POST", f"/probations/{concluded['probation']}/plan-draft"
-    )
-    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "probation_concluded")
-
-    unconfigured = await Api(settings, None)(as_manager(world), "POST", path)
-    assert (unconfigured.status_code, unconfigured.json()["error"]["code"]) == (
-        503,
-        "ai_not_configured",
-    )
+    assert _code(await draft(api, concluded)) == (409, "probation_concluded")
+    assert _code(await draft(Api(settings, None), world)) == (503, "ai_not_configured")
 
 
 async def test_draft_with_no_time_left(api, session_factory, apply_cleanup):
-    today = (datetime.now(UTC) + COMPANY_TZ_OFFSET).date()
-    ended = await make_world(session_factory, start=today - timedelta(days=70), days=60)
-    response = await api(as_manager(ended), "POST", f"/probations/{ended['probation']}/plan-draft")
-    assert (response.status_code, response.json()["error"]["code"]) == (
-        409,
-        "probation_no_time_left",
-    )
+    world = await make_world(session_factory, start=_today() - timedelta(days=70), days=60)
+    assert _code(await draft(api, world)) == (409, "probation_no_time_left")
 
 
 @pytest.mark.parametrize(
     ("reply", "status", "code"),
     [
-        ({"week_1_2": []}, 502, "ai_invalid_output"),
         (ScreeningProviderError(ReasonCode.INVALID_AI_OUTPUT), 502, "ai_invalid_output"),
-        (ScreeningProviderError(ReasonCode.PROVIDER_UNAVAILABLE, True), 503, "ai_unavailable"),
+        (ScreeningProviderError(ReasonCode.PROVIDER_UNAVAILABLE), 503, "ai_unavailable"),
+        ({"tasks": []}, 502, "ai_invalid_output"),
+        ({"week_1_2": [_task("Cũ")]}, 502, "ai_invalid_output"),
     ],
 )
 async def test_draft_provider_failures(settings, world, reply, status, code):
-    response = await Api(settings, FakeLlm(reply))(
-        as_manager(world), "POST", f"/probations/{world['probation']}/plan-draft"
-    )
-    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert _code(await draft(Api(settings, FakeLlm(reply)), world)) == (status, code)
 
 
 async def test_draft_is_rate_limited(api, world):
-    path = f"/probations/{world['probation']}/plan-draft"
     for _ in range(10):
-        assert (await api(as_manager(world), "POST", path)).status_code == 200
-    blocked = await api(as_manager(world), "POST", path)
-    assert (blocked.status_code, blocked.json()["error"]["code"]) == (429, "rate_limited")
-    assert blocked.headers["retry-after"]
+        assert (await draft(api, world)).status_code == 200
+    blocked = await draft(api, world)
+    assert _code(blocked) == (429, "rate_limited")
+    assert int(blocked.headers["retry-after"]) > 0
 
 
-def _batch(*tasks):
-    return {"tasks": list(tasks)}
+# ---- batch ---------------------------------------------------------------------------
 
 
-def _item(title, days=5, criteria=("Có báo cáo",)):
+def _item(title, days=5, refs=(), starts_on=None):
     return {
         "title": title,
-        "description": f"Làm {title}",
-        "acceptance_criteria": list(criteria),
-        "due_at": due(days),
+        "description": f"Mô tả {title}",
+        "acceptance_criteria": ["Có báo cáo"],
+        "starts_on": (starts_on or _today()).isoformat(),
+        "due_at": due(days=days),
+        "reference_indexes": list(refs),
     }
 
 
-async def test_batch_creates_all_tasks_with_one_email(api, world, session_factory):
-    response = await api(
-        as_manager(world),
+REFERENCES = (("api.pdf", GUIDE_PDF), ("quy-uoc.docx", STYLE_DOCX))
+
+
+async def batch(api, world, *tasks, references=REFERENCES, who=None, payload=None):
+    return await api(
+        who or as_manager(world),
         "POST",
-        f"/probations/{world['probation']}/tasks/batch",
-        json=_batch(_item("Task A", 3, ["Tiêu chí 1", "Tiêu chí 2"]), _item("Task B", 8)),
+        f"{MANAGER}/probations/{world['probation']}/tasks/batch",
+        data={"payload": payload if payload is not None else json.dumps({"tasks": list(tasks)})},
+        files=[("reference_files", (n, d, "application/octet-stream")) for n, d in references],
+    )
+
+
+async def _count(session_factory, sql):
+    async with session_factory() as session:
+        return await session.scalar(text(sql))
+
+
+async def test_batch_attaches_linked_references_with_one_email(api, world, session_factory):
+    later = _today() + timedelta(days=1)
+    response = await batch(
+        api,
+        world,
+        _item("Đọc tài liệu", days=3, refs=[0]),
+        _item("Viết API", days=6, refs=[0, 1], starts_on=later),
+        _item("Tổng kết", days=8),
     )
     assert response.status_code == 201, response.text
-    items = response.json()["items"]
-    assert [item["title"] for item in items] == ["Task A", "Task B"]
-    assert items[0]["description"] == (
-        "Làm Task A\n\nTiêu chí nghiệm thu:\n- Tiêu chí 1\n- Tiêu chí 2"
+    read, write, wrap = response.json()["items"]
+    assert [a["file_name"] for a in read["attachments"]] == ["api.pdf"]
+    assert [a["file_name"] for a in write["attachments"]] == ["api.pdf", "quy-uoc.docx"]
+    assert wrap["attachments"] == []
+    assert write["starts_on"] == later.isoformat()
+    assert "Tiêu chí nghiệm thu:\n- Có báo cáo" in read["description"]
+    # Mỗi tài liệu được quét một lần, lưu một bản cho mỗi task liên kết.
+    assert api.scanner.scanned == 2
+    assert len(api.storage.blobs) == 3
+
+    path = f"{TRAINEE}/probation-tasks/{write['id']}/attachments"
+    download = await api(as_trainee(world), "GET", f"{path}/1")
+    assert (download.status_code, download.content) == (200, STYLE_DOCX)
+    removed = await api(
+        as_manager(world), "DELETE", f"{MANAGER}/probation-tasks/{read['id']}/attachments/0"
     )
-    [email] = await outbox_rows(session_factory, "PROBATION_PLAN_ASSIGNED")
-    assert email.to_email == world["trainee_email"]
-    assert "2 task" in email.subject
-    lines = json.loads(email.body.removeprefix(QUEUED_PREFIX))["redacted"]["text"].splitlines()
-    assert any(line.startswith("- Task A, hạn ") for line in lines)
-    assert any(line.startswith("- Task B, hạn ") for line in lines)
+    assert removed.status_code == 200
+    assert (await api(as_trainee(world), "GET", f"{path}/0")).content == GUIDE_PDF
+
+    [mail] = await outbox_rows(session_factory, "PROBATION_PLAN_ASSIGNED")
+    assert mail.to_email == world["trainee_email"]
+    body = json.loads(mail.body.removeprefix(QUEUED_PREFIX))["redacted"]["text"]
+    assert "3 task" in body
+    assert "- Đọc tài liệu: bắt đầu " in body
     assert await outbox_rows(session_factory, "PROBATION_TASK_ASSIGNED") == []
-    async with session_factory() as session:
-        audits = await session.scalar(
-            text("SELECT count(*) FROM audit_events WHERE action='probation.task_created'")
-        )
-    assert audits == 2
-
-
-async def test_batch_is_all_or_nothing(api, world, session_factory):
-    response = await api(
-        as_manager(world),
-        "POST",
-        f"/probations/{world['probation']}/tasks/batch",
-        json=_batch(_item("Task hợp lệ"), _item("Task quá hạn", days=-2)),
+    created = await _count(
+        session_factory, "SELECT count(*) FROM audit_events WHERE action='probation.task_created'"
     )
-    assert (response.status_code, response.json()["error"]["code"]) == (422, "invalid_task")
+    assert created == 3
+
+
+async def test_batch_is_all_or_nothing_and_cleans_up_files(api, world, session_factory):
+    response = await batch(api, world, _item("Hợp lệ", refs=[0]), _item("Quá khứ", days=-1))
+    assert _code(response) == (422, "invalid_task")
     assert response.json()["error"]["message"].startswith("Task 2:")
-    async with session_factory() as session:
-        count = await session.scalar(
-            text("SELECT count(*) FROM probation_tasks WHERE probation_id=:p"),
-            {"p": world["probation"]},
-        )
-    assert count == 0
-    assert await outbox_rows(session_factory, "PROBATION_PLAN_ASSIGNED") == []
+    assert api.scanner.scanned == 0
+
+    missing = await batch(api, world, _item("Thiếu tệp", refs=[2]))
+    assert _code(missing) == (422, "invalid_task")
+    assert missing.json()["error"]["message"].startswith("Task 1:")
+    api.scanner.verdict = ScanVerdict.INFECTED
+    infected = await batch(api, world, _item("Có tệp", refs=[1]))
+    assert _code(infected) == (422, "file_infected")
+    assert infected.json()["error"]["message"].startswith("quy-uoc.docx")
+    api.scanner.verdict = ScanVerdict.CLEAN
+
+    api.storage.fail = True
+    assert (await batch(api, world, _item("Kho lỗi", refs=[0]))).status_code == 503
+    api.storage.fail = False
+    assert api.storage.blobs == {}
+    assert await _count(session_factory, "SELECT count(*) FROM probation_tasks") == 0
 
 
 async def test_batch_validation_and_access(api, world):
-    path = f"/probations/{world['probation']}/tasks/batch"
-    assert (await api(as_manager(world), "POST", path, json=_batch())).status_code == 422
-    too_many = _batch(*[_item(f"T{i}") for i in range(21)])
-    assert (await api(as_manager(world), "POST", path, json=too_many)).status_code == 422
-    long = _item("Dài")
-    long["description"] = "x" * 4990
-    refused = await api(as_manager(world), "POST", path, json=_batch(long))
-    assert (refused.status_code, refused.json()["error"]["code"]) == (422, "invalid_task")
+    yesterday = _today() - timedelta(days=1)
+    assert (await batch(api, world)).status_code == 422
+    assert (await batch(api, world, *[_item(f"T{i}") for i in range(31)])).status_code == 422
+    assert (await batch(api, world, _item("Lặp", refs=[0, 0]))).status_code == 422
+    past = await batch(api, world, _item("Bắt đầu hôm qua", starts_on=yesterday))
+    assert _code(past) == (422, "invalid_task")
+    assert (await batch(api, world, payload="không phải JSON")).status_code == 422
     other = principal(world["other_manager"], "DEPT_MANAGER")
-    assert (await api(other, "POST", path, json=_batch(_item("X")))).status_code == 404
+    assert (await batch(api, world, _item("Khác"), who=other)).status_code == 404
+    assert (await batch(api, world, _item("NV"), who=as_trainee(world))).status_code == 403
+    assert api.storage.blobs == {}

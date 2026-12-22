@@ -38,6 +38,52 @@ function renderPage(extra: Record<string, FlowHandler>) {
 }
 
 describe("Nhiệm vụ thử việc của nhân viên", () => {
+  it("shows a calendar and colors reviewed tasks green when passed and red when failed", async () => {
+    const user = userEvent.setup();
+    renderPage({
+      [GET]: () =>
+        jsonResponse(
+          probationJson({
+            tasks: [
+              taskJson({
+                id: 31,
+                title: "Đọc tài liệu",
+                starts_on: "2026-12-14",
+                due_at: "2026-12-15T10:00:00Z",
+                attachments: [{ index: 0, file_name: "huong-dan-api.pdf", size_bytes: 3, mime_type: "application/pdf" }],
+                submission: submissionJson({ result: "PASS", review_comment: "Tóm tắt rõ ràng" }),
+              }),
+              taskJson({
+                id: 32,
+                title: "Sửa lỗi",
+                starts_on: "2026-12-15",
+                due_at: "2026-12-16T10:00:00Z",
+                submission: submissionJson({ result: "FAIL", review_comment: "Thiếu test" }),
+              }),
+            ],
+          }),
+        ),
+    });
+    const calendar = await screen.findByRole("region", { name: "Lịch task" });
+    let month = within(calendar).getByRole("heading").textContent;
+    // Mở về tháng có task (lịch mở theo hôm nay, nằm trong đợt 01/12/2026 – 29/01/2027).
+    while (month !== "Tháng 12/2026") {
+      await user.click(within(calendar).getByRole("button", { name: "Tháng trước" }));
+      month = within(calendar).getByRole("heading").textContent;
+    }
+    await user.click(within(calendar).getByRole("button", { name: "15/12/2026, có task" }));
+    const day = screen.getByRole("region", { name: "Task ngày 15/12/2026" });
+    const passed = within(day).getByRole("heading", { name: "Đọc tài liệu" }).closest("div.p-6")!;
+    const failed = within(day).getByRole("heading", { name: "Sửa lỗi" }).closest("div.p-6")!;
+    expect(passed.className).toContain("border-l-emerald-500");
+    expect(failed.className).toContain("border-l-rose-500");
+    expect(within(passed as HTMLElement).getByText("Đạt")).toBeInTheDocument();
+    expect(within(passed as HTMLElement).getByText(/Tóm tắt rõ ràng/)).toBeInTheDocument();
+    expect(within(passed as HTMLElement).getByText(/huong-dan-api.pdf/)).toBeInTheDocument();
+    expect(within(failed as HTMLElement).getByText("Không đạt")).toBeInTheDocument();
+    expect(within(passed as HTMLElement).getByText(/Bắt đầu 14\/12\/2026 · Hạn nộp: 17:00 15\/12/)).toBeInTheDocument();
+  });
+
   it("requires a link or file, then submits both as multipart", async () => {
     const user = userEvent.setup();
     let submitted = false;

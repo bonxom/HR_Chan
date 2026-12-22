@@ -4,9 +4,12 @@ Ownership (manager_id / trainee_id of the probation) is checked in the service; 
 manager's or trainee's probation answers 404 so its existence is not revealed.
 """
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from app.core.adapters import get_llm, get_probation_scanner, get_probation_storage
 from app.core.security import Principal, SettingsDep, require_role
@@ -88,6 +91,10 @@ async def create_task(
     )
 
 
+async def _upload(file: UploadFile) -> tuple[str, bytes]:
+    return files.clean_file_name(file.filename), await file.read(files.MAX_FILE_BYTES + 1)
+
+
 @router.post("/manager/probations/{probation_id}/plan-draft", response_model=PlanDraftOut)
 async def draft_plan(
     probation_id: Id,
@@ -95,25 +102,49 @@ async def draft_plan(
     session: SessionDep,
     settings: SettingsDep,
     response: Response,
+    scanner: Scanner,
+    deadline: Annotated[date, Form()],
+    plan_file: Annotated[UploadFile, File()],
+    reference_files: Annotated[list[UploadFile] | None, File()] = None,
     llm=Depends(get_llm),  # noqa: B008
 ):
-    # Bản nháp không lưu: quản lý chỉnh sửa trên màn hình rồi giao qua /tasks/batch.
+    # Bản nháp và tệp không được lưu: quản lý chỉnh sửa rồi giao qua /tasks/batch.
     response.headers["Cache-Control"] = NO_STORE
     return await ProbationPlanService(session, settings, llm).draft(
-        probation_id, principal.account_id
+        probation_id,
+        principal.account_id,
+        deadline=deadline,
+        plan_file=await _upload(plan_file),
+        reference_files=[await _upload(file) for file in reference_files or []],
+        scanner=scanner,
     )
 
 
 @router.post("/manager/probations/{probation_id}/tasks/batch", status_code=201)
 async def create_tasks(
     probation_id: Id,
-    payload: BatchTasksIn,
     principal: ManagerPrincipal,
     session: SessionDep,
     settings: SettingsDep,
+    storage: Storage,
+    scanner: Scanner,
+    payload: Annotated[str, Form(max_length=200_000)],
+    reference_files: Annotated[list[UploadFile] | None, File()] = None,
 ):
+    try:
+        body = BatchTasksIn.model_validate_json(payload)
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_context=False, include_input=False)
+        raise RequestValidationError(
+            [{**error, "loc": ("body", "payload", *error["loc"])} for error in errors]
+        ) from None
     return await ProbationTaskService(session, settings).create_tasks(
-        probation_id, principal.account_id, payload.tasks
+        probation_id,
+        principal.account_id,
+        body.tasks,
+        [await _upload(file) for file in reference_files or []],
+        storage=storage,
+        scanner=scanner,
     )
 
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck, Clock, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
+import { FileDropzone } from "@/shared/components/ui/FileDropzone";
 import { Input, Textarea } from "@/shared/components/ui/Input";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
@@ -28,6 +29,7 @@ import {
   TaskStatusBadge,
   formatDate,
   formatDateTime,
+  companyToday,
   fromLocalInput,
   toLocalInput,
 } from "./ProbationParts";
@@ -40,6 +42,7 @@ type Dialog =
   | { kind: "review"; task: ProbationTask }
   | { kind: "conclude" }
   | { kind: "plan" }
+  | { kind: "attach"; task: ProbationTask }
   | null;
 
 const LIST_KEY = ["manager-probations"];
@@ -131,12 +134,8 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
   const ongoing = probation.status === "ONGOING";
 
   const attachmentMutation = useMutation({
-    mutationFn: (input: { task: ProbationTask; file?: File; attachment?: Attachment }) =>
-      authorized((token) =>
-        input.file
-          ? addAttachment(token, input.task.id, input.file)
-          : removeAttachment(token, input.task.id, input.attachment!.index),
-      ),
+    mutationFn: (input: { task: ProbationTask; attachment: Attachment }) =>
+      authorized((token) => removeAttachment(token, input.task.id, input.attachment.index)),
     retry: false,
     onSuccess: () => onChanged(),
     onError: (failure) => {
@@ -208,7 +207,8 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
             </div>
             {task.description && <p className="text-xs text-slate-600 whitespace-pre-line">{task.description}</p>}
             <p className="flex items-center gap-1.5 text-xs text-slate-700">
-              <Clock className="w-3.5 h-3.5 text-slate-400" /> Hạn nộp: {formatDateTime(task.dueAt)}
+              <Clock className="w-3.5 h-3.5 text-slate-400" /> Bắt đầu {formatDate(task.startsOn)} · Hạn nộp:{" "}
+              {formatDateTime(task.dueAt)}
             </p>
             <AttachmentList
               role="manager"
@@ -219,20 +219,15 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
             {ongoing && (
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
                 {editable && task.attachments.length < 5 && (
-                  <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 cursor-pointer border border-slate-300 rounded-lg px-3 py-1.5">
-                    <Upload className="w-3.5 h-3.5" /> Đính kèm tệp
-                    <input
-                      type="file"
-                      accept={ACCEPTED_FILES}
-                      className="sr-only"
-                      aria-label={`Đính kèm tệp cho ${task.title}`}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (file) attachmentMutation.mutate({ task, file });
-                      }}
-                    />
-                  </label>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Upload className="w-3.5 h-3.5" />}
+                    aria-label={`Đính kèm tệp cho ${task.title}`}
+                    onClick={() => setDialog({ kind: "attach", task })}
+                  >
+                    Đính kèm tệp
+                  </Button>
                 )}
                 {editable && (
                   <Button size="sm" variant="outline" leftIcon={<Pencil className="w-3.5 h-3.5" />} onClick={() => setDialog({ kind: "task", task })}>
@@ -264,6 +259,9 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
       {dialog?.kind === "review" && (
         <ReviewDialog task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
       )}
+      {dialog?.kind === "attach" && (
+        <AttachDialog task={dialog.task} onClose={() => setDialog(null)} onSaved={onChanged} />
+      )}
       {dialog?.kind === "plan" && (
         <PlanDraftDialog probation={probation} onClose={() => setDialog(null)} onSaved={onChanged} />
       )}
@@ -271,6 +269,38 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
         <ConcludeDialog probation={probation} onClose={() => setDialog(null)} onSaved={onChanged} />
       )}
     </div>
+  );
+}
+
+function AttachDialog({ task, ...props }: DialogProps & { task: ProbationTask }) {
+  const [file, setFile] = useState<File | null>(null);
+  const { error, setError, mutation } = useSave(
+    (token) => addAttachment(token, task.id, file!),
+    props,
+    "Đã đính kèm tệp cho task.",
+  );
+  const save = () => {
+    if (!file) return setError("Vui lòng chọn tệp cần đính kèm.");
+    if (file.size > 10 * 1024 * 1024) return setError("Tệp vượt quá dung lượng tối đa 10 MB.");
+    setError(null);
+    mutation.mutate();
+  };
+  return (
+    <Modal isOpen onClose={props.onClose} title="Đính kèm tệp" subtitle={task.title}>
+      <div className="space-y-4">
+        <FileDropzone
+          id="task-attachment"
+          label="Tệp đính kèm *"
+          hint={`PDF, DOCX, XLSX, PPTX, PNG, JPEG, ZIP; tối đa 10 MB. Còn ${5 - task.attachments.length}/5 chỗ.`}
+          accept={ACCEPTED_FILES}
+          files={file ? [file] : []}
+          onChange={(chosen) => setFile(chosen[0] ?? null)}
+          disabled={mutation.isPending}
+        />
+        <ErrorText error={error} />
+        <DialogActions onClose={props.onClose} onConfirm={save} label="Tải lên" pending={mutation.isPending} />
+      </div>
+    </Modal>
   );
 }
 
@@ -322,8 +352,14 @@ function useSave<T>(run: (token: string) => Promise<T>, { onClose, onSaved }: Di
 function TaskDialog({ probation, task, ...props }: DialogProps & { probation: ProbationDetail; task: ProbationTask | null }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
+  const [startsOn, setStartsOn] = useState(task?.startsOn ?? companyToday());
   const [dueAt, setDueAt] = useState(task ? toLocalInput(task.dueAt) : "");
-  const input = { title: title.trim(), description: description.trim(), dueAt: dueAt ? fromLocalInput(dueAt) : "" };
+  const input = {
+    title: title.trim(),
+    description: description.trim(),
+    startsOn,
+    dueAt: dueAt ? fromLocalInput(dueAt) : "",
+  };
   const { error, setError, mutation } = useSave(
     (token) =>
       task ? updateTask(token, task.id, input, task.version) : createTask(token, probation.id, input),
@@ -332,7 +368,9 @@ function TaskDialog({ probation, task, ...props }: DialogProps & { probation: Pr
   );
   const save = () => {
     if (!input.title) return setError("Vui lòng nhập tiêu đề task.");
+    if (!startsOn) return setError("Vui lòng chọn ngày bắt đầu.");
     if (!dueAt) return setError("Vui lòng chọn hạn nộp.");
+    if (startsOn > dueAt.slice(0, 10)) return setError("Ngày bắt đầu không được sau hạn nộp.");
     setError(null);
     mutation.mutate();
   };
@@ -341,6 +379,13 @@ function TaskDialog({ probation, task, ...props }: DialogProps & { probation: Pr
       <div className="space-y-4">
         <Input label="Tiêu đề task *" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         <Textarea label="Mô tả yêu cầu" value={description} maxLength={5000} onChange={(e) => setDescription(e.target.value)} />
+        <Input
+          label="Ngày bắt đầu *"
+          type="date"
+          value={startsOn}
+          max={probation.endDate}
+          onChange={(e) => setStartsOn(e.target.value)}
+        />
         <Input
           label={`Hạn nộp * (giờ Việt Nam, không sau ${formatDate(probation.endDate)})`}
           type="datetime-local"

@@ -3,6 +3,7 @@ import type {
   ConclusionResult,
   PlanDraft,
   PlanDraftJson,
+  PlanFilesInput,
   PlanTaskInput,
   Probation,
   ProbationDetail,
@@ -35,6 +36,7 @@ export function mapTask(data: TaskJson): ProbationTask {
     title: data.title,
     description: data.description,
     dueAt: data.due_at,
+    startsOn: data.starts_on,
     createdAt: data.created_at,
     version: data.version,
     attachments: data.attachments.map((a) => ({
@@ -108,7 +110,12 @@ export async function getManagerProbation(token: string, probationId: number): P
 }
 
 function taskBody(input: TaskInput) {
-  return { title: input.title, description: input.description || null, due_at: input.dueAt };
+  return {
+    title: input.title,
+    description: input.description || null,
+    due_at: input.dueAt,
+    ...(input.startsOn ? { starts_on: input.startsOn } : {}),
+  };
 }
 
 export async function createTask(token: string, probationId: number, input: TaskInput): Promise<ProbationTask> {
@@ -124,49 +131,64 @@ export async function createTask(token: string, probationId: number, input: Task
 export function mapPlanDraft(data: PlanDraftJson): PlanDraft {
   return {
     probationId: data.probation_id,
-    phases: data.phases.map((phase) => ({
-      key: phase.key,
-      label: phase.label,
-      startsOn: phase.starts_on,
-      endsOn: phase.ends_on,
-      tasks: phase.tasks.map((task) => ({
-        title: task.title,
-        description: task.description,
-        acceptanceCriteria: task.acceptance_criteria,
-        focusArea: task.focus_area,
-        dueAt: task.due_at,
-      })),
+    firstDay: data.first_day,
+    deadline: data.deadline,
+    tasks: data.tasks.map((task) => ({
+      title: task.title,
+      description: task.description,
+      acceptanceCriteria: task.acceptance_criteria,
+      startsOn: task.starts_on,
+      dueAt: task.due_at,
+      referenceIndexes: task.reference_indexes,
     })),
-    focusAreas: data.focus_areas,
-    focusAvailable: data.focus_available,
+    files: data.files,
+    truncated: data.truncated,
     model: data.model,
     generatedAt: data.generated_at,
   };
 }
 
-/** Ask the agent for a phased plan; the draft is not stored. */
-export async function draftPlan(token: string, probationId: number): Promise<PlanDraft> {
+/** Ask the agent for a plan from the manager's files; nothing is stored. */
+export async function draftPlan(token: string, probationId: number, input: PlanFilesInput): Promise<PlanDraft> {
+  const form = new FormData();
+  form.append("deadline", input.deadline);
+  form.append("plan_file", input.planFile);
+  input.referenceFiles.forEach((file) => form.append("reference_files", file));
   return mapPlanDraft(
     await apiRequest<PlanDraftJson>(`${MANAGER}/probations/${probationId}/plan-draft`, {
       method: "POST",
       accessToken: token,
+      body: form,
     }),
   );
 }
 
-/** Assign the approved tasks together: all or none, one email to the trainee. */
-export async function assignPlan(token: string, probationId: number, tasks: PlanTaskInput[]): Promise<ProbationTask[]> {
-  const data = await apiRequest<{ items: TaskJson[] }>(`${MANAGER}/probations/${probationId}/tasks/batch`, {
-    method: "POST",
-    accessToken: token,
-    body: {
+/** Assign the approved tasks together (all or none); linked references become attachments. */
+export async function assignPlan(
+  token: string,
+  probationId: number,
+  tasks: PlanTaskInput[],
+  referenceFiles: File[],
+): Promise<ProbationTask[]> {
+  const form = new FormData();
+  form.append(
+    "payload",
+    JSON.stringify({
       tasks: tasks.map((task) => ({
         title: task.title,
         description: task.description || null,
         acceptance_criteria: task.acceptanceCriteria,
+        starts_on: task.startsOn,
         due_at: task.dueAt,
+        reference_indexes: task.referenceIndexes,
       })),
-    },
+    }),
+  );
+  referenceFiles.forEach((file) => form.append("reference_files", file));
+  const data = await apiRequest<{ items: TaskJson[] }>(`${MANAGER}/probations/${probationId}/tasks/batch`, {
+    method: "POST",
+    accessToken: token,
+    body: form,
   });
   return data.items.map(mapTask);
 }

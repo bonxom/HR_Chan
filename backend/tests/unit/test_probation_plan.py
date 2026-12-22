@@ -1,4 +1,4 @@
-"""Probation plan agent: phase windows, due times, context, normalization and composition."""
+"""Probation plan agent: scheduling, document budget, context and normalization."""
 
 from datetime import date, datetime
 
@@ -6,249 +6,182 @@ import pytest
 
 from app.core.interview_scheduler import COMPANY_TZ
 from app.modules.probation.plan_service import (
-    PhaseWindow,
+    DocumentText,
     PlanInvalid,
     build_plan_context,
     compose_description,
+    first_schedulable_day,
+    fit_documents,
     normalize_plan,
-    phase_windows,
-    suggested_due,
+    schedule,
 )
 
-START = date(2027, 1, 4)  # Thứ Hai
+# Thứ Sáu 15/01/2027 là ngày nghỉ trong các ví dụ dưới đây.
+HOLIDAYS = frozenset({date(2027, 1, 15)})
 
 
-def _keys(windows):
-    return [(w.key, w.starts_on, w.ends_on) for w in windows]
+def _now(day, hour):
+    return datetime(2027, 1, day, hour, tzinfo=COMPANY_TZ)
 
 
-def test_sixty_day_probation_has_three_windows():
-    end = date(2027, 3, 4)  # 60 ngày tính cả hai đầu
-    windows = phase_windows(START, end, today=START)
-    assert _keys(windows) == [
-        ("week_1_2", date(2027, 1, 4), date(2027, 1, 17)),
-        ("month_1", date(2027, 1, 18), date(2027, 2, 2)),
-        ("month_2", date(2027, 2, 3), date(2027, 3, 4)),
-    ]
-    assert [w.label for w in windows] == ["Tuần 1–2", "Tháng 1", "Tháng 2"]
+def test_first_day_is_today_before_five_pm_on_a_working_day():
+    assert first_schedulable_day(_now(13, 9), HOLIDAYS) == date(2027, 1, 13)
 
 
-def test_short_probation_clips_and_drops_windows():
-    assert _keys(phase_windows(START, date(2027, 1, 10), today=START)) == [
-        ("week_1_2", date(2027, 1, 4), date(2027, 1, 10)),
-    ]
-    assert _keys(phase_windows(START, date(2027, 1, 24), today=START)) == [
-        ("week_1_2", date(2027, 1, 4), date(2027, 1, 17)),
-        ("month_1", date(2027, 1, 18), date(2027, 1, 24)),
-    ]
+def test_first_day_moves_after_five_pm_weekends_and_holidays():
+    assert first_schedulable_day(_now(13, 17), HOLIDAYS) == date(2027, 1, 14)
+    assert first_schedulable_day(_now(14, 18), HOLIDAYS) == date(2027, 1, 18)  # bỏ 15, 16, 17
+    assert first_schedulable_day(_now(16, 9), HOLIDAYS) == date(2027, 1, 18)
 
 
-def test_long_probation_keeps_month_two_until_the_end():
-    windows = phase_windows(START, date(2027, 4, 3), today=START)
-    assert windows[-1] == PhaseWindow("month_2", "Tháng 2", date(2027, 2, 3), date(2027, 4, 3))
-
-
-def test_past_windows_are_dropped():
-    windows = phase_windows(START, date(2027, 3, 4), today=date(2027, 1, 20))
-    assert [w.key for w in windows] == ["month_1", "month_2"]
-    assert phase_windows(START, date(2027, 3, 4), today=date(2027, 3, 5)) == []
-
-
-def _at(day, hour=17):
-    return datetime(day.year, day.month, day.day, hour, tzinfo=COMPANY_TZ)
-
-
-def test_due_is_last_working_day_of_window_at_five_pm():
-    window = PhaseWindow("week_1_2", "Tuần 1–2", date(2027, 1, 4), date(2027, 1, 17))
-    now = _at(date(2027, 1, 4), 9)
-    # 17/01 là Chủ Nhật, 15/01 (Thứ Sáu) là ngày nghỉ lễ → Thứ Năm 14/01.
-    due = suggested_due(window, now=now, end_date=date(2027, 3, 4), holidays={date(2027, 1, 15)})
-    assert due == _at(date(2027, 1, 14))
-
-
-def test_due_moves_to_next_working_day_when_already_past():
-    window = PhaseWindow("week_1_2", "Tuần 1–2", date(2027, 1, 4), date(2027, 1, 8))
-    now = _at(date(2027, 1, 8), 18)  # đã quá 17:00 ngày cuối giai đoạn
-    due = suggested_due(window, now=now, end_date=date(2027, 3, 4), holidays=set())
-    assert due == _at(date(2027, 1, 11))
-
-
-def test_due_never_after_probation_end():
-    window = PhaseWindow("month_2", "Tháng 2", date(2027, 2, 3), date(2027, 3, 4))
-    now = _at(date(2027, 3, 4), 18)
-    due = suggested_due(window, now=now, end_date=date(2027, 3, 4), holidays=set())
-    assert due == _at(date(2027, 3, 4))
-
-
-AI_RESULT = {
-    "model": "m",
-    "scored_at": "2026-12-01T00:00:00Z",
-    "criteria_set_id": 1,
-    "criteria_version_no": 1,
-    "job_threshold": 60,
-    "recommendation": "CONSIDER",
-    "reason_codes": [],
-    "criteria": [
-        {
-            "criterion_id": 1,
-            "name": "Python",
-            "description": "Lập trình Python",
-            "weight": 50,
-            "is_mandatory": True,
-            "min_score": None,
-            "score": 85,
-            "contribution": 42.5,
-            "explanation": "Tốt",
-            "evidence_quote": "5 năm Python",
-            "meets_mandatory": True,
-        },
-        {
-            "criterion_id": 2,
-            "name": "Docker",
-            "description": "Triển khai container",
-            "weight": 50,
-            "is_mandatory": False,
-            "min_score": None,
-            "score": 40,
-            "contribution": 20,
-            "explanation": "Nguyễn Văn Ứng Viên chưa nêu kinh nghiệm Docker",
-            "evidence_quote": None,
-            "meets_mandatory": None,
-        },
-    ],
-}
-
-
-def _context(ai_result=AI_RESULT, interviews=None):
-    windows = phase_windows(START, date(2027, 3, 4), today=START)
-    return build_plan_context(
-        job=dict(
-            title="Lập trình viên Backend",
-            description="Xây API",
-            requirements="Python, Docker",
-            department="Phòng Kỹ thuật",
-        ),
-        windows=windows,
-        start_date=START,
-        end_date=date(2027, 3, 4),
-        ai_result=ai_result,
-        interviews=interviews or [],
-        pii=["Nguyễn Văn Ứng Viên", "uv@example.com", "0912345678"],
+def _schedule(start, due):
+    return schedule(
+        start, due, first_day=date(2027, 1, 13), deadline=date(2027, 1, 29), holidays=HOLIDAYS
     )
 
 
-def test_context_collects_points_to_develop_and_scrubs_pii():
-    interviews = [
-        {
-            "ratings": [{"name": "SQL", "rating": 2}, {"name": "Giao tiếp", "rating": 5}],
-            "comment": "Anh Ứng Viên cần học thêm SQL, email uv@example.com",
-        }
+def test_schedule_keeps_working_days_inside_the_window():
+    assert _schedule(date(2027, 1, 13), date(2027, 1, 14)) == (date(2027, 1, 13), date(2027, 1, 14))
+
+
+def test_schedule_clamps_to_the_first_day_and_the_deadline():
+    assert _schedule(date(2027, 1, 1), date(2027, 2, 20)) == (date(2027, 1, 13), date(2027, 1, 29))
+
+
+def test_schedule_moves_start_forward_and_due_back_to_working_days():
+    # Bắt đầu thứ Bảy 16 → thứ Hai 18; hạn thứ Sáu nghỉ 15 → thứ Năm 14 < bắt đầu → bằng bắt đầu.
+    assert _schedule(date(2027, 1, 16), date(2027, 1, 15)) == (date(2027, 1, 18), date(2027, 1, 18))
+    # Hạn Chủ nhật 24 → thứ Sáu 22.
+    assert _schedule(date(2027, 1, 18), date(2027, 1, 24)) == (date(2027, 1, 18), date(2027, 1, 22))
+
+
+def test_schedule_start_falls_back_when_no_working_day_is_left_before_the_deadline():
+    result = schedule(
+        date(2027, 1, 16),
+        date(2027, 1, 17),
+        first_day=date(2027, 1, 13),
+        deadline=date(2027, 1, 17),
+        holidays=HOLIDAYS,
+    )
+    assert result == (date(2027, 1, 14), date(2027, 1, 14))
+
+
+def test_fit_documents_cuts_the_plan_and_shares_the_reference_budget():
+    plan = DocumentText("ke-hoach.pdf", "plan", "p" * 40_000, False)
+    refs = [
+        DocumentText("a.docx", "reference", "a" * 20_000, False),
+        DocumentText("b.pdf", "reference", "b" * 5_000, True),
     ]
-    context, focus = _context(interviews=interviews)
-    assert context["probation"]["duration_days"] == 60
-    assert [p["key"] for p in context["probation"]["phases"]] == ["week_1_2", "month_1", "month_2"]
-    names = [item["name"] for item in context["focus_areas"]]
-    assert names == ["Docker", "SQL"]
-    assert context["strong_areas"] == ["Python", "Giao tiếp"]
-    assert context["focus_available"] is True
-    assert [(f["name"], f["source"]) for f in focus] == [
-        ("Docker", "screening"),
-        ("SQL", "interview"),
+    fitted, truncated = fit_documents(plan, refs)
+    assert [len(doc.text) for doc in fitted] == [30_000, 15_000, 5_000]
+    assert [doc.truncated for doc in fitted] == [True, True, True]
+    assert truncated is True
+
+    fitted, truncated = fit_documents(DocumentText("k.pdf", "plan", "ngắn", False), [])
+    assert [doc.text for doc in fitted] == ["ngắn"]
+    assert truncated is False
+
+
+def test_context_holds_documents_and_dates_and_scrubs_the_trainee():
+    documents = [
+        DocumentText("ke-hoach.pdf", "plan", "Kế hoạch cho Lê Thử Việc (le@example.com)", False),
+        DocumentText("api.pdf", "reference", "Tài liệu API nội bộ", False),
     ]
+    context = build_plan_context(
+        today=date(2027, 1, 13),
+        first_day=date(2027, 1, 13),
+        deadline=date(2027, 1, 19),
+        end_date=date(2027, 2, 12),
+        holidays=HOLIDAYS,
+        documents=documents,
+        pii=["Lê Thử Việc", "le@example.com"],
+    )
+    assert context["schedule"] == {
+        "today": "2027-01-13",
+        "first_day": "2027-01-13",
+        "deadline": "2027-01-19",
+        "probation_end": "2027-02-12",
+        "working_days": ["2027-01-13", "2027-01-14", "2027-01-18", "2027-01-19"],
+    }
+    assert context["plan"]["name"] == "ke-hoach.pdf"
+    assert context["references"] == [{"index": 0, "name": "api.pdf", "text": "Tài liệu API nội bộ"}]
     flat = str(context)
-    assert "Nguyễn Văn Ứng Viên" not in flat
-    assert "uv@example.com" not in flat
-    assert "cần học thêm SQL" in flat
+    assert "Lê Thử Việc" not in flat
+    assert "le@example.com" not in flat
+    assert "Kế hoạch cho" in flat
 
 
-def test_context_without_recruitment_data_still_works():
-    context, focus = _context(ai_result=None)
-    assert context["focus_areas"] == []
-    assert context["focus_available"] is False
-    assert focus == []
-    assert context["job"]["title"] == "Lập trình viên Backend"
-
-
-def test_area_found_weak_in_any_round_is_not_also_strong():
-    interviews = [
-        {
-            "ratings": [{"name": "Python", "rating": 2}, {"name": "Docker", "rating": 5}],
-            "comment": None,
-        }
-    ]
-    context, _ = _context(interviews=interviews)
-    assert [item["name"] for item in context["focus_areas"]] == ["Docker", "Python"]
-    assert context["strong_areas"] == []
-
-
-def test_good_results_without_weak_points_count_as_available():
-    interviews = [{"ratings": [{"name": "SQL", "rating": 5}], "comment": None}]
-    context, focus = _context(ai_result=None, interviews=interviews)
-    assert focus == []
-    assert context["focus_available"] is True
-
-
-def test_long_comment_is_scrubbed_before_it_is_cut():
-    comment = "x" * 990 + " uv@example.com"
-    context, _ = _context(interviews=[{"ratings": [], "comment": comment}])
-    [sent] = context["interviewer_comments"]
-    assert "uv@" not in sent
-    assert len(sent) <= 1000
-
-
-def _task(n=1, **extra):
+def _task(title="Task", start="2027-01-13", due="2027-01-14", **extra):
     return {
-        "title": f"Task {n}",
+        "title": title,
         "description": "Mô tả",
         "acceptance_criteria": ["Tiêu chí"],
+        "start_date": start,
+        "due_date": due,
         **extra,
     }
 
 
-def test_normalize_trims_and_keeps_requested_phases():
+def _normalize(raw, reference_count=2):
+    return normalize_plan(
+        raw,
+        reference_count=reference_count,
+        first_day=date(2027, 1, 13),
+        deadline=date(2027, 1, 29),
+        holidays=HOLIDAYS,
+    )
+
+
+def test_normalize_schedules_trims_sorts_and_filters_references():
     raw = {
-        "week_1_2": [_task(i) for i in range(8)],
-        "month_1": [
+        "tasks": [
+            _task("Sau", start="2027-01-20", due="2027-01-24", reference_indexes=[1, 1, 5, -1]),
             _task(
-                title="x" * 300,
-                description="d" * 2000,
-                acceptance_criteria=["c" * 400] + [f"k{i}" for i in range(9)],
-                focus_area="Docker",
-            )
-        ],
-        "month_2": [_task()],
+                "  " + "T" * 250,
+                start="2027-01-13",
+                due="2027-01-13",
+                description="D" * 2000,
+                acceptance_criteria=["  ", *[f"c{i}" for i in range(7)]],
+                reference_indexes=[0],
+            ),
+        ]
     }
-    plan = normalize_plan(raw, ["week_1_2", "month_1"])
-    assert set(plan) == {"week_1_2", "month_1"}
-    assert len(plan["week_1_2"]) == 5
-    task = plan["month_1"][0]
-    assert len(task["title"]) == 200
-    assert len(task["description"]) == 1500
-    assert len(task["acceptance_criteria"]) == 5
-    assert len(task["acceptance_criteria"][0]) == 300
-    assert task["focus_area"] == "Docker"
+    first, second = _normalize(raw)
+    assert first["title"] == "T" * 200
+    assert len(first["description"]) == 1500
+    assert first["acceptance_criteria"] == [f"c{i}" for i in range(5)]
+    assert (first["starts_on"], first["due_on"]) == (date(2027, 1, 13), date(2027, 1, 13))
+    assert first["reference_indexes"] == [0]
+    assert second["title"] == "Sau"
+    assert (second["starts_on"], second["due_on"]) == (date(2027, 1, 20), date(2027, 1, 22))
+    assert second["reference_indexes"] == [1]
+
+
+def test_normalize_skips_unusable_tasks_and_caps_the_count():
+    raw = {"tasks": [_task(acceptance_criteria=["  "]), *[_task(f"T{i}") for i in range(40)]]}
+    tasks = _normalize(raw)
+    assert len(tasks) == 30
+    assert tasks[0]["title"] == "T0"
+    assert tasks[0]["reference_indexes"] == []
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        "không phải JSON object",
-        {"week_1_2": []},
-        {"week_1_2": [{"title": "Thiếu tiêu chí", "description": "x"}]},
-        {"week_1_2": [_task()], "unknown": []},
+        None,
+        {},
+        {"tasks": []},
+        {"tasks": [_task(acceptance_criteria=[" "])]},
+        {"tasks": [_task(start="ngày mai")]},
+        {"tasks": [_task()], "extra": 1},
     ],
 )
 def test_normalize_rejects_invalid_output(raw):
     with pytest.raises(PlanInvalid):
-        normalize_plan(raw, ["week_1_2"])
+        _normalize(raw)
 
 
 def test_compose_description_appends_acceptance_criteria():
-    assert compose_description("Đọc tài liệu", ["Tóm tắt 1 trang", "Trình bày 10 phút"]) == (
-        "Đọc tài liệu\n\nTiêu chí nghiệm thu:\n- Tóm tắt 1 trang\n- Trình bày 10 phút"
-    )
-    assert compose_description("  ", ["Chỉ có tiêu chí"]) == (
-        "Tiêu chí nghiệm thu:\n- Chỉ có tiêu chí"
-    )
-    assert compose_description("Chỉ mô tả", []) == "Chỉ mô tả"
-    assert compose_description(None, []) is None
+    assert compose_description("Làm X", ["A", "B"]) == "Làm X\n\nTiêu chí nghiệm thu:\n- A\n- B"
+    assert compose_description("", ["A"]) == "Tiêu chí nghiệm thu:\n- A"
+    assert compose_description("  ", []) is None

@@ -86,8 +86,8 @@ def content_disposition(file_name: str) -> str:
     return "attachment; filename*=UTF-8''" + quote(file_name)
 
 
-async def store_upload(data: bytes | None, name: str | None, *, storage, scanner) -> StoredFile:
-    """Check, scan and store one uploaded file; raises ``AppError`` with a Vietnamese text."""
+async def check_upload(data: bytes | None, *, scanner) -> str:
+    """Size, type and malware checks of one upload; returns the detected MIME type."""
     if not data:
         raise AppError("Vui lòng chọn tệp", 422, "file_required")
     if len(data) > MAX_FILE_BYTES:
@@ -105,14 +105,24 @@ async def store_upload(data: bytes | None, name: str | None, *, storage, scanner
         raise AppError(
             "Tệp không an toàn (phát hiện mã độc) nên không được nhận.", 422, "file_infected"
         )
+    return mime_type
+
+
+async def store_upload(data: bytes | None, name: str | None, *, storage, scanner) -> StoredFile:
+    """Check, scan and store one uploaded file; raises ``AppError`` with a Vietnamese text."""
+    mime_type = await check_upload(data, scanner=scanner)
+    key = await put_file(storage, data)
+    return StoredFile(key, clean_file_name(name), len(data), mime_type)
+
+
+async def put_file(storage, data: bytes) -> str:
     try:
-        key = await storage.put(data)
+        return await storage.put(data)
     except (StorageError, OSError):
         logger.error("Probation file store write failed")
         raise AppError(
             "Không lưu được tệp lúc này. Vui lòng thử lại sau.", 503, "files_unavailable"
         ) from None
-    return StoredFile(key, clean_file_name(name), len(data), mime_type)
 
 
 async def read_file(storage, key: str) -> bytes:

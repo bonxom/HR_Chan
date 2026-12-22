@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -78,6 +78,7 @@ describe("Quản lý đợt thử việc", () => {
     await user.click(within(dialog).getByRole("button", { name: "Giao task" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Vui lòng chọn hạn nộp.");
 
+    fireEvent.change(within(dialog).getByLabelText("Ngày bắt đầu *"), { target: { value: "2026-12-18" } });
     await user.type(within(dialog).getByLabelText(/Hạn nộp \*/), "2026-12-20T17:00");
     await user.click(within(dialog).getByRole("button", { name: "Giao task" }));
     await waitFor(() =>
@@ -85,9 +86,40 @@ describe("Quản lý đợt thử việc", () => {
         title: "Viết API báo cáo",
         description: null,
         due_at: "2026-12-20T17:00:00+07:00",
+        starts_on: "2026-12-18",
       }),
     );
     expect(await screen.findByText(/Đã giao task/)).toBeInTheDocument();
+  });
+
+  it("attaches a file from the upload box and shows server errors in the dialog", async () => {
+    const user = userEvent.setup();
+    const detail = probationJson();
+    let attempts = 0;
+    const { calls } = renderPage({
+      [LIST]: () => jsonResponse(listOf(detail)),
+      [DETAIL]: () => jsonResponse(detail),
+      "POST /api/v1/manager/probation-tasks/31/attachments": () => {
+        attempts += 1;
+        if (attempts === 1) return appError(422, "file_infected", "Tệp không an toàn (phát hiện mã độc) nên không được nhận.");
+        return jsonResponse(taskJson({ attachments: [{ index: 0, file_name: "de-bai.pdf", size_bytes: 1, mime_type: "application/pdf" }] }), 201);
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Đính kèm tệp cho Đọc tài liệu kiến trúc" }));
+    const dialog = screen.getByRole("dialog", { name: "Đính kèm tệp" });
+    await user.click(within(dialog).getByRole("button", { name: "Tải lên" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Vui lòng chọn tệp cần đính kèm.");
+
+    await user.upload(within(dialog).getByLabelText("Tệp đính kèm *"), new File(["x"], "de-bai.pdf"));
+    expect(within(dialog).getByText("de-bai.pdf")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Tải lên" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Tệp không an toàn");
+
+    await user.click(within(dialog).getByRole("button", { name: "Tải lên" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Đính kèm tệp" })).not.toBeInTheDocument());
+    const form = calls.filter((call) => call.path.endsWith("/attachments")).at(-1)!.form!;
+    expect((form.get("file") as File).name).toBe("de-bai.pdf");
+    expect(await screen.findByText("Đã đính kèm tệp cho task.")).toBeInTheDocument();
   });
 
   it("requires a comment for a FAIL review and shows the conflict message from the server", async () => {

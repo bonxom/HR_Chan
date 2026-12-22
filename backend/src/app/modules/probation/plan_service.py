@@ -1,16 +1,17 @@
-"""Probation plan agent: a phased onboarding plan the manager edits, approves and assigns.
+"""Probation plan agent: a day-by-day plan drafted from the manager's documents.
 
-Step 1 gathers the job, the probation duration and the points to develop from the
-recruitment round (weak screening criteria, low interview ratings and interviewer
-comments). Step 2 asks the LLM for tasks per phase with acceptance criteria. Step 3 is
-the manager's edit and the batch assignment in ``ProbationTaskService.create_tasks``.
+Step 1 reads the plan file, up to three reference files and the completion deadline.
+Step 2 asks the LLM for tasks with a start day, a due day, acceptance criteria and the
+reference files each task relies on. Step 3 is the manager's edit and the batch
+assignment in ``ProbationTaskService.create_tasks``, which attaches those references.
 
-The provider never receives the trainee's name, email or phone; free text is scrubbed.
-Due dates are computed here, never chosen by the LLM.
+The provider never receives the trainee's name or email. Days are corrected here (working
+days inside the deadline); due times are always 17:00 company time.
 """
 
+import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
 from pydantic import ValidationError
@@ -23,17 +24,20 @@ from app.core.pii import scrub_tree
 from app.integrations.llm.metering import ai_call_context
 from app.integrations.llm.screening import ScreeningProviderError
 from app.modules.ai_usage.contracts import CallContext
-from app.modules.applications.screening_contracts import AiResult, ReasonCode
+from app.modules.applications.screening_contracts import ReasonCode
 from app.modules.auth.rate_limits import LimitRule, consume
 from app.modules.auth.tokens import limiter_identifier
-from app.modules.probation import repository
+from app.modules.candidates.documents import DOCX_MIME, PDF_MIME, CvRejected, extract_text
+from app.modules.probation import files, repository
 from app.modules.probation.models import ProbationStatus
 from app.modules.probation.schemas import (
     PLAN_CRITERIA_MAX,
     PLAN_CRITERION_MAX,
     PLAN_DESCRIPTION_MAX,
-    PLAN_FOCUS_MAX,
-    PLAN_TASKS_PER_PHASE,
+    PLAN_PLAN_CHARS,
+    PLAN_REFERENCE_CHARS,
+    PLAN_REFERENCES_MAX,
+    PLAN_TASKS_MAX,
     PLAN_TITLE_MAX,
     LlmPlan,
 )
@@ -47,206 +51,162 @@ from app.modules.probation.task_service import (
 )
 
 __all__ = [
-    "PhaseWindow",
+    "DocumentText",
     "PlanInvalid",
     "ProbationPlanService",
     "build_plan_context",
     "compose_description",
+    "first_schedulable_day",
+    "fit_documents",
     "normalize_plan",
-    "phase_windows",
-    "suggested_due",
+    "schedule",
 ]
 
 logger = logging.getLogger(__name__)
 
 PLAN_LIMIT = LimitRule(max_attempts=10, window_seconds=3600)
-INTERACTIVE_TIMEOUT_SECONDS = 60.0
-WEAK_SCORE = 60
-WEAK_RATING = 3
-FOCUS_MAX = 10
-COMMENT_MAX = 1000
+INTERACTIVE_TIMEOUT_SECONDS = 90.0
 DUE_TIME = time(17, 0)
 
-# (khóa, nhãn, ngày bắt đầu, ngày kết thúc) tính từ ngày 1 của đợt; None = tới hết đợt.
-_PHASES = (
-    ("week_1_2", "Tuần 1–2", 1, 14),
-    ("month_1", "Tháng 1", 15, 30),
-    ("month_2", "Tháng 2", 31, None),
-)
+_UNREADABLE = {
+    "no_text": "không có lớp chữ đọc được (ví dụ bản scan ảnh)",
+    "encrypted": "đang được đặt mật khẩu",
+}
 
 
 @dataclass(frozen=True)
-class PhaseWindow:
-    key: str
-    label: str
-    starts_on: date
-    ends_on: date
+class DocumentText:
+    name: str
+    kind: str  # "plan" | "reference"
+    text: str
+    truncated: bool
 
 
 class PlanInvalid(Exception):
     """Provider output that cannot be turned into a valid plan."""
 
 
-def phase_windows(start_date: date, end_date: date, *, today: date) -> list[PhaseWindow]:
-    """Windows clipped to the probation; windows after the end or already over are dropped."""
-    windows = []
-    for key, label, first, last in _PHASES:
-        starts_on = start_date + timedelta(days=first - 1)
-        ends_on = end_date if last is None else min(start_date + timedelta(days=last - 1), end_date)
-        if starts_on > end_date or ends_on < today:
-            continue
-        windows.append(PhaseWindow(key, label, starts_on, ends_on))
-    return windows
+def first_schedulable_day(now: datetime, holidays) -> date:
+    """Today when it is a working day before 17:00 (UTC+7), otherwise the next working day."""
+    today = company_today(now)
+    if is_working_day(today, holidays) and now.astimezone(COMPANY_TZ).time() < DUE_TIME:
+        return today
+    return next_working_day(today, holidays)
 
 
-def _at_due_time(day: date) -> datetime:
-    return datetime.combine(day, DUE_TIME, tzinfo=COMPANY_TZ)
-
-
-def suggested_due(window: PhaseWindow, *, now: datetime, end_date: date, holidays) -> datetime:
-    """17:00 on the window's last working day; the next working day when that is past."""
-    day = window.ends_on
-    while day > window.starts_on and not is_working_day(day, holidays):
+def _working_day_back(day: date, holidays, floor: date) -> date:
+    while day > floor and not is_working_day(day, holidays):
         day -= timedelta(days=1)
-    if _at_due_time(day) <= now:
-        day = next_working_day(company_today(now), holidays)
-    return _at_due_time(min(day, end_date))
+    return day
 
 
-def _ai_result(data: object) -> AiResult | None:
-    if not isinstance(data, dict):
-        return None
-    try:
-        return AiResult.model_validate(data)
-    except ValidationError:
-        return None
+def schedule(start: date, due: date, *, first_day: date, deadline: date, holidays):
+    """(start, due) inside [first_day, deadline], on working days, start never after due."""
+
+    def clamp(day: date) -> date:
+        return min(max(day, first_day), deadline)
+
+    starts_on = clamp(start)
+    forward = starts_on
+    while forward <= deadline and not is_working_day(forward, holidays):
+        forward += timedelta(days=1)
+    if forward <= deadline:
+        starts_on = forward
+    else:
+        starts_on = _working_day_back(starts_on, holidays, first_day)
+    due_on = max(_working_day_back(clamp(due), holidays, starts_on), starts_on)
+    return starts_on, due_on
+
+
+def fit_documents(plan: DocumentText, references: list[DocumentText]):
+    """The documents cut to the text budget, and whether anything was cut."""
+
+    def cut(doc: DocumentText, limit: int) -> DocumentText:
+        if len(doc.text) <= limit:
+            return doc
+        return replace(doc, text=doc.text[:limit], truncated=True)
+
+    share = PLAN_REFERENCE_CHARS // len(references) if references else 0
+    fitted = [cut(plan, PLAN_PLAN_CHARS), *(cut(doc, share) for doc in references)]
+    return fitted, any(doc.truncated for doc in fitted)
 
 
 def build_plan_context(
     *,
-    job: dict,
-    windows: list[PhaseWindow],
-    start_date: date,
+    today: date,
+    first_day: date,
+    deadline: date,
     end_date: date,
-    ai_result: object,
-    interviews: list[dict],
+    holidays,
+    documents: list[DocumentText],
     pii: list[str],
-) -> tuple[dict, list[dict]]:
-    """The provider envelope and the focus areas shown to the manager (both scrubbed).
-
-    ``interviews`` holds one ``{"ratings": [{"name", "rating"}], "comment"}`` per result.
-    """
-    focus: list[dict] = []
-    strong: list[str] = []
-    seen: set[str] = set()
-
-    def add_focus(name, source, detail, extra):
-        if name.casefold() in seen:
-            return
-        seen.add(name.casefold())
-        focus.append(dict(name=name, source=source, detail=detail, **extra))
-
-    result = _ai_result(ai_result)
-    for row in result.criteria if result else []:
-        weak = row.score < WEAK_SCORE or row.evidence_quote is None or row.meets_mandatory is False
-        if not weak:
-            strong.append(row.name)
-            continue
-        add_focus(
-            row.name,
-            "screening",
-            row.explanation,
-            dict(description=row.description, screening_score=float(row.score)),
-        )
-    comments = []
-    for interview in interviews:
-        for rating in interview.get("ratings", []):
-            if rating["rating"] <= WEAK_RATING:
-                add_focus(
-                    rating["name"],
-                    "interview",
-                    f"Điểm phỏng vấn {rating['rating']}/5",
-                    dict(interview_rating=rating["rating"]),
-                )
-            elif rating["name"] not in strong:
-                strong.append(rating["name"])
-        if interview.get("comment"):
-            comments.append(interview["comment"])
-
-    # Điểm yếu ở bất kỳ vòng nào thì không còn là điểm mạnh.
-    strong = [name for name in strong if name.casefold() not in seen]
-    evaluated = bool(result or comments or any(item.get("ratings") for item in interviews))
-    focus = focus[:FOCUS_MAX]
+) -> dict:
+    """The provider envelope: the scheduling window and the scrubbed document text."""
+    working_days = []
+    day = first_day
+    while day <= deadline:
+        if is_working_day(day, holidays):
+            working_days.append(day.isoformat())
+        day += timedelta(days=1)
+    plan, *references = documents
     context = dict(
-        job=dict(
-            title=job.get("title"),
-            department=job.get("department"),
-            description=job.get("description"),
-            requirements=job.get("requirements"),
+        schedule=dict(
+            today=today.isoformat(),
+            first_day=first_day.isoformat(),
+            deadline=deadline.isoformat(),
+            probation_end=end_date.isoformat(),
+            working_days=working_days,
         ),
-        probation=dict(
-            start_date=start_date.isoformat(),
-            end_date=end_date.isoformat(),
-            duration_days=(end_date - start_date).days + 1,
-            phases=[
-                dict(
-                    key=w.key,
-                    label=w.label,
-                    starts_on=w.starts_on.isoformat(),
-                    ends_on=w.ends_on.isoformat(),
-                )
-                for w in windows
-            ],
-        ),
-        focus_available=evaluated,
-        focus_areas=focus,
-        strong_areas=strong,
-        interviewer_comments=comments,
+        plan=dict(name=plan.name, text=plan.text),
+        references=[
+            dict(index=index, name=doc.name, text=doc.text) for index, doc in enumerate(references)
+        ],
     )
-    context = scrub_tree(context, pii)
-    # Cắt sau khi che: cắt trước có thể để lọt một nửa email hoặc số điện thoại.
-    context["interviewer_comments"] = [
-        text[:COMMENT_MAX] for text in context["interviewer_comments"]
-    ]
-    shown = [
-        dict(name=item["name"], source=item["source"], detail=item["detail"])
-        for item in context["focus_areas"]
-    ]
-    return context, shown
+    return scrub_tree(context, pii)
 
 
 def _clip(value: str, limit: int) -> str:
     return value[:limit].strip()
 
 
-def normalize_plan(raw: object, keys: list[str]) -> dict[str, list[dict]]:
-    """Tasks for the requested phases only; every requested phase needs at least one."""
+def normalize_plan(raw: object, *, reference_count: int, first_day, deadline, holidays):
+    """Usable tasks (at most 30), scheduled and sorted; unusable ones are skipped."""
     try:
         parsed = LlmPlan.model_validate(raw)
     except ValidationError:
         raise PlanInvalid from None
-    plan = {}
-    for key in keys:
-        tasks = []
-        for item in getattr(parsed, key)[:PLAN_TASKS_PER_PHASE]:
-            criteria = [
-                _clip(value, PLAN_CRITERION_MAX) for value in item.acceptance_criteria if value
-            ][:PLAN_CRITERIA_MAX]
-            title = _clip(item.title, PLAN_TITLE_MAX)
-            if not title or not criteria:
-                raise PlanInvalid
-            tasks.append(
-                dict(
-                    title=title,
-                    description=_clip(item.description, PLAN_DESCRIPTION_MAX),
-                    acceptance_criteria=criteria,
-                    focus_area=_clip(item.focus_area or "", PLAN_FOCUS_MAX) or None,
-                )
+    tasks = []
+    for item in parsed.tasks:
+        title = _clip(item.title, PLAN_TITLE_MAX)
+        criteria = [
+            _clip(value, PLAN_CRITERION_MAX) for value in item.acceptance_criteria if value
+        ][:PLAN_CRITERIA_MAX]
+        if not title or not criteria:
+            continue
+        starts_on, due_on = schedule(
+            item.start_date,
+            item.due_date,
+            first_day=first_day,
+            deadline=deadline,
+            holidays=holidays,
+        )
+        references = sorted({i for i in item.reference_indexes if 0 <= i < reference_count})
+        tasks.append(
+            dict(
+                title=title,
+                description=_clip(item.description, PLAN_DESCRIPTION_MAX),
+                acceptance_criteria=criteria,
+                starts_on=starts_on,
+                due_on=due_on,
+                reference_indexes=references,
             )
-        if not tasks:
-            raise PlanInvalid
-        plan[key] = tasks
-    return plan
+        )
+        if len(tasks) == PLAN_TASKS_MAX:
+            break
+    if not tasks:
+        raise PlanInvalid
+    tasks.sort(key=lambda task: (task["starts_on"], task["due_on"]))
+    return tasks
 
 
 def _invalid_output() -> AppError:
@@ -255,15 +215,47 @@ def _invalid_output() -> AppError:
     )
 
 
+def _named(name: str, exc: AppError) -> AppError:
+    return AppError(f"{name}: {exc.message}", exc.status_code, exc.code)
+
+
+async def read_document(name: str, data: bytes | None, kind: str, *, scanner) -> DocumentText:
+    """Checked, scanned PDF or DOCX text; errors name the file."""
+    try:
+        mime_type = await files.check_upload(data, scanner=scanner)
+    except AppError as exc:
+        raise _named(name, exc) from None
+    if mime_type not in (PDF_MIME, DOCX_MIME):
+        raise AppError(f"{name}: chỉ nhận tệp PDF hoặc DOCX", 422, "invalid_file")
+    try:
+        extracted = await asyncio.to_thread(extract_text, data)
+    except CvRejected as exc:
+        reason = _UNREADABLE.get(exc.code, "không đọc được nội dung")
+        raise AppError(f"{name}: tệp {reason}", 422, "invalid_file") from None
+    text = extracted.text.strip()
+    if not text:
+        raise AppError(f"{name}: tệp {_UNREADABLE['no_text']}", 422, "invalid_file")
+    return DocumentText(name, kind, text, extracted.is_truncated)
+
+
 class ProbationPlanService:
-    """Drafts a phased plan for one ongoing probation owned by the calling manager."""
+    """Drafts a plan for one ongoing probation owned by the calling manager."""
 
     def __init__(self, session, settings: Settings, llm=None) -> None:
         self.session = session
         self.settings = settings
         self.llm = llm
 
-    async def draft(self, probation_id: int, manager_id) -> dict:
+    async def draft(
+        self,
+        probation_id: int,
+        manager_id,
+        *,
+        deadline: date,
+        plan_file: tuple[str, bytes | None],
+        reference_files: list[tuple[str, bytes | None]],
+        scanner,
+    ) -> dict:
         row = await repository.probation_row(self.session, probation_id, manager_id=manager_id)
         if row is None:
             await self.session.rollback()
@@ -271,28 +263,43 @@ class ProbationPlanService:
         probation = row.Probation
         # Giá trị cần dùng sau khi đóng giao dịch (đối tượng ORM hết hạn khi rollback).
         probation_id = probation.id
-        application_id = probation.application_id
-        start_date, end_date = probation.start_date, probation.end_date
+        end_date = probation.end_date
+        pii = [row.trainee_name, str(row.trainee_email)]
         if probation.status != ProbationStatus.ONGOING:
             await self.session.rollback()
             raise AppError(
                 "Đợt thử việc đã kết luận, không lập kế hoạch được", 409, "probation_concluded"
             )
+        holidays = await load_holidays(self.session)
+        await self.session.rollback()
         now = clock.utcnow()
-        today = company_today(now)
-        windows = phase_windows(start_date, end_date, today=today)
-        if not windows:
-            await self.session.rollback()
+        first_day = first_schedulable_day(now, holidays)
+        if first_day > end_date:
             raise AppError(
                 "Đợt thử việc không còn thời gian để giao task", 409, "probation_no_time_left"
             )
+        if not first_day <= deadline <= end_date:
+            raise AppError(
+                f"Hạn hoàn thành phải từ {first_day:%d/%m/%Y} đến {end_date:%d/%m/%Y}",
+                422,
+                "invalid_deadline",
+            )
+        if len(reference_files) > PLAN_REFERENCES_MAX:
+            raise AppError("Tối đa 3 tài liệu tham khảo", 422, "too_many_references")
         if self.llm is None:
-            await self.session.rollback()
             raise AppError(
                 "Chức năng AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.",
                 503,
                 "ai_not_configured",
             )
+
+        plan = await read_document(*plan_file, "plan", scanner=scanner)
+        references = [
+            await read_document(name, data, "reference", scanner=scanner)
+            for name, data in reference_files
+        ]
+        documents, truncated = fit_documents(plan, references)
+
         key = limiter_identifier(
             self.settings.require_limiter_secret(), "probation-plan-account", str(manager_id)
         )
@@ -306,37 +313,24 @@ class ProbationPlanService:
                 headers={"Retry-After": str(decision.retry_after or 60)},
             )
 
-        source = await repository.plan_source(self.session, application_id)
-        interviews = await self._interview_ratings(application_id)
-        holidays = await load_holidays(self.session)
-        context, focus = build_plan_context(
-            job=dict(
-                title=source.job_title,
-                department=row.department_name,
-                description=source.description,
-                requirements=source.requirements,
-            ),
-            windows=windows,
-            start_date=start_date,
+        context = build_plan_context(
+            today=company_today(now),
+            first_day=first_day,
+            deadline=deadline,
             end_date=end_date,
-            ai_result=source.ai_result,
-            interviews=interviews,
-            pii=[
-                row.trainee_name,
-                str(row.trainee_email),
-                source.full_name,
-                str(source.email),
-                source.phone or "",
-            ],
+            holidays=holidays,
+            documents=documents,
+            pii=pii,
         )
-        # Không giữ giao dịch mở trong lúc chờ nhà cung cấp AI.
-        await self.session.rollback()
         timeout = min(self.settings.llm_timeout_seconds, INTERACTIVE_TIMEOUT_SECONDS)
         try:
             with ai_call_context(CallContext("API", manager_id)):
-                plan = normalize_plan(
+                tasks = normalize_plan(
                     await self.llm.probation_plan(context, timeout=timeout),
-                    [w.key for w in windows],
+                    reference_count=len(references),
+                    first_day=first_day,
+                    deadline=deadline,
+                    holidays=holidays,
                 )
         except ScreeningProviderError as exc:
             logger.warning("Probation plan provider failure (%s)", exc.reason.value)
@@ -351,40 +345,20 @@ class ProbationPlanService:
             logger.warning("Probation plan output could not be normalized")
             raise _invalid_output() from None
 
-        phases = []
-        for window in windows:
-            due_at = suggested_due(window, now=now, end_date=end_date, holidays=holidays)
-            phases.append(
-                dict(
-                    key=window.key,
-                    label=window.label,
-                    starts_on=window.starts_on,
-                    ends_on=window.ends_on,
-                    tasks=[dict(task, due_at=due_at) for task in plan[window.key]],
-                )
-            )
+        for task in tasks:
+            task["due_at"] = datetime.combine(task.pop("due_on"), DUE_TIME, tzinfo=COMPANY_TZ)
         return dict(
             probation_id=probation_id,
-            phases=phases,
-            focus_areas=focus,
-            focus_available=context["focus_available"],
+            first_day=first_day,
+            deadline=deadline,
+            tasks=tasks,
+            files=[
+                dict(
+                    name=doc.name, kind=doc.kind, characters=len(doc.text), truncated=doc.truncated
+                )
+                for doc in documents
+            ],
+            truncated=truncated,
             model=(getattr(self.llm, "model", "") or "")[:100] or None,
             generated_at=now,
         )
-
-    async def _interview_ratings(self, application_id: int) -> list[dict]:
-        """Ratings with criterion names and the comment of every non-no-show result."""
-        rows = await repository.interview_evaluations(self.session, application_id)
-        ids = {int(key) for evaluation, _ in rows for key in (evaluation or {})}
-        names = await repository.criterion_names(self.session, ids)
-        return [
-            dict(
-                ratings=[
-                    dict(name=names[int(key)], rating=int(value))
-                    for key, value in (evaluation or {}).items()
-                    if int(key) in names
-                ],
-                comment=(comment or "").strip() or None,
-            )
-            for evaluation, comment in rows
-        ]

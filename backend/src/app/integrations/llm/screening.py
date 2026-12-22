@@ -19,7 +19,7 @@ JOB_QUERY_PROMPT_VERSION = "job-query-rewrite-v1"
 JOB_MATCH_PROMPT_VERSION = "job-match-explain-v1"
 TALENT_QUERY_PROMPT_VERSION = "talent-query-rewrite-v1"
 TALENT_MATCH_PROMPT_VERSION = "talent-match-explain-v1"
-PROBATION_PLAN_PROMPT_VERSION = "probation-plan-v1"
+PROBATION_PLAN_PROMPT_VERSION = "probation-plan-v2"
 
 
 class ScreeningProviderError(Exception):

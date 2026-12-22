@@ -75,6 +75,10 @@ class ProbationTask(Base):
     description: Mapped[str | None] = mapped_column(Text)
     attachments: Mapped[list[dict]] = mapped_column(JSONB, server_default=text("'[]'"))
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Ngày bắt đầu làm (giờ công ty), dùng cho lịch của nhân viên; quy tắc ≤ hạn ở service.
+    starts_on: Mapped[date] = mapped_column(
+        Date, server_default=text("(((now()) AT TIME ZONE 'UTC') + interval '7 hours')::date")
+    )
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

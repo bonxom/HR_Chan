@@ -22,6 +22,8 @@ class TaskIn(BaseModel):
     title: str = Field(max_length=1000)
     description: str | None = Field(default=None, max_length=20_000)
     due_at: datetime
+    # Bỏ trống: hôm nay khi tạo, giữ nguyên khi sửa.
+    starts_on: date | None = None
 
 
 class TaskUpdateIn(TaskIn):
@@ -70,14 +72,14 @@ class TraineeRolesIn(BaseModel):
 
 # ---- probation plan agent ---------------------------------------------------------------
 
-PLAN_PHASES = ("week_1_2", "month_1", "month_2")
-PLAN_TASKS_PER_PHASE = 5
+PLAN_TASKS_MAX = 30
 PLAN_CRITERIA_MAX = 5
 PLAN_TITLE_MAX = 200
 PLAN_DESCRIPTION_MAX = 1500
 PLAN_CRITERION_MAX = 300
-PLAN_FOCUS_MAX = 150
-PLAN_BATCH_MAX = 20
+PLAN_REFERENCES_MAX = 3
+PLAN_PLAN_CHARS = 30_000
+PLAN_REFERENCE_CHARS = 30_000
 
 
 class _LlmStrict(BaseModel):
@@ -86,58 +88,56 @@ class _LlmStrict(BaseModel):
 
 class LlmPlanTask(_LlmStrict):
     title: str = Field(min_length=1)
-    description: str = Field(min_length=1)
+    description: str = ""
     acceptance_criteria: list[str] = Field(min_length=1, max_length=20)
-    focus_area: str | None = None
+    start_date: date
+    due_date: date
+    reference_indexes: list[int] = Field(default_factory=list, max_length=20)
 
 
 class LlmPlan(_LlmStrict):
-    """What the provider must return; counts and lengths are corrected afterwards."""
+    """What the provider must return; counts, lengths and days are corrected afterwards."""
 
-    week_1_2: list[LlmPlanTask] = Field(default_factory=list, max_length=20)
-    month_1: list[LlmPlanTask] = Field(default_factory=list, max_length=20)
-    month_2: list[LlmPlanTask] = Field(default_factory=list, max_length=20)
+    tasks: list[LlmPlanTask] = Field(min_length=1, max_length=80)
 
 
 class PlanTaskOut(BaseModel):
     title: str
     description: str
     acceptance_criteria: list[str]
-    focus_area: str | None
-    due_at: datetime
-
-
-class PlanPhaseOut(BaseModel):
-    key: Literal["week_1_2", "month_1", "month_2"]
-    label: str
     starts_on: date
-    ends_on: date
-    tasks: list[PlanTaskOut]
+    due_at: datetime
+    reference_indexes: list[int]
 
 
-class FocusAreaOut(BaseModel):
+class PlanFileOut(BaseModel):
     name: str
-    source: Literal["screening", "interview"]
-    detail: str | None
+    kind: Literal["plan", "reference"]
+    characters: int
+    truncated: bool
 
 
 class PlanDraftOut(BaseModel):
     probation_id: int
-    phases: list[PlanPhaseOut]
-    focus_areas: list[FocusAreaOut]
-    focus_available: bool
+    first_day: date
+    deadline: date
+    tasks: list[PlanTaskOut]
+    files: list[PlanFileOut]
+    truncated: bool
     model: str | None
     generated_at: datetime
 
 
 class BatchTaskIn(BaseModel):
-    """Giới hạn nghiệp vụ (tiêu đề, hạn nộp, độ dài mô tả sau khi ghép) kiểm tra ở service."""
+    """Giới hạn nghiệp vụ (tiêu đề, ngày, độ dài mô tả sau khi ghép) kiểm tra ở service."""
 
     model_config = ConfigDict(extra="forbid")
     title: str = Field(max_length=1000)
     description: str | None = Field(default=None, max_length=20_000)
     acceptance_criteria: list[str] = Field(default_factory=list, max_length=PLAN_CRITERIA_MAX)
+    starts_on: date
     due_at: datetime
+    reference_indexes: list[int] = Field(default_factory=list, max_length=PLAN_REFERENCES_MAX)
 
     @field_validator("acceptance_criteria")
     @classmethod
@@ -147,7 +147,14 @@ class BatchTaskIn(BaseModel):
             raise ValueError("Mỗi tiêu chí nghiệm thu tối đa 300 ký tự")
         return cleaned
 
+    @field_validator("reference_indexes")
+    @classmethod
+    def _references(cls, values):
+        if len(set(values)) != len(values):
+            raise ValueError("Tài liệu tham khảo không được lặp lại")
+        return values
+
 
 class BatchTasksIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tasks: list[BatchTaskIn] = Field(min_length=1, max_length=PLAN_BATCH_MAX)
+    tasks: list[BatchTaskIn] = Field(min_length=1, max_length=PLAN_TASKS_MAX)
