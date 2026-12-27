@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/shared/components/ui/Button";
 import { Input, Textarea } from "@/shared/components/ui/Input";
@@ -89,7 +88,6 @@ export function AiDraftPanel({ departments, initial, disabled = false, onDraft }
         disabled={disabled}
         className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-indigo-800"
       >
-        <Sparkles className="h-4 w-4" aria-hidden />
         Sinh nháp bằng AI
       </button>
       {open && (

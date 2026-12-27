@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, BarChart3, Clock, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, BarChart3, Clock, RefreshCw } from "lucide-react";
 import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
@@ -99,7 +99,6 @@ export const AiScreeningReportView: React.FC<AiScreeningReportViewProps> = ({
           data-testid="ai-empty-state"
           className="flex flex-col items-center gap-2 py-12 text-center"
         >
-          <Sparkles className="h-8 w-8 text-ink-subtle/60" />
           <p className="text-sm font-semibold text-ink">Chưa có hồ sơ trong khoảng lọc</p>
           <p className="text-xs text-ink-subtle">
             Thử mở rộng khoảng thời gian hoặc thay đổi bộ lọc phòng ban / tin tuyển dụng.

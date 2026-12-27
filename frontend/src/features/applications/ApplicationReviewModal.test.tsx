@@ -133,7 +133,7 @@ describe("Chi tiết hồ sơ", () => {
     stubFetch(routes(state));
     const dialog = await openDetail();
 
-    expect(await within(dialog).findByText("✨ Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
     expect(within(dialog).getByText("Ngưỡng 80")).toBeInTheDocument();
     expect(within(dialog).getByText("Bộ tiêu chí v2 · Model gpt-4.1-mini")).toBeInTheDocument();
     expect(within(dialog).getByText("Đạt ngưỡng điểm và các tiêu chí bắt buộc.")).toBeInTheDocument();

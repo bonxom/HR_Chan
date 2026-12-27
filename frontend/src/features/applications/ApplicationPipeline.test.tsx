@@ -241,7 +241,7 @@ describe("ApplicationPipeline — thẻ đếm", () => {
     );
     renderPipeline();
 
-    expect(await screen.findByText("✨ Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
+    expect(await screen.findByText("Gợi ý: Mời phỏng vấn")).toBeInTheDocument();
   });
 });
 

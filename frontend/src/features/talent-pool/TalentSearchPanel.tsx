@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Eye, Mail, Sparkles, X } from "lucide-react";
+import { Eye, Mail, X } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { formatCompanyDate } from "@/features/applications/format";
 import { listJobs } from "@/features/jobs/api";
@@ -115,10 +115,7 @@ export function TalentSearchPanel({ onPreview }: { onPreview: (target: TalentCvT
 
   return (
     <Card className="p-4 space-y-4 border-violet-200 bg-violet-50/20">
-      <div className="flex items-center gap-2">
-        <Sparkles className="w-4 h-4 text-violet-600" />
-        <h3 className="text-sm font-bold text-slate-900">Tìm ứng viên phù hợp bằng AI</h3>
-      </div>
+      <h3 className="text-sm font-bold text-slate-900">Tìm ứng viên phù hợp bằng AI</h3>
       <form onSubmit={submit} className="space-y-3">
         <div className="flex gap-2 text-xs" role="radiogroup" aria-label="Cách tìm kiếm">
           {(
@@ -181,7 +178,6 @@ export function TalentSearchPanel({ onPreview }: { onPreview: (target: TalentCvT
             size="sm"
             disabled={!canSubmit}
             isLoading={search.isPending}
-            leftIcon={<Sparkles className="w-3.5 h-3.5" />}
           >
             Tìm ứng viên phù hợp
           </Button>

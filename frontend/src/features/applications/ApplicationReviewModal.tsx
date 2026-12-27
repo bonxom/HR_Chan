@@ -12,7 +12,6 @@ import {
   Phone,
   Quote,
   RotateCw,
-  Sparkles,
   User,
   XCircle,
 } from "lucide-react";
@@ -190,7 +189,6 @@ function DetailBody({ detail, onRetry, retryLocked, retryRequested }: {
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-600" />
             Điểm AI theo từng tiêu chí
           </h3>
           {(detail.criteriaVersionNo != null || detail.aiModel) && (

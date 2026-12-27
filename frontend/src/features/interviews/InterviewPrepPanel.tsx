@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { formatCompanyDateTime } from "@/features/applications/format";
 import { ApiError } from "@/shared/services/client";
@@ -97,8 +96,8 @@ export function InterviewPrepPanel({ interviewId }: { interviewId: number }) {
   return (
     <section className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4" aria-label="Gợi ý câu hỏi phỏng vấn">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <Sparkles className="h-4 w-4 text-indigo-600" aria-hidden /> Gợi ý câu hỏi phỏng vấn
+        <h3 className="text-sm font-bold text-slate-900">
+          Gợi ý câu hỏi phỏng vấn
         </h3>
         {prep.canEdit && prep.questions && (
           <Button variant="outline" size="sm" onClick={() => setConfirming(true)} disabled={busy}>
