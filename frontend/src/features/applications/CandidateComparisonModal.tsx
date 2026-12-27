@@ -1,6 +1,6 @@
 import { describeAiUsageError } from "@/shared/utils/aiUsageError";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Eye, RefreshCw, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, RefreshCw, XCircle } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
@@ -101,8 +101,8 @@ export function CandidateComparisonModal({
     >
       <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1 text-xs">
         {query.isFetching ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500">
-            <Sparkles className="h-4 w-4 text-indigo-500" aria-hidden /> AI đang so sánh các ứng viên...
+          <p className="text-sm text-slate-500">
+            AI đang so sánh các ứng viên...
           </p>
         ) : query.isError || !data ? (
           <div className="space-y-3">

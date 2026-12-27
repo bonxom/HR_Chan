@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Sparkles, TrendingUp, CheckCircle2 } from "lucide-react";
+import { Download, RefreshCw, TrendingUp, CheckCircle2, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { Button } from "@/shared/components/ui/Button";
 import { showToast } from "@/shared/components/ui/Toast";
@@ -131,8 +131,8 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
-  const tabs: { key: ReportTab; label: string; icon: typeof Sparkles }[] = [
-    { key: "ai-screening", label: "Hiệu quả chấm điểm AI", icon: Sparkles },
+  const tabs: { key: ReportTab; label: string; icon?: LucideIcon }[] = [
+    { key: "ai-screening", label: "Hiệu quả chấm điểm AI" },
     { key: "funnel", label: "Phễu tuyển dụng", icon: TrendingUp },
     { key: "probation", label: "Hiệu quả thử việc", icon: CheckCircle2 },
   ];
@@ -197,7 +197,7 @@ export const ReportsPage: React.FC = () => {
                   : "bg-white/70 text-ink-muted hover:bg-white hover:text-ink"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              {Icon && <Icon className="h-3.5 w-3.5" />}
               <span>{tab.label}</span>
             </button>
           );

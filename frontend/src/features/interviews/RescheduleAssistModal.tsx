@@ -1,7 +1,7 @@
 import { describeAiUsageError } from "@/shared/utils/aiUsageError";
 import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Sparkles } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { describeApplicationError } from "@/features/applications/api";
 import { slotLabel } from "@/features/applications/InvitePanel";
@@ -126,8 +126,8 @@ export function RescheduleAssistModal({
         )}
 
         {query.isFetching ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500">
-            <Sparkles className="h-4 w-4 text-indigo-500" aria-hidden /> AI đang đọc yêu cầu đổi lịch...
+          <p className="text-sm text-slate-500">
+            AI đang đọc yêu cầu đổi lịch...
           </p>
         ) : query.isError || !data ? (
           <p role="alert" className="text-sm text-rose-600">

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { FileText, RefreshCw, Sparkles } from "lucide-react";
+import { FileText, RefreshCw } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { FileDropzone } from "@/shared/components/ui/FileDropzone";
@@ -202,7 +202,7 @@ export function PlanDraftDialog({
               <p className="text-xs text-slate-500">
                 Bản nháp không được lưu và chưa giao cho nhân viên cho tới khi bạn duyệt.
               </p>
-              <Button leftIcon={<Sparkles className="w-4 h-4" />} isLoading={generate.isPending} onClick={start}>
+              <Button isLoading={generate.isPending} onClick={start}>
                 {generate.isPending ? "AI đang lập kế hoạch…" : "Tạo bản nháp"}
               </Button>
             </>

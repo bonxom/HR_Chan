@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Clock, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { ClipboardCheck, Clock, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { FileDropzone } from "@/shared/components/ui/FileDropzone";
@@ -160,7 +160,6 @@ function ProbationPanel({ probation, onChanged }: { probation: ProbationDetail; 
               <Button
                 size="sm"
                 variant="outline"
-                leftIcon={<Sparkles className="w-3.5 h-3.5" />}
                 onClick={() => setDialog({ kind: "plan" })}
               >
                 Đề xuất kế hoạch (AI)

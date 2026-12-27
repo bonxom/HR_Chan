@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, CalendarX, ClipboardCheck, Eye, Sparkles } from "lucide-react";
+import { CalendarClock, CalendarX, ClipboardCheck, Eye } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { describeApplicationError } from "@/features/applications/api";
 import { formatCompanyDateTime } from "@/features/applications/format";
@@ -267,7 +267,6 @@ export function InterviewCalendar() {
                                 <Button
                                   size="sm"
                                   onClick={() => setOpen({ item, kind: "assist" })}
-                                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
                                   aria-label={`Gợi ý slot ${item.candidateName}`}
                                 >
                                   Gợi ý slot
