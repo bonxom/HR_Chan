@@ -20,6 +20,7 @@ import {
 } from "./refreshCoordinator";
 import {
   currentAccessToken,
+  currentGeneration,
   endSession,
   startSession,
   updateAccount,
@@ -57,18 +58,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const refreshAccount = useCallback(async () => {
     const token = currentAccessToken();
     if (!token) return;
+    const generation = currentGeneration();
     try {
-      updateAccount(await authApi.fetchCurrentAccount(token));
+      updateAccount(await authApi.fetchCurrentAccount(token), generation);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
+        if (currentGeneration() !== generation) return;
         const restored = await refreshSession();
         const refreshedToken = currentAccessToken();
         if (restored && refreshedToken) {
-          updateAccount(await authApi.fetchCurrentAccount(refreshedToken));
+          const nextGeneration = currentGeneration();
+          updateAccount(await authApi.fetchCurrentAccount(refreshedToken), nextGeneration);
           return;
         }
-        endSession();
-        queryClient.clear();
+        if (currentGeneration() === generation) {
+          endSession();
+          queryClient.clear();
+        }
       }
     }
   }, [queryClient]);
@@ -153,12 +159,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const restored = await refreshSession();
       if (cancelled) return;
       if (restored) {
+        const generation = currentGeneration();
         const token = currentAccessToken();
         if (token) {
           try {
-            updateAccount(await authApi.fetchCurrentAccount(token));
+            updateAccount(await authApi.fetchCurrentAccount(token), generation);
           } catch {
-            endSession();
+            if (currentGeneration() === generation) endSession();
           }
         }
       }

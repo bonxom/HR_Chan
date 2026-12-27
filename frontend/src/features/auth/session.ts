@@ -41,9 +41,12 @@ export function updateTokens(accessToken: string, account: AuthAccount | null = 
   emit();
 }
 
-export function updateAccount(account: AuthAccount): void {
+export function updateAccount(account: AuthAccount, expectedGeneration?: number): boolean {
+  if (state.accessToken === null) return false;
+  if (expectedGeneration !== undefined && state.generation !== expectedGeneration) return false;
   state = { ...state, account };
   emit();
+  return true;
 }
 
 export function endSession(): void {

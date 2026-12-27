@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     clamav_timeout_seconds: float = Field(default=10.0, gt=0, le=10)
     # Tác vụ dọn CV tạm/OTP cũ trong worker (giây).
     application_cleanup_interval_seconds: PositiveInt = 3600
+    # Tệp dấu nhịp worker ghi mỗi 30 giây; healthcheck của container đọc tệp này.
+    worker_heartbeat_path: Path = Path("/tmp/hr-chan-worker-heartbeat")
 
     # Optional shared OpenAI-compatible Parser/Scorer configuration.
     base_url: str | None = None
@@ -142,6 +144,7 @@ class Settings(BaseSettings):
     job_embedding_interval_seconds: PositiveInt = 120
     # Forwarded client IP headers are ignored unless a deployment opts in.
     trust_forwarded_for: bool = False
+    trusted_proxy_hops: PositiveInt = 1
 
     # Allows `seed-dev-accounts` to create development fixtures. Never enable it
     # for a database that holds real accounts.
@@ -179,6 +182,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def _check_storage_buckets(self) -> "Settings":
+        if (
+            self.minio_bucket is not None
+            and self.minio_probation_bucket is not None
+            and self.minio_probation_bucket.strip().lower() == self.minio_bucket.strip().lower()
+        ):
+            raise ValueError("MINIO_PROBATION_BUCKET must be different from MINIO_BUCKET")
+        return self
 
     @model_validator(mode="after")
     def _check_email_settings(self) -> "Settings":

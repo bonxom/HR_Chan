@@ -1,7 +1,8 @@
 """ASGI body guard for file uploads, applied before the multipart parser.
 
-Limited routes: ``POST /api/v1/candidates/submissions`` (CV 5 MiB + 64 KiB of metadata)
-and the probation file uploads (task attachment, task submission: 10 MiB + 64 KiB).
+Limited routes: ``POST /api/v1/candidates/submissions`` (CV 5 MiB + 64 KiB of metadata),
+the probation file uploads (task attachment, task submission: 10 MiB + 64 KiB), and the
+probation plan draft / batch task routes (up to 4 or 3 files of 10 MiB + metadata).
 The body is buffered up to the limit; a larger body, declared or streamed without
 ``Content-Length``, is answered with 413 without being parsed or logged.
 """
@@ -21,9 +22,29 @@ _BODY = json.dumps(
 ).encode()
 PROBATION_FILE_BYTES = 10 * 1024 * 1024
 PROBATION_MAX_BODY_BYTES = PROBATION_FILE_BYTES + METADATA_ALLOWANCE
+PROBATION_PLAN_DRAFT_MAX_BODY_BYTES = 4 * PROBATION_FILE_BYTES + METADATA_ALLOWANCE
+PROBATION_BATCH_MAX_BODY_BYTES = 3 * PROBATION_FILE_BYTES + 256 * 1024
 PROBATION_UPLOADS = (
-    ("POST", re.compile(r"^/api/v1/manager/probation-tasks/\d{1,19}/attachments$")),
-    ("PUT", re.compile(r"^/api/v1/trainee/probation-tasks/\d{1,19}/submission$")),
+    (
+        "POST",
+        re.compile(r"^/api/v1/manager/probation-tasks/\d{1,19}/attachments$"),
+        PROBATION_MAX_BODY_BYTES,
+    ),
+    (
+        "PUT",
+        re.compile(r"^/api/v1/trainee/probation-tasks/\d{1,19}/submission$"),
+        PROBATION_MAX_BODY_BYTES,
+    ),
+    (
+        "POST",
+        re.compile(r"^/api/v1/manager/probations/\d{1,19}/plan-draft$"),
+        PROBATION_PLAN_DRAFT_MAX_BODY_BYTES,
+    ),
+    (
+        "POST",
+        re.compile(r"^/api/v1/manager/probations/\d{1,19}/tasks/batch$"),
+        PROBATION_BATCH_MAX_BODY_BYTES,
+    ),
 )
 _PROBATION_BODY = json.dumps(
     {"error": {"code": "file_too_large", "message": "Tệp vượt quá dung lượng tối đa 10 MB."}}
@@ -34,9 +55,9 @@ def _limit(method: str, path: str, cv_limit: int) -> tuple[int, bytes] | None:
     path = path.rstrip("/")
     if method == "POST" and path == UPLOAD_PATH:
         return cv_limit, _BODY
-    for allowed, pattern in PROBATION_UPLOADS:
+    for allowed, pattern, route_limit in PROBATION_UPLOADS:
         if method == allowed and pattern.match(path):
-            return PROBATION_MAX_BODY_BYTES, _PROBATION_BODY
+            return route_limit, _PROBATION_BODY
     return None
 
 

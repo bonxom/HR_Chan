@@ -121,6 +121,35 @@ describe("AuthProvider bootstrap", () => {
     expect(currentAccessToken()).toBeNull();
   });
 
+  it("does not restore account when refreshAccount resolves after logout", async () => {
+    const meGate = Promise.withResolvers<Response>();
+    let meCalls = 0;
+    stubFetch({
+      ...CSRF_ROUTE,
+      "POST /api/v1/auth/refresh": sessionResponse,
+      "GET /api/v1/auth/me": () => {
+        meCalls += 1;
+        if (meCalls === 1) return jsonResponse(adminAccountJson());
+        return meGate.promise;
+      },
+      "POST /api/v1/auth/logout": () => jsonResponse(null, 204),
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapper(testQueryClient()) });
+    await waitFor(() => expect(result.current.status).toBe("authenticated"));
+
+    const inFlight = result.current.refreshAccount();
+    await result.current.logout();
+    await waitFor(() => expect(result.current.status).toBe("anonymous"));
+
+    meGate.resolve(jsonResponse(adminAccountJson()));
+    await inFlight;
+
+    expect(result.current.status).toBe("anonymous");
+    expect(result.current.account).toBeNull();
+    expect(currentAccessToken()).toBeNull();
+  });
+
   it("requests a fresh CSRF proof for cookie-based operations", async () => {
     const { calls } = stubFetch({
       ...CSRF_ROUTE,

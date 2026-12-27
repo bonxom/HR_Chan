@@ -229,3 +229,19 @@ describe("ApiError constructor", () => {
     expect(withIssues.retryAfter).toBeUndefined();
   });
 });
+
+describe("apiRequest — 2xx với body JSON hỏng", () => {
+  it.each([
+    ["HTML proxy page", "<html><body>Bad Gateway</body></html>"],
+    ["JSON bị cắt cụt", '{"items": ['],
+  ])("ném ApiError invalid_json khi HTTP 200 trả về %s", async (_label, body) => {
+    stubFetch({
+      "GET /api/v1/jobs": () => new Response(body, { status: 200, headers: { "Content-Type": "text/html" } }),
+    });
+
+    const caught = await apiRequest("/api/v1/jobs").catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(200);
+    expect((caught as ApiError).code).toBe("invalid_json");
+  });
+});

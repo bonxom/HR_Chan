@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from app.core.adapters import get_captcha, get_cv_storage, get_scanner
 from app.core.security import SettingsDep, client_ip
-from app.db.session import SessionDep
+from app.db.session import SessionDep, SessionFactoryDep
 from app.modules.candidates.documents import MAX_CV_BYTES
 from app.modules.candidates.schemas import SubmissionOut
 from app.modules.candidates.service import SubmissionForm, SubmissionService
@@ -20,6 +20,7 @@ OptionalForm = Annotated[str | None, Form()]
 async def create_submission(
     request: Request,
     session: SessionDep,
+    session_factory: SessionFactoryDep,
     settings: SettingsDep,
     storage=Depends(get_cv_storage),  # noqa: B008
     scanner=Depends(get_scanner),  # noqa: B008
@@ -38,7 +39,7 @@ async def create_submission(
         # Đọc có giới hạn: quá 5 MB thì chỉ cần biết là quá, không giữ thêm dữ liệu.
         data = await file.read(MAX_CV_BYTES + 1)
     form = SubmissionForm(full_name, email, phone, consent, captcha_token, filename, data)
-    created = await SubmissionService(session, settings).create(
+    created = await SubmissionService(session, settings, session_factory=session_factory).create(
         form,
         storage=storage,
         scanner=scanner,

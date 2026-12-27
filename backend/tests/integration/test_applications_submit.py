@@ -14,8 +14,9 @@ Contract:
   ``criteria_set_id`` = the job's current set); consume the OTP.
 * Capability errors (forged, tampered, other submission, expired after 24 h) -> 403
   ``invalid_submission`` on both the OTP request and the submit.
-* Errors: 409 ``already_applied`` (also the loser of a concurrent double submit),
-  409 ``job_not_accepting``; wrong binding -> 422 on ``otp_code``.
+* Errors: 409 ``already_applied`` (only after a valid OTP proves email ownership, including
+  the loser of a concurrent double submit), 409 ``job_not_accepting``; wrong binding ->
+  422 on ``otp_code``.
 * No confirmation email is sent.
 * ``app.core.otp.cleanup.purge_stale_codes(session_factory, now) -> int`` deletes OTP rows
   whose ``expires_at`` is more than 24 h before ``now`` (beyond the hourly resend window
@@ -238,11 +239,45 @@ async def test_one_application_per_email_and_job(flow, session_factory, frozen_c
     assert (await submit(flow.client, submission, job.id, code)).status_code == 201
 
     replay = await submit(flow.client, submission, job.id, code)
-    assert replay.status_code in (409, 422)
+    assert replay.status_code == 409
+    assert error_code(replay) == "already_applied"
 
     frozen_clock.advance(minutes=2)
     again = await upload_ok(flow.client, email=EMAIL.upper())
-    blocked = await request_otp(flow.client, again, job.id)
+    # request_otp must not reveal prior application before email ownership is proven.
+    otp_resp = await request_otp(flow.client, again, job.id)
+    assert otp_resp.status_code == 200, otp_resp.text
+    second_code = last_otp(flow.email)
+
+    # Wrong OTP must return 422, not 409 already_applied.
+    wrong_code = "000000" if second_code != "000000" else "999999"
+    wrong = await submit(flow.client, again, job.id, wrong_code)
+    assert wrong.status_code == 422, wrong.text
+    assert "otp_code" in field_errors(wrong)
+
+    # Only after proving email ownership with the valid OTP is 409 already_applied returned.
+    blocked = await submit(flow.client, again, job.id, second_code)
+    assert blocked.status_code == 409
+    assert error_code(blocked) == "already_applied"
+    assert len(await applications(session_factory)) == 1
+
+
+async def test_wrong_otp_does_not_leak_already_applied(flow, session_factory, frozen_clock) -> None:
+    job, submission, code = await otp_for(flow, session_factory)
+    assert (await submit(flow.client, submission, job.id, code)).status_code == 201
+
+    frozen_clock.advance(minutes=2)
+    again = await upload_ok(flow.client, email=EMAIL)
+    otp_resp = await request_otp(flow.client, again, job.id)
+    assert otp_resp.status_code == 200, otp_resp.text
+
+    second_code = last_otp(flow.email)
+    wrong_code = "000000" if second_code != "000000" else "999999"
+    wrong = await submit(flow.client, again, job.id, wrong_code)
+    assert wrong.status_code == 422, wrong.text
+    assert "otp_code" in field_errors(wrong)
+
+    blocked = await submit(flow.client, again, job.id, second_code)
     assert blocked.status_code == 409
     assert error_code(blocked) == "already_applied"
     assert len(await applications(session_factory)) == 1

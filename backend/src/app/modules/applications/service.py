@@ -1,15 +1,17 @@
 """Apply with a real OTP (plan task 7).
 
-``request_otp`` checks the capability, the posting and duplicates, then - serialized per
-email with an advisory lock - enforces the wrong-code lock, the 60 s cooldown and the
-hourly resend limit, invalidates the previous code, stores the new code's HMAC and
-commits *before* sending it with ``NotificationService.sendNow`` (an email cannot be
-rolled back). A failed send invalidates exactly that code.
+``request_otp`` checks the capability and the posting, then - serialized per email with
+an advisory lock - enforces the wrong-code lock, the 60 s cooldown and the hourly resend
+limit, invalidates the previous code, stores the new code's HMAC and commits *before*
+sending it with ``NotificationService.sendNow`` (an email cannot be rolled back). A failed
+send invalidates exactly that code. It never reveals prior applications before email
+ownership is proven.
 
 ``submit`` locks in one fixed order - posting (FOR SHARE), submission, candidate, live
 code - re-checks everything under those locks, then in one transaction updates the
 verified contact, creates the application (SCORING / ai PENDING / no score), consumes the
-code; the status history is written by the database trigger. Wrong codes are counted
+code; the status history is written by the database trigger. Duplicate applications are
+reported only after a valid OTP proves email ownership; wrong codes are counted
 and committed before the error is returned; the 5th one locks the email for 15 minutes.
 No confirmation email is sent.
 """
@@ -224,9 +226,6 @@ class ApplicationService:
             raise _invalid_submission()
         submission = locked
         candidate = await candidate_repository.lock_candidate(self.session, locked.candidate_id)
-        if await repository.application_exists(self.session, candidate.id, job.id):
-            await self.session.rollback()
-            raise _already_applied()
         email = candidate.email
 
         # Tuần tự hóa theo email: cooldown, giới hạn gửi lại và "một mã còn hiệu lực" được
@@ -346,9 +345,6 @@ class ApplicationService:
         candidate = await candidate_repository.lock_candidate(self.session, locked.candidate_id)
         email = candidate.email
         await self._raise_if_locked(email, now)
-        if await repository.application_exists(self.session, candidate.id, job.id):
-            await self.session.rollback()
-            raise _already_applied()
 
         live = await otp_repository.lock_live_code(self.session, email, OtpPurpose.APPLY)
         usable = live is not None and live.expires_at > now
@@ -368,8 +364,37 @@ class ApplicationService:
             )
         )
         if not valid:
+            # Concurrent/replay double-submit with the exact same already-consumed valid OTP:
+            # still proves email ownership, so report already_applied instead of wrong code.
+            latest = await otp_repository.lock_latest_code(self.session, email, OtpPurpose.APPLY)
+            consumed_match = (
+                latest is not None
+                and latest.consumed_at is not None
+                and crypto.is_well_formed(otp_code)
+                and latest.submission_id == locked.id
+                and latest.job_id == job.id
+                and crypto.verify_code(
+                    otp_secret,
+                    latest.code_hash,
+                    code=otp_code,
+                    purpose=OtpPurpose.APPLY.value,
+                    email=email,
+                    submission_id=locked.id,
+                    job_id=job.id,
+                )
+            )
+            if consumed_match and await repository.application_exists(
+                self.session, candidate.id, job.id
+            ):
+                await self.session.rollback()
+                raise _already_applied()
             await self._record_wrong_attempt(live if usable else None, email, now)
             raise field_error("otp_code", WRONG_CODE)
+
+        if await repository.application_exists(self.session, candidate.id, job.id):
+            live.consumed_at = now
+            await self.session.commit()
+            raise _already_applied()
 
         candidate.full_name = contact.full_name
         candidate.phone = contact.phone
