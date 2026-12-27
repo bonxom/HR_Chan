@@ -173,6 +173,32 @@ backend. This file belongs to the development calendar adapter. Application data
 uses PostgreSQL. Keep the file private and out of Git. Unknown event IDs from an
 older process-local fake remain flagged for HR review.
 
+### Real Google Calendar (MCP)
+
+Without Google settings the app uses the fake calendar above. To create real events
+with Google Meet links, one organizer Google account owns every event and invites the
+interviewer or trainee as a guest:
+
+1. In a Google Cloud project, enable the Google Calendar API
+   (`calendar-json.googleapis.com`) and the Calendar MCP API
+   (`calendarmcp.googleapis.com`), and configure the OAuth consent screen.
+2. Create an OAuth client (Desktop app) with **Use this client for an AI-powered
+   agent** selected; Google rejects tokens from clients without it.
+3. Put `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in `backend/.env`,
+   run `uv run python -m app.cli google-authorize` from `backend/`, sign in as the
+   organizer account and copy the printed `refresh_token` into
+   `GOOGLE_OAUTH_REFRESH_TOKEN`. The command never stores the token itself.
+4. Set `GOOGLE_CALENDAR_MCP_URL=https://calendarmcp.googleapis.com/mcp/v1` and
+   restart the API and worker. Setting only some of the four values stops startup.
+5. Each interviewer shares their calendar with the organizer account (at least
+   "See only free/busy"); otherwise slot checks answer 503 `calendar_unavailable`.
+
+Events are created with notifications off, because the app sends its own email.
+Candidates are never added as guests and no candidate data goes to Google. The
+worker mirrors every task of an ongoing probation as an all-day event on the
+trainee's calendar every 60 seconds; deleted tasks and concluded probations have
+their events removed. Calendar outages never block task actions.
+
 The worker expires unused links and retries flagged calendar cancellations every
 60 seconds and at startup. Google cancellation occurs after the decision commits.
 The needs_manual_calendar_fix flag remains set until that exact event is confirmed

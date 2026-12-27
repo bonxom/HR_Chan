@@ -10,6 +10,8 @@ from app.integrations.antivirus.client import ClamAVScanner
 from app.integrations.captcha.client import TurnstileVerifier
 from app.integrations.embeddings.openai_compatible import OpenAICompatibleEmbeddingClient
 from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
+from app.integrations.google_workspace.mcp_client import GoogleMcpClient
+from app.integrations.google_workspace.mcp_workspace import McpGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
 from app.integrations.llm.openai_compatible import OpenAICompatibleScreeningLLM
 from app.integrations.storage.minio_storage import EncryptedMinioStorage
@@ -118,6 +120,17 @@ def build_scanner(settings: Settings) -> ClamAVScanner:
 def build_google_workspace(settings: Settings | None = None) -> IGoogleWorkspace:
     if settings is None:
         return FakeGoogleWorkspace()
+    if settings.google_calendar_configured():
+        # Settings validation guarantees the OAuth values are present with the URL.
+        return McpGoogleWorkspace(
+            GoogleMcpClient(
+                settings.google_calendar_mcp_url,
+                settings.google_oauth_client_id,
+                settings.google_oauth_client_secret.get_secret_value(),
+                settings.google_oauth_refresh_token.get_secret_value(),
+                timeout=settings.google_calendar_timeout_seconds,
+            )
+        )
     path = settings.fake_google_db_path
     if not path.is_absolute():
         path = BACKEND_DIR / path

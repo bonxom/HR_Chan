@@ -858,3 +858,33 @@ async def test_probation_jobs_are_scheduled_every_minute(
     assert interval_seconds(job(worker.PROBATION_REMINDER_JOB_ID)) == 60
     assert sorted(calls) == ["lock", "remind"]  # both run once at startup
     await stop_worker(stop, task)
+
+
+async def test_probation_calendar_sync_is_scheduled_every_minute(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import worker
+
+    runs: list[str] = []
+
+    class FakeSync:
+        def __init__(self, session_factory, google, *, app_url):
+            assert app_url == worker_settings().public_base_url
+
+        async def run(self):
+            runs.append("sync")
+            return 0
+
+    monkeypatch.setattr(worker, "ProbationCalendarSync", FakeSync)
+    stop, task = await start_worker(harness, worker_settings())
+
+    def job(job_id):
+        return next((j for j in harness.scheduler.jobs if j.options.get("id") == job_id), None)
+
+    for _ in range(200):
+        if job(worker.PROBATION_CALENDAR_JOB_ID) is not None and runs:
+            break
+        await asyncio.sleep(0)
+    assert interval_seconds(job(worker.PROBATION_CALENDAR_JOB_ID)) == 60
+    assert runs == ["sync"]  # also runs once at startup
+    await stop_worker(stop, task)

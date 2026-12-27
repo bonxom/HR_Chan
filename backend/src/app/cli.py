@@ -21,6 +21,8 @@ from app.core.exceptions import AppError, Failure
 from app.integrations.email.client import build_email_client
 from app.integrations.email.service import build_email_service
 from app.integrations.factories import build_cv_storage
+from app.integrations.google_workspace.client import GoogleWorkspaceError
+from app.integrations.google_workspace.oauth import authorize_interactively
 from app.integrations.storage.client import StorageError
 from app.integrations.storage.minio_storage import KEY_PATTERN
 from app.modules.accounts import repository as account_repository
@@ -73,6 +75,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Validate and copy existing encrypted HRCV1 files from a local folder into MinIO",
     )
     migrate_cvs.add_argument("--source", required=True)
+
+    subcommands.add_parser(
+        "google-authorize",
+        help="Grant calendar access for the organizer account and print its refresh token",
+    )
     return parser
 
 
@@ -358,6 +365,20 @@ async def run_migrate_local_cvs(values: argparse.Namespace, settings: Settings) 
     return 0, {"status": "ok", "migrated": migrated, "skipped": skipped, "failed": 0}
 
 
+async def run_google_authorize(settings: Settings) -> tuple[int, dict]:
+    """One-time consent; the printed refresh token goes into GOOGLE_OAUTH_REFRESH_TOKEN."""
+    if settings.google_oauth_client_id is None or settings.google_oauth_client_secret is None:
+        return 1, {"status": "failed", "error_code": "oauth_client_not_configured"}
+    try:
+        token = await authorize_interactively(
+            settings.google_oauth_client_id,
+            settings.google_oauth_client_secret.get_secret_value(),
+        )
+    except GoogleWorkspaceError as exc:
+        return 1, {"status": "failed", "error_code": str(exc)}
+    return 0, {"status": "ok", "refresh_token": token}
+
+
 async def dispatch(values: argparse.Namespace, settings: Settings) -> tuple[int, dict]:
     if values.command == "bootstrap-admin":
         return await run_bootstrap(values, settings)
@@ -369,6 +390,8 @@ async def dispatch(values: argparse.Namespace, settings: Settings) -> tuple[int,
         return await run_send_test_email(values, settings)
     if values.command == "migrate-local-cvs":
         return await run_migrate_local_cvs(values, settings)
+    if values.command == "google-authorize":
+        return await run_google_authorize(settings)
     return await run_cleanup(values, settings)
 
 

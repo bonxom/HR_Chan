@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:5173"
     talent_pool_policy_version: str = Field(default="talent-pool-v1", min_length=1, max_length=20)
     fake_google_db_path: Path = BACKEND_DIR / ".local" / "fake-google.sqlite3"
+    # Google Calendar qua MCP server của Google. Để trống cả bốn biến thì dùng lịch giả
+    # (SQLite). GOOGLE_OAUTH_CLIENT_ID/SECRET đứng riêng chỉ để chạy `google-authorize`.
+    google_calendar_mcp_url: str | None = None
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: SecretStr | None = None
+    google_oauth_refresh_token: SecretStr | None = None
+    google_calendar_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
     allowed_email_domains: list[str] = ["sis.hust.edu.vn"]
 
     # Fixed HS256 signing; the secret is backend-only and has no usable default.
@@ -172,6 +179,10 @@ class Settings(BaseSettings):
         "minio_probation_bucket",
         "turnstile_expected_hostname",
         "turnstile_expected_action",
+        "google_calendar_mcp_url",
+        "google_oauth_client_id",
+        "google_oauth_client_secret",
+        "google_oauth_refresh_token",
         mode="before",
     )
     @classmethod
@@ -192,6 +203,27 @@ class Settings(BaseSettings):
         ):
             raise ValueError("MINIO_PROBATION_BUCKET must be different from MINIO_BUCKET")
         return self
+
+    @model_validator(mode="after")
+    def _check_google_calendar(self) -> "Settings":
+        client = (self.google_oauth_client_id, self.google_oauth_client_secret)
+        calendar = (self.google_calendar_mcp_url, self.google_oauth_refresh_token)
+        if any(value is not None for value in calendar) and any(
+            value is None for value in (*client, *calendar)
+        ):
+            raise ValueError(
+                "GOOGLE_CALENDAR_MCP_URL, GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET "
+                "and GOOGLE_OAUTH_REFRESH_TOKEN must be set together"
+            )
+        if (client[0] is None) != (client[1] is None):
+            raise ValueError("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET go together")
+        url = self.google_calendar_mcp_url
+        if url is not None and not url.lower().startswith("https://"):
+            raise ValueError("GOOGLE_CALENDAR_MCP_URL must use https")
+        return self
+
+    def google_calendar_configured(self) -> bool:
+        return self.google_calendar_mcp_url is not None
 
     @model_validator(mode="after")
     def _check_email_settings(self) -> "Settings":

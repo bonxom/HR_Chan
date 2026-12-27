@@ -5,8 +5,8 @@ FastAPI backend and React frontend. Authentication, account administration, audi
 job postings with versioned scoring criteria, CV applications with OTP,
 OpenAI-compatible CV text extraction and screening, HR application review,
 interview invitations, read-only HR interview scheduling, and candidate response
-links are implemented; interview result management, probation tracking, reporting,
-and live Google Workspace integrations remain future work. See
+links are implemented, as are interview results, probation tracking, reporting and a
+Google Calendar adapter over Google's Calendar MCP server (fake calendar by default). See
 [backend](../engineering/conventions/backend.md),
 [frontend](../engineering/conventions/frontend.md), and the
 [authentication guide](../guides/authentication.md) for implementation rules and
@@ -80,7 +80,7 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/job_matching/` | UC2.03 job suggestions: query rewrite, embeddings, pgvector search, explanations and the job-embedding worker step |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
 | `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
-| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace`, and embedding/vector Protocols |
+| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace` or the Google Calendar MCP adapter (`McpGoogleWorkspace`, chosen by settings), and embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
 | `alembic/` | Migration history (`0001`–`0017`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), HR report read indexes (`0013`), job-matching AI usage (`0014`), the talent-pool CV embedding index (`0015`), and probations (`0016`) with probation tasks and submissions (`0017`), the probation plan AI usage operation (`0019`) and the task start day (`0020`) |
@@ -156,6 +156,16 @@ Cancelled interviews carry a durable cleanup flag. The worker calls the calendar
 outside PostgreSQL transactions and conditionally clears that flag after success.
 The development Google adapter shares events in a private SQLite file across API
 and worker processes. Its unit-test adapter supports isolated in-memory state.
+
+With `GOOGLE_CALENDAR_MCP_URL` and the organizer account's OAuth settings,
+`build_google_workspace` returns `McpGoogleWorkspace` instead. It calls the tools of
+Google's remote Calendar MCP server (`create_event`, `update_event`, `delete_event`,
+`list_events`) over Streamable HTTP through `GoogleMcpClient`, which refreshes the
+access token and declines approval prompts. Events live on the organizer's primary
+calendar with the interviewer or trainee as guest. Slot suggestions read busy times
+once per date range. The worker job `sync-probation-calendar` mirrors probation tasks
+as all-day events, tracked by `probation_tasks.calendar_event_id` and
+`calendar_synced_version` (migration `0022`).
 
 ## Frontend
 
