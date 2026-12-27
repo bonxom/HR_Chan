@@ -7,7 +7,7 @@ are returned as ``Failure`` values; routers turn them into HTTP errors.
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
+from app.core.clock import company_today
 from app.core.exceptions import Failure, failure
 from app.modules.accounts import repository as account_repository
 from app.modules.accounts.models import Account
@@ -43,8 +44,6 @@ from app.modules.settings import repository as settings_repository
 
 logger = logging.getLogger(__name__)
 
-# Vietnam has no daylight saving time; a fixed offset avoids a tzdata dependency.
-COMPANY_TZ = timezone(timedelta(hours=7))
 AUDIT_TARGET = "job_posting"
 
 JOB_FIELDS = (
@@ -80,10 +79,6 @@ MSG_EXPIRED_READ_ONLY = (
     "Tin đã quá hạn nộp hồ sơ nên không được sửa hoặc thay đổi bộ tiêu chí."
     " Muốn tuyển tiếp, hãy tạo tin mới."
 )
-
-
-def company_today(now: datetime | None = None) -> date:
-    return (now or clock.utcnow()).astimezone(COMPANY_TZ).date()
 
 
 def is_expired(job: JobPosting, today: date) -> bool:
