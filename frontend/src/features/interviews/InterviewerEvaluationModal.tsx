@@ -6,6 +6,7 @@ import { describeApplicationError } from "@/features/applications/api";
 import { formatCompanyDateTime } from "@/features/applications/format";
 import { ApiError } from "@/shared/services/client";
 import { Button } from "@/shared/components/ui/Button";
+import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { Modal } from "@/shared/components/ui/Modal";
 import { showToast } from "@/shared/components/ui/Toast";
 import { downloadInterviewCv, enterInterviewResult, getInterview } from "./api";
@@ -149,6 +150,7 @@ function ResultForm({
   const [ratings, setRatings] = useState<Record<number, number>>({});
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const noShow = outcome === "NO_SHOW";
 
   const mutation = useMutation({
@@ -179,8 +181,7 @@ function ResultForm({
     if (comment.trim().length > COMMENT_MAX) return setError(`Nhận xét tối đa ${COMMENT_MAX} ký tự.`);
     setError(null);
     // Kết quả đã lưu không sửa được, nên hỏi lại trước khi gửi.
-    if (!window.confirm("Lưu kết quả phỏng vấn? Kết quả đã lưu không sửa được.")) return;
-    mutation.mutate();
+    setConfirming(true);
   };
 
   return (
@@ -253,6 +254,17 @@ function ResultForm({
           {mutation.isSuccess ? "Đã lưu" : "Lưu kết quả"}
         </Button>
       </div>
+      <ConfirmDialog
+        isOpen={confirming}
+        title="Lưu kết quả phỏng vấn?"
+        message="Kết quả đã lưu không sửa được."
+        confirmLabel="Lưu kết quả"
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          if (!locked) mutation.mutate();
+        }}
+      />
     </fieldset>
   );
 }

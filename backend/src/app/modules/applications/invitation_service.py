@@ -1,6 +1,7 @@
 import logging
 
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 
 from app.core import clock
@@ -11,7 +12,7 @@ from app.integrations.google_workspace.client import GoogleWorkspaceError
 from app.modules.accounts.models import Account
 from app.modules.applications.models import Application, ApplicationStatus
 from app.modules.candidates.models import Candidate
-from app.modules.interviews.models import Interview
+from app.modules.interviews.models import Interview, OrphanedCalendarEvent
 from app.modules.notifications.service import NotificationService
 from app.modules.recruitment.models import JobInterviewer, JobPosting
 
@@ -69,6 +70,18 @@ class InterviewInvitationService:
             await self.google.cancel_event(event_id)
         except Exception:
             logger.error("Calendar cancellation failed for google_event_id=%s", event_id)
+            await self._queue_orphan(event_id)
+
+    async def _queue_orphan(self, event_id):
+        try:
+            async with self.session_factory.begin() as session:
+                await session.execute(
+                    pg_insert(OrphanedCalendarEvent)
+                    .values(google_event_id=event_id)
+                    .on_conflict_do_nothing(index_elements=["google_event_id"])
+                )
+        except Exception:
+            logger.error("Orphan calendar persistence failed for google_event_id=%s", event_id)
 
     async def _reconcile(self, event_id):
         try:

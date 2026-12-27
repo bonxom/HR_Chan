@@ -12,13 +12,15 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from app.core.adapters import get_llm, get_probation_scanner, get_probation_storage
+from app.core.exceptions import AppError
 from app.core.security import Principal, SettingsDep, require_role
-from app.db.session import SessionDep
+from app.db.session import SessionDep, SessionFactoryDep
 from app.modules.accounts.rules import EmployeeRole
 from app.modules.probation import files
 from app.modules.probation.conclusion_service import ProbationConclusionService
 from app.modules.probation.plan_service import ProbationPlanService
 from app.modules.probation.schemas import (
+    PLAN_REFERENCES_MAX,
     BatchTasksIn,
     ConclusionIn,
     PlanDraftOut,
@@ -95,6 +97,15 @@ async def _upload(file: UploadFile) -> tuple[str, bytes]:
     return files.clean_file_name(file.filename), await file.read(files.MAX_FILE_BYTES + 1)
 
 
+async def _read_references(
+    reference_files: list[UploadFile] | None,
+) -> list[tuple[str, bytes]]:
+    uploads = reference_files or []
+    if len(uploads) > PLAN_REFERENCES_MAX:
+        raise AppError("Tối đa 3 tài liệu tham khảo", 422, "too_many_references")
+    return [await _upload(file) for file in uploads]
+
+
 @router.post("/manager/probations/{probation_id}/plan-draft", response_model=PlanDraftOut)
 async def draft_plan(
     probation_id: Id,
@@ -115,7 +126,7 @@ async def draft_plan(
         principal.account_id,
         deadline=deadline,
         plan_file=await _upload(plan_file),
-        reference_files=[await _upload(file) for file in reference_files or []],
+        reference_files=await _read_references(reference_files),
         scanner=scanner,
     )
 
@@ -125,6 +136,7 @@ async def create_tasks(
     probation_id: Id,
     principal: ManagerPrincipal,
     session: SessionDep,
+    session_factory: SessionFactoryDep,
     settings: SettingsDep,
     storage: Storage,
     scanner: Scanner,
@@ -138,11 +150,12 @@ async def create_tasks(
         raise RequestValidationError(
             [{**error, "loc": ("body", "payload", *error["loc"])} for error in errors]
         ) from None
-    return await ProbationTaskService(session, settings).create_tasks(
+    service = ProbationTaskService(session, settings, session_factory=session_factory)
+    return await service.create_tasks(
         probation_id,
         principal.account_id,
         body.tasks,
-        [await _upload(file) for file in reference_files or []],
+        await _read_references(reference_files),
         storage=storage,
         scanner=scanner,
     )
@@ -180,13 +193,15 @@ async def add_attachment(
     task_id: Id,
     principal: ManagerPrincipal,
     session: SessionDep,
+    session_factory: SessionFactoryDep,
     settings: SettingsDep,
     storage: Storage,
     scanner: Scanner,
     file: Annotated[UploadFile | None, File()] = None,
 ):
     data = await file.read(files.MAX_FILE_BYTES + 1) if file is not None else None
-    return await ProbationTaskService(session, settings).add_attachment(
+    service = ProbationTaskService(session, settings, session_factory=session_factory)
+    return await service.add_attachment(
         task_id,
         principal.account_id,
         data,
@@ -281,6 +296,7 @@ async def submit_task(
     task_id: Id,
     principal: TraineePrincipal,
     session: SessionDep,
+    session_factory: SessionFactoryDep,
     settings: SettingsDep,
     storage: Storage,
     scanner: Scanner,
@@ -299,7 +315,7 @@ async def submit_task(
         file_name=file.filename if file is not None else None,
         remove_file=remove_file,
     )
-    return await ProbationTaskService(session, settings).submit(
+    return await ProbationTaskService(session, settings, session_factory=session_factory).submit(
         task_id, principal.account_id, form, storage=storage, scanner=scanner
     )
 

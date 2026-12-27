@@ -91,3 +91,44 @@ def test_short_but_real_text_is_accepted() -> None:
     from app.modules.candidates.documents import PDF_MIME, _check_text
 
     assert _check_text("Nguyen An", PDF_MIME).text_length == 9
+
+
+async def test_probation_plan_draft_and_batch_are_body_limited() -> None:
+    from app.core.body_limit import (
+        PROBATION_BATCH_MAX_BODY_BYTES,
+        PROBATION_PLAN_DRAFT_MAX_BODY_BYTES,
+    )
+
+    draft = "/api/v1/manager/probations/7/plan-draft"
+    batch = "/api/v1/manager/probations/7/tasks/batch"
+
+    status_draft, body_draft = await _call(
+        draft, [b""], [(b"content-length", str(PROBATION_PLAN_DRAFT_MAX_BODY_BYTES + 1).encode())]
+    )
+    assert (status_draft, b"file_too_large" in body_draft) == (413, True)
+
+    status_batch, body_batch = await _call(
+        batch, [b""], [(b"content-length", str(PROBATION_BATCH_MAX_BODY_BYTES + 1).encode())]
+    )
+    assert (status_batch, b"file_too_large" in body_batch) == (413, True)
+
+    # Streamed without Content-Length above batch limit
+    chunk = b"x" * (1024 * 1024)
+    status_stream, _ = await _call(batch, [chunk] * 32)
+    assert status_stream == 413
+
+
+async def test_task_router_rejects_excess_references_before_reading() -> None:
+    from app.core.exceptions import AppError
+    from app.modules.probation.task_router import _read_references
+
+    class ExplosiveUpload:
+        filename = "ref.pdf"
+
+        async def read(self, size: int = -1) -> bytes:
+            raise AssertionError("Must not read uploads when count exceeds PLAN_REFERENCES_MAX")
+
+    with pytest.raises(AppError) as exc_info:
+        await _read_references([ExplosiveUpload() for _ in range(4)])
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.code == "too_many_references"

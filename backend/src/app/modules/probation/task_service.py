@@ -6,16 +6,16 @@ storage before the transaction and removed again if it fails; replaced or remove
 deleted only after the commit.
 """
 
+import logging
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from sqlalchemy import select, text
 
 from app.core import clock
+from app.core.clock import company_today
 from app.core.exceptions import AppError
-from app.core.interview_scheduler import COMPANY_TZ
 from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
@@ -24,7 +24,58 @@ from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
 from app.modules.probation import files, repository
 from app.modules.probation.models import ProbationStatus, ProbationTask, TaskSubmission
+from app.modules.probation.task_mapper import (
+    CRITERIA_HEADING,
+    attachment_out,
+    compose_description,
+    probation_out,
+    submission_out,
+    summary,
+    task_out,
+)
+from app.modules.probation.task_policy import (
+    CONCLUSION_WINDOW_WORKING_DAYS,
+    conclusion_opens_on,
+    conclusion_state,
+    display_time,
+    end_of_probation,
+    is_working_day,
+    next_working_day,
+    working_days_before,
+)
 from app.modules.settings.models import Holiday
+
+__all__ = [
+    "CONCLUSION_WINDOW_WORKING_DAYS",
+    "CRITERIA_HEADING",
+    "DELETE_REASON_MAX",
+    "DESCRIPTION_MAX",
+    "LINK_MAX",
+    "NOTE_MAX",
+    "RESULT_LABELS",
+    "REVIEW_COMMENT_MAX",
+    "TITLE_MAX",
+    "ProbationTaskService",
+    "SubmissionForm",
+    "attachment_out",
+    "company_today",
+    "compose_description",
+    "conclusion_opens_on",
+    "conclusion_state",
+    "display_time",
+    "end_of_probation",
+    "is_working_day",
+    "load_holidays",
+    "next_working_day",
+    "not_found",
+    "probation_out",
+    "submission_out",
+    "summary",
+    "task_out",
+    "working_days_before",
+]
+
+logger = logging.getLogger(__name__)
 
 TITLE_MAX = 200
 DESCRIPTION_MAX = 5000
@@ -33,19 +84,6 @@ LINK_MAX = 500
 NOTE_MAX = 1000
 REVIEW_COMMENT_MAX = 2000
 RESULT_LABELS = {"PASS": "Đạt", "FAIL": "Không đạt"}
-CONCLUSION_WINDOW_WORKING_DAYS = 5  # BR60
-CRITERIA_HEADING = "Tiêu chí nghiệm thu:"
-
-
-def compose_description(description: str | None, criteria: list[str]) -> str | None:
-    """Stored task description: the text, then the acceptance criteria as a list."""
-    parts = []
-    text = (description or "").strip()
-    if text:
-        parts.append(text)
-    if criteria:
-        parts.append("\n".join([CRITERIA_HEADING, *(f"- {item}" for item in criteria)]))
-    return "\n\n".join(parts) or None
 
 
 @dataclass(frozen=True)
@@ -62,160 +100,33 @@ def not_found():
     return AppError("Không tìm thấy đợt thử việc hoặc task", 404, "not_found")
 
 
-def display_time(value: datetime) -> str:
-    return value.astimezone(COMPANY_TZ).strftime("%d/%m/%Y %H:%M")
-
-
-def end_of_probation(end_date) -> datetime:
-    """Last moment a task may be due: end of ``end_date`` in company time (BR57)."""
-    return datetime.combine(end_date, time.max, tzinfo=COMPANY_TZ)
-
-
-def attachment_out(attachments):
-    return [
-        {
-            "index": index,
-            "file_name": item["file_name"],
-            "size_bytes": item["size_bytes"],
-            "mime_type": item["mime_type"],
-        }
-        for index, item in enumerate(attachments or [])
-    ]
-
-
-def submission_out(task, submission):
-    if submission is None:
-        return None
-    return {
-        "content_link": submission.content_link,
-        "file_name": submission.file_name,
-        "size_bytes": submission.size_bytes,
-        "mime_type": submission.mime_type,
-        "note": submission.note,
-        "submitted_at": submission.submitted_at,
-        "late": submission.submitted_at > task.due_at,
-        "revision": submission.revision,
-        "result": submission.result.value if submission.result is not None else None,
-        "review_comment": submission.review_comment,
-        "reviewed_at": submission.reviewed_at,
-    }
-
-
-def task_out(task, submission):
-    return {
-        "id": task.id,
-        "title": task.title,
-        "description": task.description,
-        "due_at": task.due_at,
-        "starts_on": task.starts_on,
-        "created_at": task.created_at,
-        "version": task.version,
-        "attachments": attachment_out(task.attachments),
-        "submission": submission_out(task, submission),
-    }
-
-
-def summary(rows, now):
-    """UC4.06: counts over live tasks; a task past due without submission is overdue."""
-    result = {
-        "total": 0,
-        "passed": 0,
-        "failed": 0,
-        "pending_review": 0,
-        "not_submitted": 0,
-        "overdue": 0,
-        "late": 0,
-    }
-    for task, submission in rows:
-        result["total"] += 1
-        if submission is None:
-            result["not_submitted"] += 1
-            if task.due_at < now:
-                result["overdue"] += 1
-            continue
-        if submission.submitted_at > task.due_at:
-            result["late"] += 1
-        if submission.result is None:
-            result["pending_review"] += 1
-        elif submission.result.value == "PASS":
-            result["passed"] += 1
-        else:
-            result["failed"] += 1
-    return result
-
-
-def company_today(now: datetime) -> date:
-    return now.astimezone(COMPANY_TZ).date()
-
-
-def is_working_day(day: date, holidays) -> bool:
-    return day.weekday() < 5 and day not in holidays
-
-
-def working_days_before(day: date, count: int, holidays) -> date:
-    """The working day ``count`` working days before ``day`` (weekends, holidays skipped)."""
-    counted = 0
-    while counted < count:
-        day -= timedelta(days=1)
-        if is_working_day(day, holidays):
-            counted += 1
-    return day
-
-
-def next_working_day(day: date, holidays) -> date:
-    day += timedelta(days=1)
-    while not is_working_day(day, holidays):
-        day += timedelta(days=1)
-    return day
-
-
-def conclusion_opens_on(end_date: date, holidays) -> date:
-    """BR60: the working day ``CONCLUSION_WINDOW_WORKING_DAYS`` working days before the end."""
-    return working_days_before(end_date, CONCLUSION_WINDOW_WORKING_DAYS, holidays)
-
-
-def conclusion_state(probation, counts, today, holidays):
-    opens_on = conclusion_opens_on(probation.end_date, holidays)
-    if probation.status != ProbationStatus.ONGOING:
-        reason = "Đợt thử việc đã kết luận"
-    elif today < opens_on:
-        reason = f"Chỉ kết luận được từ ngày {opens_on.strftime('%d/%m/%Y')}"
-    elif counts["pending_review"]:
-        reason = f"Còn {counts['pending_review']} bài nộp chưa được đánh giá"
-    else:
-        reason = None
-    return {"opens_on": opens_on, "can_conclude": reason is None, "blocked_reason": reason}
-
-
 async def load_holidays(session):
     return set(await session.scalars(select(Holiday.holiday_date)))
 
 
-def probation_out(row, task_rows, now, holidays=frozenset()):
-    probation = row.Probation
-    counts = summary(task_rows, now)
-    return {
-        "id": probation.id,
-        "trainee_id": probation.trainee_id,
-        "trainee_name": row.trainee_name,
-        "trainee_email": row.trainee_email,
-        "job_title": row.job_title,
-        "department_name": row.department_name,
-        "start_date": probation.start_date,
-        "end_date": probation.end_date,
-        "status": probation.status.value,
-        "concluded_at": probation.concluded_at,
-        "conclusion_note": probation.conclusion_note,
-        "version": row.version,
-        "summary": counts,
-        "conclusion": conclusion_state(probation, counts, company_today(now), holidays),
-    }
+async def _reconcile_probation_files(session_factory, storage, keys, *, check) -> None:
+    """After an uncertain commit, discard files only when the fresh session proves absence."""
+    keys = list(keys)
+    if not keys:
+        return
+    if session_factory is None:
+        logger.error("Probation commit unresolved; left %d file(s)", len(keys))
+        return
+    try:
+        async with session_factory() as session:
+            committed = await check(session)
+    except Exception:
+        logger.error("Probation commit unresolved; left %d file(s)", len(keys))
+        return
+    if not committed:
+        await files.discard(storage, keys)
 
 
 class ProbationTaskService:
-    def __init__(self, session, settings):
+    def __init__(self, session, settings, session_factory=None):
         self.session = session
         self.settings = settings
+        self.session_factory = session_factory
 
     # ---- reads ---------------------------------------------------------------------
 
@@ -278,6 +189,7 @@ class ProbationTaskService:
             )
         now = clock.utcnow()
         old_key = None
+        committing = False
         try:
             task, probation, submission = await self._submittable(
                 task_id, trainee_id, form.revision
@@ -310,11 +222,31 @@ class ProbationTaskService:
             await self._audit(AuditAction.PROBATION_TASK_SUBMITTED, trainee_id, task)
             await self.session.refresh(submission)
             result = task_out(task, submission)
+            committing = True
             await self.session.commit()
         except Exception:
-            await self.session.rollback()
+            try:
+                await self.session.rollback()
+            except Exception:
+                logger.error("Probation submission rollback failed")
             if stored is not None:
-                await files.discard(storage, [stored.storage_key])
+                if committing:
+                    storage_key = stored.storage_key
+
+                    async def check(session):
+                        return (
+                            await session.scalar(
+                                select(TaskSubmission.id).where(
+                                    TaskSubmission.storage_key == storage_key
+                                )
+                            )
+                        ) is not None
+
+                    await _reconcile_probation_files(
+                        self.session_factory, storage, [storage_key], check=check
+                    )
+                else:
+                    await files.discard(storage, [stored.storage_key])
             raise
         if old_key is not None:
             await files.discard(storage, [old_key])
@@ -416,6 +348,7 @@ class ProbationTaskService:
             except AppError as exc:
                 raise AppError(f"{name}: {exc.message}", exc.status_code, exc.code) from None
         stored = []
+        committing = False
         try:
             attachments = []
             for item in items:
@@ -455,11 +388,27 @@ class ProbationTaskService:
             for task in tasks:
                 await self.session.refresh(task)
                 result.append(task_out(task, None))
+            task_ids = [task.id for task in tasks]
+            committing = True
             await self.session.commit()
             return {"items": result}
         except Exception:
-            await self.session.rollback()
-            await files.discard(storage, stored)
+            try:
+                await self.session.rollback()
+            except Exception:
+                logger.error("Probation plan rollback failed")
+            if committing and stored:
+
+                async def check(session):
+                    return (
+                        await session.scalar(
+                            select(ProbationTask.id).where(ProbationTask.id.in_(task_ids)).limit(1)
+                        )
+                    ) is not None
+
+                await _reconcile_probation_files(self.session_factory, storage, stored, check=check)
+            else:
+                await files.discard(storage, stored)
             raise
 
     def _prepare_plan(self, items, probation, now, reference_count):
@@ -528,6 +477,7 @@ class ProbationTaskService:
         # Kiểm tra quyền và số tệp trước khi quét/lưu; kiểm tra lại dưới khóa sau đó.
         await self._check_attachment_slot(task_id, manager_id)
         stored = await files.store_upload(data, name, storage=storage, scanner=scanner)
+        committing = False
         try:
             task, _probation = await self._editable_task(task_id, manager_id, None)
             attachments = list(task.attachments or [])
@@ -539,11 +489,31 @@ class ProbationTaskService:
             await self._audit(AuditAction.PROBATION_TASK_UPDATED, manager_id, task)
             submission = await repository.submission_for(self.session, task.id)
             result = task_out(task, submission)
+            committing = True
             await self.session.commit()
             return result
         except Exception:
-            await self.session.rollback()
-            await files.discard(storage, [stored.storage_key])
+            try:
+                await self.session.rollback()
+            except Exception:
+                logger.error("Probation attachment rollback failed")
+            if committing:
+                storage_key = stored.storage_key
+                attached_task_id = task_id
+
+                async def check(session):
+                    attachments = await session.scalar(
+                        select(ProbationTask.attachments).where(
+                            ProbationTask.id == attached_task_id
+                        )
+                    )
+                    return any(item.get("storage_key") == storage_key for item in attachments or [])
+
+                await _reconcile_probation_files(
+                    self.session_factory, storage, [storage_key], check=check
+                )
+            else:
+                await files.discard(storage, [stored.storage_key])
             raise
 
     async def remove_attachment(self, task_id, manager_id, index, *, storage):

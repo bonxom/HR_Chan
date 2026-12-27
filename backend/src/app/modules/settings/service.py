@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
 from app.core.adapters import field_errors
+from app.core.clock import company_today
 from app.core.exceptions import AppError
 from app.core.interview_scheduler import ACTIVE, COMPANY_TZ
 from app.modules.accounts.models import Account
@@ -46,10 +47,6 @@ LINKED_KEYS = frozenset({keys.WORKING_HOURS, keys.INTERVIEW_DURATION_MINUTES})
 DECIMALS = {keys.AUTO_INVITE_THRESHOLD: 2}
 DEFAULT_WORKING_HOURS = {"start": "08:00", "end": "17:30"}
 HOLIDAY_NAME_MAX = 150
-
-
-def company_today() -> date:
-    return clock.utcnow().astimezone(COMPANY_TZ).date()
 
 
 def _number(value: Decimal | None) -> int | float | None:

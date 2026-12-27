@@ -16,7 +16,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
 from app.core.adapters import field_error, field_errors
@@ -115,9 +116,15 @@ def _inet(value: str) -> str | None:
 
 
 class SubmissionService:
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        settings: Settings,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
         self.session = session
         self.settings = settings
+        self.session_factory = session_factory
 
     async def _consume_upload_quota(self, ip: str, now: datetime) -> None:
         key = limiter_identifier(self.settings.require_limiter_secret(), "cv-upload-ip", ip)
@@ -187,6 +194,7 @@ class SubmissionService:
                 "application_unavailable", "Không lưu được CV lúc này. Vui lòng thử lại sau."
             ) from None
 
+        committing = False
         try:
             candidate_id = await repository.get_or_create_candidate(
                 self.session,
@@ -213,12 +221,19 @@ class SubmissionService:
                     expires_at=expires_at,
                 ),
             )
+            committing = True
             await self.session.commit()
         except Exception as exc:
             # Bù trừ: DB không lưu được thì xóa file vừa ghi. Chỉ log loại lỗi (không SQL,
             # không tham số chứa dữ liệu cá nhân).
-            await self.session.rollback()
-            await _delete_quietly(storage, storage_key)
+            try:
+                await self.session.rollback()
+            except Exception:
+                logger.error("CV submission rollback failed")
+            if committing:
+                await _reconcile_cv_file(self.session_factory, storage, storage_key)
+            else:
+                await _delete_quietly(storage, storage_key)
             logger.error("CV submission could not be saved (%s)", type(exc).__name__)
             raise AppError(
                 "Không lưu được hồ sơ lúc này. Vui lòng thử lại sau.",
@@ -237,3 +252,20 @@ async def _delete_quietly(storage, key: str) -> None:
         await storage.delete(key)
     except Exception as exc:  # file mồ côi sẽ được tác vụ dọn định kỳ xử lý
         logger.warning("Could not remove an unsaved CV file (%s)", type(exc).__name__)
+
+
+async def _reconcile_cv_file(session_factory, storage, storage_key: str) -> None:
+    """After an uncertain commit, delete the file only if no submission references it."""
+    if session_factory is None:
+        logger.error("CV commit unresolved; left file for orphan sweep")
+        return
+    try:
+        async with session_factory() as session:
+            committed = await session.scalar(
+                select(CvSubmission.id).where(CvSubmission.cv_storage_key == storage_key)
+            )
+    except Exception:
+        logger.error("CV commit unresolved; left file for orphan sweep")
+        return
+    if committed is None:
+        await _delete_quietly(storage, storage_key)

@@ -146,9 +146,12 @@ pnpm run dev
 | `http://127.0.0.1:8025` | Mailpit mailbox: invitations, OTP codes, candidate links |
 
 Open the Admin invitation in Mailpit and set the password. The Vite dev server
-proxies `/api` and `/health` to the backend so refresh cookies stay same-origin;
-leave `VITE_API_BASE_URL` empty unless the API is served from another origin listed
-in `CORS_ORIGINS` and `TRUSTED_ORIGINS`.
+proxies `/api` and `/health` to the backend so refresh cookies stay same-origin.
+The production Nginx image enforces
+`connect-src 'self' https://challenges.cloudflare.com`, so `VITE_API_BASE_URL` must
+stay empty unless a custom proxy/CSP is configured; only set it when serving the API
+from another origin listed in `CORS_ORIGINS` and `TRUSTED_ORIGINS` together with a
+relaxed CSP.
 
 See the [local development guide](docs/guides/local-development.md) for occupied
 ports, every environment variable, test databases, browser tests and Docker images.

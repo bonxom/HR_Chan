@@ -62,6 +62,8 @@ def build_probation_storage(settings: Settings) -> EncryptedMinioStorage | None:
     if settings.minio_bucket is None:
         return None
     bucket = settings.minio_probation_bucket or f"{settings.minio_bucket}-probation"
+    if bucket.strip().lower() == settings.minio_bucket.strip().lower():
+        raise ValueError("MINIO_PROBATION_BUCKET must be different from MINIO_BUCKET")
     return build_cv_storage(settings, bucket=bucket)
 
 

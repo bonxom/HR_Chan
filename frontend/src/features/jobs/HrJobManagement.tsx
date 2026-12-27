@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search, Sliders } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/services/client";
+import { queryKeys } from "@/shared/services/queryKeys";
 import { Button } from "@/shared/components/ui/Button";
 import { StatusBadge } from "@/shared/components/ui/Badge";
+import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { showToast } from "@/shared/components/ui/Toast";
 import { closeJob, deleteDraftJob, describeJobError, listDepartments, listInterviewers, listJobs, publishJob } from "./api";
 import { CriteriaModal } from "./CriteriaModal";
@@ -37,6 +39,7 @@ export function HrJobManagement() {
   const [notice, setNotice] = useState<string | null>(null);
   const [form, setForm] = useState<{ open: boolean; jobId: number | null }>({ open: false, jobId: null });
   const [criteriaJob, setCriteriaJob] = useState<JobSummary | null>(null);
+  const [confirming, setConfirming] = useState<{ kind: "delete" | "close"; job: JobSummary } | null>(null);
 
   const jobsQuery = useQuery({
     queryKey: ["jobs", filters],
@@ -52,12 +55,12 @@ export function HrJobManagement() {
       ),
   });
   const departmentsQuery = useQuery({
-    queryKey: ["departments"],
+    queryKey: queryKeys.departments,
     queryFn: () => authorized((token) => listDepartments(token)),
     staleTime: 5 * 60_000,
   });
   const interviewersQuery = useQuery({
-    queryKey: ["interviewers"],
+    queryKey: queryKeys.interviewers,
     queryFn: () => authorized((token) => listInterviewers(token)),
     staleTime: 60_000,
   });
@@ -65,9 +68,9 @@ export function HrJobManagement() {
   // Một tin thay đổi ảnh hưởng cả danh sách, chi tiết và lịch sử tiêu chí đang cache.
   const refresh = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["jobs"] }),
-      queryClient.invalidateQueries({ queryKey: ["job"] }),
-      queryClient.invalidateQueries({ queryKey: ["criteria-versions"] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.jobs.detail() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.jobs.criteriaVersions }),
     ]);
 
   const reportFailure = (failure: unknown) => {
@@ -117,17 +120,20 @@ export function HrJobManagement() {
   // Hủy xác nhận không gọi API. Backend vẫn tự kiểm trạng thái/version sau xác nhận.
   const handleDelete = (job: JobSummary) => {
     if (deleteMutation.isPending) return;
-    if (window.confirm(`Xóa vĩnh viễn bản nháp "${job.title}"? Thao tác này không thể khôi phục.`)) {
-      setNotice(null);
-      deleteMutation.mutate(job);
-    }
+    setConfirming({ kind: "delete", job });
   };
 
   const handleClose = (job: JobSummary) => {
-    if (window.confirm(`Đóng tin "${job.title}"? Hệ thống sẽ ngừng nhận hồ sơ mới cho vị trí này.`)) {
-      setNotice(null);
-      closeMutation.mutate(job);
-    }
+    if (closeMutation.isPending) return;
+    setConfirming({ kind: "close", job });
+  };
+
+  const confirmAction = () => {
+    if (!confirming) return;
+    setNotice(null);
+    if (confirming.kind === "delete") deleteMutation.mutate(confirming.job);
+    else closeMutation.mutate(confirming.job);
+    setConfirming(null);
   };
 
   const applySearch = (event: FormEvent) => {
@@ -145,6 +151,7 @@ export function HrJobManagement() {
   }, [data, filters.page, totalPages]);
   const departments = departmentsQuery.data ?? [];
   const interviewers = interviewersQuery.data ?? [];
+  const filterQueriesFailed = departmentsQuery.isError || interviewersQuery.isError;
   const busy = publishMutation.isPending || closeMutation.isPending || deleteMutation.isPending;
 
   return (
@@ -164,6 +171,27 @@ export function HrJobManagement() {
       {notice && (
         <div role="alert" className="p-3 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl">
           {notice}
+        </div>
+      )}
+
+      {filterQueriesFailed && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <span>Không tải được danh sách phòng ban hoặc người phỏng vấn. Bộ lọc và biểu mẫu có thể chưa đầy đủ.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              void Promise.all([
+                ...(departmentsQuery.isError ? [departmentsQuery.refetch()] : []),
+                ...(interviewersQuery.isError ? [interviewersQuery.refetch()] : []),
+              ])
+            }
+          >
+            Thử lại
+          </Button>
         </div>
       )}
 
@@ -358,6 +386,21 @@ export function HrJobManagement() {
         onClose={() => setCriteriaJob(null)}
         onSaved={handleSaved}
         onConflict={handleConflict}
+      />
+      <ConfirmDialog
+        isOpen={confirming !== null}
+        title={confirming?.kind === "close" ? "Đóng tin tuyển dụng" : "Xóa bản nháp"}
+        message={
+          confirming?.kind === "close"
+            ? `Đóng tin "${confirming.job.title}"? Hệ thống sẽ ngừng nhận hồ sơ mới cho vị trí này.`
+            : confirming
+              ? `Xóa vĩnh viễn bản nháp "${confirming.job.title}"? Thao tác này không thể khôi phục.`
+              : ""
+        }
+        confirmLabel={confirming?.kind === "close" ? "Đóng tin" : "Xóa vĩnh viễn"}
+        tone={confirming?.kind === "close" ? "primary" : "danger"}
+        onCancel={() => setConfirming(null)}
+        onConfirm={confirmAction}
       />
     </div>
   );

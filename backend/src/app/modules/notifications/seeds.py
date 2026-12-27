@@ -306,18 +306,28 @@ async def seed_email_templates(session: AsyncSession) -> int:
     return inserted
 
 
-async def ensure_email_templates(session_factory) -> int:
-    """Startup step for the API and the worker: add templates missing after a deploy.
+async def ensure_email_templates_status(session_factory) -> tuple[bool, int]:
+    """Add templates missing after a deploy and report whether the check succeeded.
 
-    Never overwrites edited templates; a database error is logged and does not stop startup
-    (`seed-email-templates` remains available for operators).
+    Never overwrites edited templates; a database error is logged and reported as
+    ``(False, 0)`` so startup and readiness can surface the failure without crashing.
     """
     try:
         async with session_factory.begin() as session:
             inserted = await seed_email_templates(session)
     except Exception as exc:
         logger.warning("Email templates not checked at startup (%s)", type(exc).__name__)
-        return 0
+        return False, 0
     if inserted:
         logger.info("Added %d missing email template(s) at startup", inserted)
+    return True, inserted
+
+
+async def ensure_email_templates(session_factory) -> int:
+    """Startup step for the API and the worker: add templates missing after a deploy.
+
+    Never overwrites edited templates; a database error is logged and does not stop startup
+    (`seed-email-templates` remains available for operators).
+    """
+    _ok, inserted = await ensure_email_templates_status(session_factory)
     return inserted

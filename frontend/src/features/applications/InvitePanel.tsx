@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { getJob } from "@/features/jobs/api";
 import { ApiError } from "@/shared/services/client";
+import { queryKeys } from "@/shared/services/queryKeys";
 import { Button } from "@/shared/components/ui/Button";
 import { SchedulePicker } from "@/features/interviews/SchedulePicker";
 import { describeApplicationError, inviteApplication } from "./api";
@@ -43,7 +44,7 @@ export function InvitePanel({
   const [refreshKey, setRefreshKey] = useState(0);
 
   const jobQuery = useQuery({
-    queryKey: ["job", jobId],
+    queryKey: queryKeys.jobs.detail(jobId),
     queryFn: () => authorized((token) => getJob(token, jobId)),
   });
   const interviewers = jobQuery.data?.interviewers ?? [];
@@ -82,7 +83,7 @@ export function InvitePanel({
         setRefreshKey((key) => key + 1);
       }
       if (error instanceof ApiError && (error.code === "invalid_interviewer" || error.code === "interviewer_required")) {
-        void queryClient.invalidateQueries({ queryKey: ["job", jobId] });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.jobs.detail(jobId) });
       }
       onFailure(error);
     },

@@ -39,7 +39,7 @@ vi.mock("@/features/candidates/ApplyModal", () => ({
     ) : null,
 }));
 
-vi.mock("@/shared/services/mockStore", () => {
+vi.mock("@/test/mockStore", () => {
   throw new Error("JobBoard must not use mockStore");
 });
 

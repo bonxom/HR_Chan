@@ -99,13 +99,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (response.status === 204) return undefined as T;
 
-  const payload = await readJson(response);
-  if (!response.ok) throw apiErrorFrom(response, payload);
-  return payload as T;
+  const text = await response.text();
+  if (!response.ok) throw apiErrorFrom(response, parseJsonSafely(text));
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(response.status, "invalid_json", "Phản hồi từ máy chủ không hợp lệ.");
+  }
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text();
+function parseJsonSafely(text: string): unknown {
   if (!text) return undefined;
   try {
     return JSON.parse(text);
@@ -160,7 +164,7 @@ export async function apiBlob(
     credentials: "include",
     signal: options.signal,
   });
-  if (!response.ok) throw apiErrorFrom(response, await readJson(response));
+  if (!response.ok) throw apiErrorFrom(response, parseJsonSafely(await response.text()));
   return { blob: await response.blob(), filename: filenameFrom(response.headers.get("Content-Disposition")) };
 }
 

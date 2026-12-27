@@ -173,7 +173,7 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
   });
 
   it("phiếu chấm không có CV và Meet; có mô tả và điểm AI tham khảo; bắt buộc chấm đủ; lưu đúng body rồi khóa", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm");
     let saved = false;
     const { calls } = stubFetch(
       routes({
@@ -204,8 +204,12 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Điểm SQL" }), "5");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Nhận xét" }), "Tốt");
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu kết quả" }));
+    const confirmBox = await screen.findByRole("alertdialog", { name: "Lưu kết quả phỏng vấn?" });
+    expect(within(confirmBox).getByText("Kết quả đã lưu không sửa được.")).toBeInTheDocument();
+    await userEvent.click(within(confirmBox).getByRole("button", { name: "Lưu kết quả" }));
 
     expect(await screen.findByText("Đã lưu kết quả phỏng vấn.")).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
     expect(resultPosts(calls)[0].body).toEqual({ outcome: "PASS", comment: "Tốt", evaluation: { "11": 4, "12": 5 } });
     expect(await within(dialog).findByText("Kết quả: Đạt")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Lưu kết quả" })).not.toBeInTheDocument();
@@ -231,7 +235,6 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
   });
 
   it("đổi tab về trang 1; lưu xong tải lại danh sách; trang hiện tại hết buổi thì lùi về trang cuối còn dữ liệu", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let saved = false;
     const other = interviewSummaryJson({ id: 5, candidate_name: "Người trang 1" });
     const { calls } = stubFetch(
@@ -262,6 +265,7 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     const listsBefore = listCalls(calls, "/api/v1/interviews/mine").length;
     await userEvent.click(await within(dialog).findByRole("radio", { name: "Vắng mặt" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu kết quả" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lưu kết quả" }));
     await screen.findByText("Đã lưu kết quả phỏng vấn.");
     await waitFor(() => expect(listCalls(calls, "/api/v1/interviews/mine").length).toBeGreaterThan(listsBefore));
     await userEvent.click(within(dialog).getByRole("button", { name: "Đóng" }));
@@ -288,8 +292,8 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     expect(within(dialog).getAllByText("Không áp dụng").length).toBe(2);
   });
 
-  it("vắng mặt ẩn phần chấm điểm; không xác nhận thì không gửi", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("vắng mặt ẩn phần chấm điểm; Hủy hộp xác nhận thì không gửi", async () => {
+    const confirm = vi.spyOn(window, "confirm");
     const { calls } = stubFetch(routes());
     renderScreen(<InterviewerEvaluations />);
     const dialog = await openGrading();
@@ -297,11 +301,14 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     await userEvent.click(await within(dialog).findByRole("radio", { name: "Vắng mặt" }));
     expect(within(dialog).queryByRole("combobox", { name: "Điểm Python" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu kết quả" }));
+    const box = await screen.findByRole("alertdialog", { name: "Lưu kết quả phỏng vấn?" });
+    await userEvent.click(within(box).getByRole("button", { name: "Hủy" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(resultPosts(calls)).toHaveLength(0);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("lưu xong mà chi tiết tải lại chậm thì form vẫn bị khóa, không gửi lần hai", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let saved = false;
     const { calls } = stubFetch(
       routes({
@@ -316,6 +323,7 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     const dialog = await openGrading();
     await userEvent.click(await within(dialog).findByRole("radio", { name: "Vắng mặt" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu kết quả" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lưu kết quả" }));
     expect(await screen.findByText("Đã lưu kết quả phỏng vấn.")).toBeInTheDocument();
 
     const button = within(dialog).getByRole("button", { name: /Lưu kết quả|Đã lưu/ });
@@ -327,7 +335,6 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
   });
 
   it("409 hiện thông điệp backend và tải lại chi tiết", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { calls } = stubFetch(
       routes({
         "POST /api/v1/interviews/7/result": () => errorResponse(409, "result_exists", "Kết quả đã lưu, không sửa được"),
@@ -339,6 +346,7 @@ describe("Chấm điểm phỏng vấn (interviewer)", () => {
     const before = listCalls(calls, "/api/v1/interviews/7").length;
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Lưu kết quả" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lưu kết quả" }));
 
     expect(await within(dialog).findByText("Kết quả đã lưu, không sửa được")).toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls, "/api/v1/interviews/7").length).toBeGreaterThan(before));

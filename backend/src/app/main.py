@@ -1,8 +1,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.v1.router import api_router
@@ -23,9 +25,23 @@ from app.integrations.factories import (
 )
 from app.modules.ai_usage.metering import MeteringService
 from app.modules.ai_usage.service import AiUsageAdminService
-from app.modules.notifications.seeds import ensure_email_templates
+from app.modules.notifications.seeds import (
+    ensure_email_templates,
+    ensure_email_templates_status,
+)
 
 _UNSET = object()
+# Tests replace ``app.main.ensure_email_templates`` with a no-op; when the module-level
+# name is still the real function, startup/readiness use the status-returning variant.
+_REAL_ENSURE_TEMPLATES = ensure_email_templates
+
+
+async def _check_templates(session_factory) -> bool:
+    if ensure_email_templates is not _REAL_ENSURE_TEMPLATES:
+        await ensure_email_templates(session_factory)
+        return True
+    ok, _inserted = await ensure_email_templates_status(session_factory)
+    return ok
 
 
 def create_app(
@@ -79,7 +95,7 @@ def create_app(
             else embedding_client
         )
         # Thêm mẫu email còn thiếu sau khi triển khai bản mới (không ghi đè mẫu đã sửa).
-        await ensure_email_templates(app.state.session_factory)
+        app.state.templates_ready = await _check_templates(app.state.session_factory)
         try:
             yield
         finally:
@@ -108,7 +124,33 @@ def create_app(
 
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:
+        # Liveness: no database, MinIO, ClamAV, or AI provider calls.
         return {"status": "ok"}
+
+    @app.get("/ready", tags=["health"])
+    async def ready(request: Request) -> JSONResponse:
+        db_ok = False
+        try:
+            async with request.app.state.session_factory() as session:
+                await session.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+
+        templates_ok = bool(getattr(request.app.state, "templates_ready", False))
+        if not templates_ok:
+            # Startup seeding may have failed while the database was still coming up.
+            templates_ok = await _check_templates(request.app.state.session_factory)
+
+        if db_ok and templates_ok:
+            return JSONResponse({"status": "ready"})
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "checks": {"database": db_ok, "email_templates": templates_ok},
+            },
+        )
 
     return app
 

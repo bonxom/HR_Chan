@@ -82,6 +82,29 @@ class Interview(Base):
     )
 
 
+class OrphanedCalendarEvent(Base):
+    """Google Calendar event whose cancellation failed, retried by the sweep (migration 0021)."""
+
+    __tablename__ = "orphaned_calendar_events"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    google_event_id: Mapped[str] = mapped_column(Text, unique=True)
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    next_retry_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index(
+            "ix_orphaned_calendar_events_pending",
+            "next_retry_at",
+            "id",
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
+    )
+
+
 class PassFail(StrEnum):
     PASS = "PASS"
     FAIL = "FAIL"
