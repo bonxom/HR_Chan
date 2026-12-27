@@ -96,10 +96,10 @@ test("HR switches every report tab, filters, and exports without page errors", a
   ]);
   await expect(page.getByTestId("recommendation-cohorts-table")).toBeVisible();
 
-  // Reset returns to the default window; TanStack Query serves the initial key
-  // from cache, so assert the UI state instead of a fresh network response.
+  // Reset clears the job filter and returns to the default date window; TanStack
+  // Query may serve the initial key from cache, so assert UI state, not network.
   await page.getByRole("button", { name: "Đặt lại" }).click();
-  await expect(fromInput).not.toHaveValue(initialFrom);
+  await expect(fromInput).toHaveValue(initialFrom);
   await expect(jobSelect).toHaveValue("");
   await expect(page.getByTestId("recommendation-cohorts-table")).toBeVisible();
 
