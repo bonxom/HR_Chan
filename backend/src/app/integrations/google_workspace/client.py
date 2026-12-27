@@ -1,7 +1,9 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Protocol
 from uuid import uuid4
+
+from app.core.clock import COMPANY_TZ
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,20 @@ class IGoogleWorkspace(Protocol):
     ) -> CalendarEvent: ...
     async def update_event(self, event_id: str, start: datetime, end: datetime) -> None: ...
     async def cancel_event(self, event_id: str) -> None: ...
+    async def create_all_day_event(
+        self, email: str, first_day: date, last_day: date, title: str, description: str
+    ) -> str: ...
+    async def update_all_day_event(
+        self, event_id: str, first_day: date, last_day: date, title: str, description: str
+    ) -> None: ...
+
+
+def all_day_bounds(first_day: date, last_day: date) -> tuple[datetime, datetime]:
+    """Company-time midnight of the first day to midnight after the last day."""
+    return (
+        datetime.combine(first_day, time.min, COMPANY_TZ),
+        datetime.combine(last_day + timedelta(days=1), time.min, COMPANY_TZ),
+    )
 
 
 class FakeGoogleWorkspace:
@@ -51,6 +67,19 @@ class FakeGoogleWorkspace:
     async def update_event(self, event_id, start, end):
         email, _, _ = self.events[event_id]
         self.events[event_id] = (email, start, end)
+
+    async def create_all_day_event(self, email, first_day, last_day, title, description):
+        if self.fail_create:
+            raise GoogleWorkspaceError("create_failed")
+        event_id = uuid4().hex
+        self.events[event_id] = (email, *all_day_bounds(first_day, last_day))
+        return event_id
+
+    async def update_all_day_event(self, event_id, first_day, last_day, title, description):
+        if self.fail_create:
+            raise GoogleWorkspaceError("update_failed")
+        email, _, _ = self.events[event_id]
+        self.events[event_id] = (email, *all_day_bounds(first_day, last_day))
 
     async def cancel_event(self, event_id):
         if self.fail_cancel:

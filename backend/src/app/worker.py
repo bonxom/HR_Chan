@@ -40,6 +40,7 @@ from app.modules.job_matching.indexing import index_open_jobs
 from app.modules.notifications.seeds import ensure_email_templates
 from app.modules.notifications.worker import deliver_due_batch, fail_abandoned_immediate
 from app.modules.probation.account_service import lock_failed_after_end
+from app.modules.probation.calendar_sync import ProbationCalendarSync
 from app.modules.probation.reminders import send_probation_reminders
 from app.modules.recruitment.retention import COMPANY_TZ
 from app.modules.recruitment.service import JobPostingService
@@ -63,6 +64,7 @@ CALENDAR_SYNC_JOB_ID = "retry-calendar-cancellations"
 INTERVIEW_ADVANCE_JOB_ID = "advance-started-interviews"
 PROBATION_LOCK_JOB_ID = "lock-failed-trainees"
 PROBATION_REMINDER_JOB_ID = "remind-probations"
+PROBATION_CALENDAR_JOB_ID = "sync-probation-calendar"
 JOB_EMBEDDING_JOB_ID = "embed-open-jobs"
 HEARTBEAT_JOB_ID = "worker-heartbeat"
 HEARTBEAT_INTERVAL_SECONDS = 30
@@ -310,6 +312,25 @@ class _CalendarSync(_Sweeper):
             logger.error("Calendar sync sweep failed (%s)", type(exc).__name__)
 
 
+class _ProbationCalendar(_Sweeper):
+    """Đồng bộ task thử việc lên Google Calendar của nhân viên (sự kiện cả ngày)."""
+
+    def __init__(self, session_factory, google, settings):
+        super().__init__(session_factory)
+        self._sync = ProbationCalendarSync(
+            session_factory, google, app_url=settings.public_base_url
+        )
+
+    async def _sweep(self):
+        try:
+            changed = await self._sync.run()
+        except Exception as exc:
+            logger.error("Probation calendar sync failed (%s)", type(exc).__name__)
+            return
+        if changed:
+            logger.info("Synced %d probation calendar event(s)", changed)
+
+
 class _ProbationLocker(_Sweeper):
     """BR44: khóa tài khoản thử việc Không đạt sau ngày kết thúc."""
 
@@ -370,7 +391,9 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
     review_reminder = _ReviewReminder(session_factory, settings)
     interview_reminder = _InterviewReminder(session_factory, settings)
     response_expiry = _ResponseExpiry(session_factory, settings)
-    calendar_sync = _CalendarSync(session_factory, build_google_workspace(settings))
+    google = build_google_workspace(settings)
+    calendar_sync = _CalendarSync(session_factory, google)
+    probation_calendar = _ProbationCalendar(session_factory, google, settings)
     interview_advance = _InterviewAdvance(session_factory)
     probation_locker = _ProbationLocker(session_factory)
     probation_reminder = _ProbationReminder(session_factory, settings)
@@ -498,6 +521,7 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             (interview_advance, INTERVIEW_ADVANCE_JOB_ID),
             (probation_locker, PROBATION_LOCK_JOB_ID),
             (probation_reminder, PROBATION_REMINDER_JOB_ID),
+            (probation_calendar, PROBATION_CALENDAR_JOB_ID),
         ):
             scheduler.add_job(
                 runner.run,

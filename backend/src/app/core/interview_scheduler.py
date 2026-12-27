@@ -53,6 +53,11 @@ class InterviewScheduler:
         return day
 
     async def validate(self, interviewer, start, now):
+        return await self._check(interviewer, start, now, busy=None)
+
+    async def _check(self, interviewer, start, now, *, busy):
+        """Validate one slot; ``busy`` holds calendar intervals read in advance, or
+        ``None`` to ask the calendar for this slot alone."""
         if start.tzinfo is None or start.utcoffset() is None:
             raise AppError("Giờ phỏng vấn cần có múi giờ", 422, "invalid_slot")
         opening, closing, holidays = await self.calendar()
@@ -77,7 +82,11 @@ class InterviewScheduler:
             )
             .limit(1)
         )
-        if occupied or await self.google.free_busy([interviewer.email], start, end):
+        if busy is None:
+            taken = bool(await self.google.free_busy([interviewer.email], start, end))
+        else:
+            taken = any(first < end and last > start for first, last in busy)
+        if occupied or taken:
             raise AppError("Khung giờ vừa có người đặt", 409, "slot_conflict")
         return end
 
@@ -90,13 +99,21 @@ class InterviewScheduler:
         day = max(date_from, await self.earliest(now, holidays))
         duration = await self.duration()
         result = []
+        if day > date_to:
+            return result
+        # One calendar read for the whole range instead of one per candidate slot.
+        busy = await self.google.free_busy(
+            [interviewer.email],
+            datetime.combine(day, opening, COMPANY_TZ),
+            datetime.combine(date_to, closing, COMPANY_TZ),
+        )
         while day <= date_to and len(result) < limit:
             if day.weekday() < 5 and day not in holidays:
                 start = datetime.combine(day, opening, COMPANY_TZ)
                 end_of_day = datetime.combine(day, closing, COMPANY_TZ)
                 while start + duration <= end_of_day and len(result) < limit:
                     try:
-                        end = await self.validate(interviewer, start, now)
+                        end = await self._check(interviewer, start, now, busy=busy)
                         result.append({"start_at": start, "end_at": end})
                     except AppError as exc:
                         if exc.code != "slot_conflict":

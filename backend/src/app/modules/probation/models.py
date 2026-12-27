@@ -84,6 +84,10 @@ class ProbationTask(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delete_reason: Mapped[str | None] = mapped_column(String(500))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
+    # Sự kiện cả ngày trên Google Calendar của nhân viên (migration 0022); worker đồng bộ
+    # khi ``calendar_synced_version`` khác ``version``.
+    calendar_event_id: Mapped[str | None] = mapped_column(Text)
+    calendar_synced_version: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
         CheckConstraint(
             "description IS NULL OR char_length(description) <= 5000",

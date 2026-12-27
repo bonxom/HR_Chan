@@ -12,6 +12,7 @@ from app.integrations.google_workspace.client import (
     CalendarEvent,
     FakeGoogleWorkspace,
     GoogleWorkspaceError,
+    all_day_bounds,
 )
 
 
@@ -118,6 +119,28 @@ class SqliteFakeGoogleWorkspace(FakeGoogleWorkspace):
                     raise GoogleWorkspaceError("unknown_calendar_event")
 
         await asyncio.to_thread(update)
+
+    async def create_all_day_event(self, email, first_day, last_day, title, description):
+        if self.fail_create:
+            raise GoogleWorkspaceError("create_failed")
+        start, end = all_day_bounds(first_day, last_day)
+        start_text, end_text = self._timestamp(start), self._timestamp(end)
+        event_id = uuid4().hex
+
+        def create():
+            with self._connection() as connection:
+                connection.execute(
+                    "INSERT INTO events(id,email,start_at,end_at) VALUES(?,?,?,?)",
+                    (event_id, email, start_text, end_text),
+                )
+
+        await asyncio.to_thread(create)
+        return event_id
+
+    async def update_all_day_event(self, event_id, first_day, last_day, title, description):
+        if self.fail_create:
+            raise GoogleWorkspaceError("update_failed")
+        await self.update_event(event_id, *all_day_bounds(first_day, last_day))
 
     def close(self):
         with self._lock:

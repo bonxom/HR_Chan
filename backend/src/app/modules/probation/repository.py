@@ -1,4 +1,4 @@
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.accounts.models import Account
@@ -208,4 +208,58 @@ async def ongoing_count_for_account(session: AsyncSession, account_id) -> int:
             Probation.status == ProbationStatus.ONGOING,
             or_(Probation.manager_id == account_id, Probation.trainee_id == account_id),
         )
+    )
+
+
+# ---- Google Calendar mirror of probation tasks (migration 0022) -------------------------
+
+
+async def calendar_pending_tasks(session, limit):
+    """Live tasks of ongoing probations whose event is missing or older than the task."""
+    rows = await session.execute(
+        select(ProbationTask, Account.email)
+        .join(Probation, Probation.id == ProbationTask.probation_id)
+        .join(Account, Account.id == Probation.trainee_id)
+        .where(
+            ProbationTask.deleted_at.is_(None),
+            ProbationTask.calendar_synced_version.is_distinct_from(ProbationTask.version),
+            Probation.status == ProbationStatus.ONGOING,
+        )
+        .order_by(ProbationTask.id)
+        .limit(limit)
+    )
+    return rows.all()
+
+
+async def calendar_stale_events(session, limit):
+    """Events of deleted tasks or of concluded probations, still on the calendar."""
+    rows = await session.execute(
+        select(ProbationTask.id, ProbationTask.calendar_event_id)
+        .join(Probation, Probation.id == ProbationTask.probation_id)
+        .where(
+            ProbationTask.calendar_event_id.is_not(None),
+            or_(
+                ProbationTask.deleted_at.is_not(None),
+                Probation.status != ProbationStatus.ONGOING,
+            ),
+        )
+        .order_by(ProbationTask.id)
+        .limit(limit)
+    )
+    return rows.all()
+
+
+async def mark_calendar_synced(session, task_id, event_id, version):
+    await session.execute(
+        update(ProbationTask)
+        .where(ProbationTask.id == task_id)
+        .values(calendar_event_id=event_id, calendar_synced_version=version)
+    )
+
+
+async def clear_calendar_event(session, task_id, event_id):
+    await session.execute(
+        update(ProbationTask)
+        .where(ProbationTask.id == task_id, ProbationTask.calendar_event_id == event_id)
+        .values(calendar_event_id=None, calendar_synced_version=ProbationTask.version)
     )

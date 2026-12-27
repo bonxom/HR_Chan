@@ -26,7 +26,7 @@
 | **Nhóm 3 — Phỏng vấn** | Hoàn thành phần lớn | Lịch HR, xếp lại/hủy lịch, lịch cá nhân và chấm kết quả của Người phỏng vấn, tự chuyển *Chờ kết quả*, nhắc quá hạn đều chạy thật; lịch/Meet vẫn qua `SqliteFakeGoogleWorkspace`. |
 | **Nhóm 4 — Thử việc & Onboarding** | Hoàn thành (Real API) | Gửi lời mời thử việc, ứng viên phản hồi, Admin cấp tài khoản thử việc và tạo đợt thử việc (đợt C, 06/12); giao task, nộp bài, đánh giá, tổng hợp và kết luận (đợt D1, 14/12); xử lý tài khoản sau kết luận và nhắc hạn hằng ngày (đợt D2, 14/12). |
 | **Nhóm 5 — Quản trị hệ thống** | Hoàn thành tài khoản & audit | Quản lý tài khoản (kể cả sửa họ tên/email/phòng ban), role, phòng ban (thêm/đổi tên), nhật ký kiểm toán và xuất Excel/PDF chạy thật; cấu hình hệ thống, ngày nghỉ và mẫu email chạy thật; chưa mở route/API cho Bàn giao công việc. |
-| **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google giả | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Workspace vẫn dùng `SqliteFakeGoogleWorkspace`. |
+| **Tích hợp ngoài** | Email/AV/Captcha/LLM thật; Google Calendar qua MCP | SMTP/Mailpit (`email_outbox`), ClamAV, Turnstile và adapter LLM OpenAI-compatible thật; Google Calendar/Meet thật qua MCP server của Google (`McpGoogleWorkspace`) khi cấu hình tài khoản tổ chức, không cấu hình thì dùng `SqliteFakeGoogleWorkspace`. |
 
 ---
 
@@ -123,7 +123,7 @@
 ## Các đầu việc ưu tiên tiếp theo (Gợi ý lộ trình)
 
 1. **Nhóm 4 đã xong (đợt C, D1, D2)**; phễu tuyển dụng vẫn chưa có các mốc thử việc (`probation_stage_available = false`).
-2. **Tích hợp Google Workspace thật & hiệu chỉnh Gợi ý việc làm**: thay `SqliteFakeGoogleWorkspace` bằng Google Calendar/Meet/Workspace API thật; chạy thử `UC2.03` với model embedding thật và hiệu chỉnh ngưỡng mức phù hợp.
+2. **Google Calendar thật & hiệu chỉnh Gợi ý việc làm**: đã có adapter MCP (27/12, xem [spec](superpowers/specs/2026-12-27-google-calendar-mcp-design.md)) cho lịch phỏng vấn, link Meet và lịch task thử việc; cần chạy thử với tài khoản Google thật. Chạy thử `UC2.03` với model embedding thật và hiệu chỉnh ngưỡng mức phù hợp.
 3. **Hoàn thiện Quản trị & Báo cáo + Dọn kỹ thuật nhỏ**: mở route/API cho `WorkHandover`; bổ sung `expose_headers=["Content-Disposition"]` vào CORS và thống nhất bỏ prefix `/api` trùng lặp ở `backend/src/app/main.py`.
 
 ## Bổ sung ngày 2026-12-09: AI Usage cho Admin
