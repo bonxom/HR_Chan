@@ -96,15 +96,12 @@ test("HR switches every report tab, filters, and exports without page errors", a
   ]);
   await expect(page.getByTestId("recommendation-cohorts-table")).toBeVisible();
 
-  await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/v1/reports/ai-screening") &&
-        !response.url().includes("job_id=") &&
-        response.ok(),
-    ),
-    page.getByRole("button", { name: "Đặt lại" }).click(),
-  ]);
+  // Reset returns to the default window; TanStack Query serves the initial key
+  // from cache, so assert the UI state instead of a fresh network response.
+  await page.getByRole("button", { name: "Đặt lại" }).click();
+  await expect(fromInput).not.toHaveValue(initialFrom);
+  await expect(jobSelect).toHaveValue("");
+  await expect(page.getByTestId("recommendation-cohorts-table")).toBeVisible();
 
   // Export the AI screening report as Excel.
   const excelExport = page.waitForResponse(
