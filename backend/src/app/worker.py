@@ -12,6 +12,9 @@ which may carry credentials; failures are reported by exception type only.
 import asyncio
 import logging
 import signal
+import time
+from datetime import UTC, datetime
+from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -61,6 +64,30 @@ INTERVIEW_ADVANCE_JOB_ID = "advance-started-interviews"
 PROBATION_LOCK_JOB_ID = "lock-failed-trainees"
 PROBATION_REMINDER_JOB_ID = "remind-probations"
 JOB_EMBEDDING_JOB_ID = "embed-open-jobs"
+HEARTBEAT_JOB_ID = "worker-heartbeat"
+HEARTBEAT_INTERVAL_SECONDS = 30
+
+
+def touch_heartbeat(path: str | Path, now_epoch: float | None = None) -> None:
+    """Write the current ISO timestamp and epoch so the container healthcheck can read it."""
+    moment = time.time() if now_epoch is None else now_epoch
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        f"{datetime.fromtimestamp(moment, UTC).isoformat()}\n{moment:.6f}\n",
+        encoding="utf-8",
+    )
+
+
+def heartbeat_is_fresh(path: str | Path, max_age_seconds: float = 90) -> bool:
+    """True when the heartbeat file exists and its epoch is no older than the limit."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        epoch = float(lines[-1])
+    except (OSError, ValueError, IndexError):
+        return False
+    age = time.time() - epoch
+    return 0 <= age <= max_age_seconds
 
 
 async def close_expired_once(session_factory: async_sessionmaker[AsyncSession]) -> int:
@@ -359,6 +386,10 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         llm = build_screening_llm(settings, meter=ai_usage_meter)
         embedder = build_embedding_client(settings, meter=ai_usage_meter)
         screening = _ScreeningSweeper(session_factory, storage, llm, settings, stop_event)
+        try:
+            touch_heartbeat(settings.worker_heartbeat_path)
+        except OSError as exc:
+            logger.warning("Worker heartbeat not written (%s)", type(exc).__name__)
         await ensure_email_templates(session_factory)
         await sweeper.run()
         scheduler.add_job(
@@ -428,6 +459,15 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
         logger.info(
             "Job expiry worker started (interval %d seconds)",
             settings.job_expiry_interval_seconds,
+        )
+        scheduler.add_job(
+            touch_heartbeat,
+            "interval",
+            seconds=HEARTBEAT_INTERVAL_SECONDS,
+            args=[settings.worker_heartbeat_path],
+            id=HEARTBEAT_JOB_ID,
+            max_instances=1,
+            coalesce=True,
         )
         # Quét bù tin đủ hạn khi worker từng bị tắt. Scheduler đã chạy nên việc
         # dọn nhiều tin cũ không chặn lịch đóng tin hết hạn.
@@ -510,6 +550,10 @@ async def run_worker(settings: Settings, stop_event: asyncio.Event) -> None:
             if embedder is not None:
                 await embedder.aclose()
         finally:
+            try:
+                Path(settings.worker_heartbeat_path).unlink(missing_ok=True)
+            except OSError:
+                pass
             await engine.dispose()
         logger.info("Job expiry worker stopped")
 

@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
@@ -107,13 +107,17 @@ async def login(
         window_seconds=settings.login_ip_window_seconds,
         block_seconds=settings.login_block_seconds,
     )
-    ip_decision = await check(session, ip_key, ip_rule, moment)
+    ip_decision = await consume(session, ip_key, ip_rule, moment)
+    await session.commit()
     if ip_decision.blocked:
-        await session.commit()
         return failure(
             429, "rate_limited", "Too many login attempts", retry_after=ip_decision.retry_after
         )
 
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": identifier_key},
+    )
     identifier_decision = await check(session, identifier_key, _failure_rule(settings), moment)
     if identifier_decision.blocked:
         await session.commit()
@@ -123,7 +127,6 @@ async def login(
             "Too many login attempts",
             retry_after=identifier_decision.retry_after,
         )
-    await consume(session, ip_key, ip_rule, moment)
 
     account = await account_repository.get_by_email(session, normalized_email)
     if account is None or account.password_hash is None:

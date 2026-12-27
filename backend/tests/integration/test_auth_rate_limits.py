@@ -154,3 +154,62 @@ async def test_stored_keys_do_not_reveal_identifiers(db_session) -> None:
     stored = await db_session.scalar(text("SELECT key FROM auth_rate_limits"))
     assert raw not in stored
     assert stored.startswith("login-account:")
+
+
+async def test_concurrent_login_attempts_respect_ip_and_account_limits(
+    clean_database, session_factory
+) -> None:
+    from app.core.config import Settings
+    from app.modules.accounts import service as account_service
+    from app.modules.auth import service as auth_service
+
+    settings = Settings(
+        _env_file=None,
+        jwt_secret="test-jwt-signing-secret-0123456789abcdef",
+        limiter_secret="test-limiter-hmac-secret-0123456789ab",
+        outbox_encryption_key="test-outbox-encryption-key-0123456789abcdef",
+        login_failure_limit=3,
+        login_ip_limit=5,
+    )
+    admin_email = "admin@sis.hust.edu.vn"
+    async with session_factory() as setup:
+        created = await account_service.bootstrap_admin(
+            setup,
+            full_name="Admin",
+            email=admin_email,
+            settings=settings,
+            email_client=None,
+        )
+    assert isinstance(created, account_service.AccountDeliveryResult), created
+
+    async def wrong_attempt():
+        async with session_factory() as worker:
+            return await auth_service.login(
+                worker,
+                email=admin_email,
+                password="wrong-password",
+                settings=settings,
+                client_ip="203.0.113.55",
+                now=NOW,
+            )
+
+    results = await asyncio.gather(*(wrong_attempt() for _ in range(6)))
+    statuses = [result.status_code for result in results]
+    # At most login_failure_limit attempts may reach password verification (401); the rest
+    # are rejected by the identifier or IP limiter (429).
+    assert statuses.count(401) == settings.login_failure_limit
+    assert statuses.count(429) == 6 - settings.login_failure_limit
+    for result in results:
+        if result.status_code == 429:
+            assert result.code == "rate_limited"
+            assert result.retry_after is not None and result.retry_after > 0
+
+    identifier_key = limiter_identifier(
+        settings.require_limiter_secret(), "login-account", admin_email
+    )
+    async with session_factory() as reader:
+        failures = await reader.scalar(
+            text("SELECT count FROM auth_rate_limits WHERE key = :key"),
+            {"key": identifier_key},
+        )
+    assert failures <= settings.login_failure_limit

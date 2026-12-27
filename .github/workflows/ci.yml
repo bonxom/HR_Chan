@@ -25,6 +25,21 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
 
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_USER: hr_chan_test
+          POSTGRES_PASSWORD: hr_chan_test_password
+          POSTGRES_DB: hr_chan_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hr_chan_test -d hr_chan_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -50,8 +65,16 @@ jobs:
         working-directory: backend
         run: uv run ruff format --check .
 
+      - name: Migrate test database
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://hr_chan_test:hr_chan_test_password@127.0.0.1:5432/hr_chan_test
+        run: uv run alembic upgrade head
+
       - name: Test backend
         working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://hr_chan_test:hr_chan_test_password@127.0.0.1:5432/hr_chan_test
         run: uv run pytest
 
       - name: Set up Node.js
@@ -79,6 +102,155 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: pnpm run build
+
+  e2e:
+    name: Browser E2E tests
+    needs: validate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_USER: hr_chan_e2e
+          POSTGRES_PASSWORD: hr_chan_e2e_password
+          POSTGRES_DB: hr_chan_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hr_chan_e2e -d hr_chan_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
+      mailpit:
+        image: axllent/mailpit:v1.27.8
+        ports:
+          - 1025:1025
+          - 8025:8025
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://hr_chan_e2e:hr_chan_e2e_password@127.0.0.1:5432/hr_chan_e2e
+      JWT_SECRET: e2e-jwt-secret-0123456789abcdef0123456789abcdef
+      LIMITER_SECRET: e2e-limiter-secret-0123456789abcdef0123456789abcdef
+      OUTBOX_ENCRYPTION_KEY: e2e-outbox-key-0123456789abcdef0123456789abcdef
+      EMAIL_PROVIDER: smtp
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+      FRONTEND_URL: http://127.0.0.1:5173
+      CORS_ORIGINS: '["http://127.0.0.1:5173"]'
+      TRUSTED_ORIGINS: '["http://127.0.0.1:5173"]'
+      COOKIE_SECURE: "false"
+      EMAIL_OUTBOX_INTERVAL_SECONDS: "2"
+      DEV_SEED_ENABLED: "true"
+      DEV_LOGIN_ENABLED: "true"
+      VITE_PROXY_TARGET: http://127.0.0.1:8000
+      VITE_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      E2E_PSQL_URL: postgresql://hr_chan_e2e:hr_chan_e2e_password@127.0.0.1:5432/hr_chan_e2e
+      E2E_DATABASE_URL: postgresql+asyncpg://hr_chan_e2e:hr_chan_e2e_password@127.0.0.1:5432/hr_chan_e2e
+      E2E_EXPECTED_DATABASE: hr_chan_e2e
+      E2E_JWT_SECRET: e2e-jwt-secret-0123456789abcdef0123456789abcdef
+      E2E_LIMITER_SECRET: e2e-limiter-secret-0123456789abcdef0123456789abcdef
+      E2E_OUTBOX_ENCRYPTION_KEY: e2e-outbox-key-0123456789abcdef0123456789abcdef
+      E2E_API_URL: http://127.0.0.1:8000
+      E2E_BASE_URL: http://127.0.0.1:5173
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Set up Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@${PNPM_VERSION} --activate
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Wait for Mailpit
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8025/api/v1/info > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Mailpit did not become ready" >&2
+          exit 1
+
+      - name: Migrate browser-test database
+        working-directory: backend
+        run: uv run alembic upgrade head
+
+      - name: Seed development accounts
+        working-directory: backend
+        run: uv run python -m app.cli seed-dev-accounts
+
+      - name: Start backend API
+        working-directory: backend
+        run: |
+          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 > ../backend-e2e.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat ../backend-e2e.log
+          exit 1
+
+      - name: Start frontend dev server
+        working-directory: frontend
+        run: |
+          nohup pnpm exec vite --host 127.0.0.1 --port 5173 > ../frontend-e2e.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat ../frontend-e2e.log
+          exit 1
+
+      - name: Run Playwright E2E specs
+        working-directory: frontend
+        run: pnpm test:e2e tests/e2e/reports.spec.ts tests/e2e/probation.spec.ts tests/e2e/talent-pool.spec.ts
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: |
+            frontend/test-results
+            backend-e2e.log
+            frontend-e2e.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   build-pr-images:
     name: Build ${{ matrix.service }} image

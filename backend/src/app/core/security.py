@@ -123,9 +123,11 @@ def get_email_client(request: Request) -> EmailClient | None:
 
 
 def client_ip(request: Request, settings: Settings) -> str:
-    """Forwarded headers are only honored in deployments that opt in."""
+    """Honor X-Forwarded-For only when opted in, picking the rightmost untrusted hop."""
     if settings.trust_forwarded_for:
         forwarded = request.headers.get("X-Forwarded-For")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if len(hops) >= settings.trusted_proxy_hops:
+                return hops[-settings.trusted_proxy_hops]
     return request.client.host if request.client else "unidentified"

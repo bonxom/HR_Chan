@@ -2,7 +2,7 @@ name: hr-chan
 
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:0.8.0-pg17
     container_name: hr-chan-db
     restart: unless-stopped
     environment:
@@ -18,7 +18,7 @@ services:
       retries: 15
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     container_name: hr-chan-minio
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
@@ -29,7 +29,7 @@ services:
       - minio_data:/data
 
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:1.4
     container_name: hr-chan-clamav
     restart: unless-stopped
     volumes:
@@ -57,7 +57,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${HR_CHAN_BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${HR_CHAN_BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -68,7 +68,7 @@ services:
         - CMD
         - python
         - -c
-        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)
       interval: 10s
       timeout: 5s
       retries: 10
@@ -92,6 +92,16 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import sys; from app.core.config import get_settings; from app.worker import heartbeat_is_fresh; sys.exit(0 if heartbeat_is_fresh(get_settings().worker_heartbeat_path) else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   frontend:
     image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/hr-chan-frontend:${IMAGE_TAG:-latest}
