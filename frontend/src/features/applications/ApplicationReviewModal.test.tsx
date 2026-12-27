@@ -1,6 +1,7 @@
 // Chi tiết hồ sơ và quyết định của HR trên API giả: điểm, tải CV, từ chối, mời phỏng vấn và lỗi.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedRequest, type RouteHandler } from "@/test/apiStub";
 import { accountJson, applicationDetailJson, applicationSummaryJson, jobDetailJson } from "@/test/fixtures";
@@ -596,6 +597,20 @@ describe("Từ chối hồ sơ", () => {
 });
 
 describe("Mời phỏng vấn", () => {
+  it("mời thành công làm mới cả hồ sơ ứng tuyển và lịch phỏng vấn", async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    stubFetch(routes(freshState(), { "POST /api/v1/applications/1/invite": () => jsonResponse({}) }));
+    const dialog = await openDetail();
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
+    await pickDay(dialog);
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "08:00 – 09:00" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận mời" }));
+
+    await screen.findByText("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["interviews"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["applications"] });
+  });
   it("một người phỏng vấn: xem lịch của người đó, chọn ngày và giờ trống, gửi nguyên start_at", async () => {
     const { calls } = stubFetch(
       routes(freshState(), { "POST /api/v1/applications/1/invite": () => jsonResponse({}) }),

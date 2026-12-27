@@ -45,13 +45,25 @@ export function InterviewerDashboard() {
         </p>
       </div>
 
-      {overdueCount > 0 && (
-        <Link
-          to="/app/interviewer/evaluations"
-          className="block p-3 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:underline"
+      {overdue.isError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
         >
-          Bạn có {overdueCount} buổi quá hạn nhập kết quả. Chấm điểm ngay
-        </Link>
+          <span>Không tải được số buổi quá hạn nhập kết quả.</span>
+          <Button variant="outline" size="sm" onClick={() => void overdue.refetch()}>
+            Thử lại
+          </Button>
+        </div>
+      ) : (
+        overdueCount > 0 && (
+          <Link
+            to="/app/interviewer/evaluations"
+            className="block p-3 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:underline"
+          >
+            Bạn có {overdueCount} buổi quá hạn nhập kết quả. Chấm điểm ngay
+          </Link>
+        )
       )}
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">

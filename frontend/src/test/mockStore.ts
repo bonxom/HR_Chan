@@ -9,7 +9,7 @@ import {
   ProbationTask,
   AuditLog,
   UserRole,
-} from '../types/models';
+} from '../shared/types/models';
 
 const INITIAL_USERS: User[] = [
   {

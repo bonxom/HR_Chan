@@ -6,6 +6,7 @@ import { STATUS_CONFIG, StatusBadge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Card } from "@/shared/components/ui/Card";
 import { listJobs } from "@/features/jobs/api";
+import { queryKeys } from "@/shared/services/queryKeys";
 import { describeApplicationError, listApplications } from "./api";
 import { ApplicationReviewModal } from "./ApplicationReviewModal";
 import { CandidateComparisonModal } from "./CandidateComparisonModal";
@@ -133,7 +134,7 @@ export function ApplicationPipeline() {
   const pickedJob = picked.size ? [...picked.values()][0] : null;
 
   const jobsQuery = useQuery({
-    queryKey: ["jobs", "filter-options"],
+    queryKey: queryKeys.jobs.filterOptions,
     queryFn: () => authorized((token) => listJobs(token, { page: 1, pageSize: 100 })),
   });
 
@@ -164,7 +165,7 @@ export function ApplicationPipeline() {
   }, [search]);
 
   const listQuery = useQuery({
-    queryKey: ["applications", "list", filters],
+    queryKey: queryKeys.applications.list(filters),
     queryFn: () =>
       authorized((token) =>
         listApplications(token, {
@@ -187,7 +188,7 @@ export function ApplicationPipeline() {
   useEffect(() => {
     if (countsKey === null) return;
     if (lastCounts.current !== null && lastCounts.current !== countsKey) {
-      void queryClient.invalidateQueries({ queryKey: ["applications", "list"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.list() });
     }
     lastCounts.current = countsKey;
   }, [countsKey, queryClient]);
@@ -199,7 +200,7 @@ export function ApplicationPipeline() {
     if (data && filters.page > totalPages) setFilters((current) => ({ ...current, page: totalPages }));
   }, [data, filters.page, totalPages]);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["applications"] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.applications.all });
 
   return (
     <div className="space-y-6">
@@ -216,6 +217,23 @@ export function ApplicationPipeline() {
       </div>
 
       <CountCards />
+
+      {jobsQuery.isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <span>Không tải được danh sách tin tuyển dụng cho bộ lọc. Danh sách hồ sơ vẫn hiển thị.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Thử lại tải danh sách tin tuyển dụng"
+            onClick={() => void jobsQuery.refetch()}
+          >
+            Thử lại
+          </Button>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 flex flex-col md:flex-row gap-4 items-center">
         <div className="relative flex-1 w-full">

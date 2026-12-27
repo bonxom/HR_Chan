@@ -223,6 +223,25 @@ describe("HrJobManagement — danh sách", () => {
     renderPage();
     expect(await screen.findByText("Không tải được danh sách tin tuyển dụng.")).toBeInTheDocument();
   });
+
+  it("lỗi tải phòng ban hiện cảnh báo kèm nút thử lại nhưng vẫn hiển thị bảng tin", async () => {
+    const { calls } = stubFetch(
+      hrRoutes({
+        "GET /api/v1/departments": () => errorResponse(500, "internal", "boom"),
+      }),
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Không tải được danh sách phòng ban hoặc người phỏng vấn/);
+    expect(await screen.findByText("Lập trình viên Backend Python")).toBeInTheDocument();
+
+    const before = calls.filter((call) => call.path === "/api/v1/departments").length;
+    await userEvent.click(within(alert).getByRole("button", { name: "Thử lại" }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path === "/api/v1/departments").length).toBeGreaterThan(before),
+    );
+  });
 });
 
 describe("HrJobManagement — tạo và sửa tin", () => {
@@ -440,7 +459,7 @@ describe("HrJobManagement — tải lại ngầm và tin vừa bị đóng", () 
 
 describe("HrJobManagement — đăng và đóng tin", () => {
   it("đăng tin nháp và đóng tin đang mở gửi đúng version; tin đã đóng không có nút ghi", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm");
     const { calls } = stubFetch(
       hrRoutes({
         "GET /api/v1/jobs": () =>
@@ -470,10 +489,16 @@ describe("HrJobManagement — đăng và đóng tin", () => {
     await user.click(within(draftRow).getByRole("button", { name: "Đăng tin" }));
     await user.click(within(openRow).getByRole("button", { name: "Đóng tin" }));
 
+    const box = await screen.findByRole("alertdialog", { name: "Đóng tin tuyển dụng" });
+    expect(within(box).getByText(/Tin đang mở/)).toBeInTheDocument();
+    expect(within(box).getByText(/ngừng nhận hồ sơ mới/)).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Hủy" })).toHaveFocus();
+    await user.click(within(box).getByRole("button", { name: "Đóng tin" }));
+
     await waitFor(() => expect(calls.some((call) => call.path === "/api/v1/jobs/2/close")).toBe(true));
     expect(calls.find((call) => call.path === "/api/v1/jobs/1/publish")!.body).toEqual({ version: 2 });
     expect(calls.find((call) => call.path === "/api/v1/jobs/2/close")!.body).toEqual({ version: 5 });
-    expect(window.confirm).toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("đăng tin bị từ chối hiện thông điệp của backend", async () => {
@@ -984,8 +1009,8 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
   const other = jobSummaryJson({ id: 2, title: "Tin đang mở", status: "OPEN", version: 5 });
   const rowOf = async (title: string) => (await screen.findByText(title)).closest("tr")!;
 
-  it("chỉ tin nháp có nút Xóa bản nháp; xác nhận nêu tên tin, hủy thì không gửi request", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("chỉ tin nháp có nút Xóa bản nháp; hộp xác nhận nêu tên tin, hủy thì không gửi request", async () => {
+    const confirm = vi.spyOn(window, "confirm");
     const { calls } = stubFetch(
       hrRoutes({
         "GET /api/v1/jobs": () =>
@@ -1012,16 +1037,19 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
 
     await user.click(within(draftRow).getByRole("button", { name: "Xóa bản nháp" }));
 
-    expect(confirm).toHaveBeenCalledTimes(1);
-    const question = String(confirm.mock.calls[0][0]);
-    expect(question).toContain("Tin nháp");
-    expect(question).toMatch(/không thể khôi phục/i);
+    const box = await screen.findByRole("alertdialog", { name: "Xóa bản nháp" });
+    expect(box).toHaveTextContent("Tin nháp");
+    expect(box).toHaveTextContent(/không thể khôi phục/i);
+    expect(within(box).getByRole("button", { name: "Hủy" })).toHaveFocus();
+    await user.click(within(box).getByRole("button", { name: "Hủy" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(deletes(calls)).toHaveLength(0);
     expect(screen.getByText("Tin nháp")).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("xác nhận gửi DELETE kèm version; đang gửi khóa nút, chưa bỏ hàng; thành công báo và tải lại", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const answer = deferred<Response>();
     let deleted = false;
     const { calls } = stubFetch(
@@ -1039,12 +1067,14 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
 
     const button = within(await rowOf("Tin nháp")).getByRole("button", { name: "Xóa bản nháp" });
     await user.click(button);
+    const box = await screen.findByRole("alertdialog", { name: "Xóa bản nháp" });
+    await user.click(within(box).getByRole("button", { name: "Xóa vĩnh viễn" }));
 
     await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await user.click(button);
     expect(deletes(calls)).toHaveLength(1);
     expect(deletes(calls)[0]).toMatchObject({ path: "/api/v1/jobs/1", body: { version: 4 } });
-    expect(confirm).toHaveBeenCalledTimes(1);
     // The row stays until the API confirms the deletion.
     expect(screen.getByText("Tin nháp")).toBeInTheDocument();
 
@@ -1057,7 +1087,6 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
   });
 
   it("lỗi mạng giữ nguyên hàng, báo lỗi và cho thử lại", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { calls } = stubFetch(
       hrRoutes({
         "GET /api/v1/jobs": () => page([draft, other]),
@@ -1071,6 +1100,7 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
 
     const row = await rowOf("Tin nháp");
     await user.click(within(row).getByRole("button", { name: "Xóa bản nháp" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Xóa vĩnh viễn" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Không thể hoàn tất thao tác. Vui lòng thử lại.");
     expect(screen.getByText("Tin nháp")).toBeInTheDocument();
@@ -1083,7 +1113,6 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
     [409, "version_conflict", "Tin tuyển dụng đã được người khác thay đổi. Hãy tải lại tin rồi thực hiện lại."],
     [404, "job_not_found", "Không tìm thấy tin tuyển dụng."],
   ])("%i khi xóa: báo lỗi và tải lại danh sách", async (status, code, shown) => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let listCalls = 0;
     stubFetch(
       hrRoutes({
@@ -1100,13 +1129,13 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
     const row = await rowOf("Tin nháp");
     const before = listCalls;
     await user.click(within(row).getByRole("button", { name: "Xóa bản nháp" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Xóa vĩnh viễn" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(shown);
     await waitFor(() => expect(listCalls).toBeGreaterThan(before));
   });
 
   it("xóa hàng cuối cùng của trang cuối thì lùi về trang trước còn dữ liệu", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let deleted = false;
     const firstPage = jobSummaryJson({ id: 30, title: "Tin trang 1", status: "OPEN" });
     const lastDraft = jobSummaryJson({ id: 21, title: "Nháp cuối cùng", status: "DRAFT", version: 2 });
@@ -1134,6 +1163,7 @@ describe("HrJobManagement — xóa bản nháp và tin đã đóng chờ dọn d
     await user.click(screen.getByRole("button", { name: "Trang sau" }));
     const row = await rowOf("Nháp cuối cùng");
     await user.click(within(row).getByRole("button", { name: "Xóa bản nháp" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Xóa vĩnh viễn" }));
 
     expect(await screen.findByText("Tin trang 1")).toBeInTheDocument();
     expect(screen.getByText("Trang 1 / 1")).toBeInTheDocument();
@@ -1215,14 +1245,15 @@ describe("HrJobManagement — sinh nháp bằng AI", () => {
         "POST /api/v1/jobs": () => jsonResponse(jobDetailJson(), 201),
       }),
     );
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm");
     const user = await openCreate();
 
     await fillBrief(user);
     await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
 
     await waitFor(() => expect(screen.getByLabelText("Mô tả công việc")).toHaveValue(DRAFT_JSON.description));
-    expect(confirm).not.toHaveBeenCalled(); // form was empty
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(); // form was empty
+    expect(confirm).not.toHaveBeenCalled();
     const draftCall = calls.find((call) => call.path === "/api/v1/jobs/draft")!;
     expect(draftCall.body).toMatchObject({ title: "Kỹ sư Backend", department_id: 1, work_mode: "Hybrid" });
     expect(screen.getByLabelText("Tên vị trí *")).toHaveValue("Kỹ sư Backend");
@@ -1257,22 +1288,33 @@ describe("HrJobManagement — sinh nháp bằng AI", () => {
         ],
       },
     });
-    confirm.mockRestore();
   });
 
-  it("hỏi trước khi ghi đè nội dung đã nhập; từ chối thì giữ nguyên form", async () => {
-    stubFetch(hrRoutes({ "POST /api/v1/jobs/draft": () => jsonResponse(DRAFT_JSON) }));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("hỏi trước khi ghi đè nội dung đã nhập; Hủy thì giữ nguyên form, xác nhận thì điền nháp", async () => {
+    const { calls } = stubFetch(hrRoutes({ "POST /api/v1/jobs/draft": () => jsonResponse(DRAFT_JSON) }));
+    const confirm = vi.spyOn(window, "confirm");
     const user = await openCreate();
 
     await user.type(screen.getByLabelText("Mô tả công việc"), "Nội dung tự viết");
     await fillBrief(user);
     await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
 
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    const box = await screen.findByRole("alertdialog", { name: "Ghi đè nội dung đang nhập?" });
+    expect(within(box).getByRole("button", { name: "Hủy" })).toHaveFocus();
+    await user.click(within(box).getByRole("button", { name: "Hủy" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Mô tả công việc")).toHaveValue("Nội dung tự viết");
     expect(screen.getByLabelText("Tên tiêu chí 1")).toHaveValue("");
-    confirm.mockRestore();
+    expect(calls.filter((call) => call.path === "/api/v1/jobs/draft")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Tạo nháp" }));
+    const again = await screen.findByRole("alertdialog", { name: "Ghi đè nội dung đang nhập?" });
+    await user.click(within(again).getByRole("button", { name: "Ghi đè" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Mô tả công việc")).toHaveValue(DRAFT_JSON.description));
+    expect(screen.getByLabelText("Tên tiêu chí 1")).toHaveValue("Python");
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("báo lỗi khi AI chưa cấu hình và không đổi form", async () => {

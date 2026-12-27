@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/services/client";
+import { invalidateAfterApplicationDecision, queryKeys } from "@/shared/services/queryKeys";
 import { StatusBadge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { Modal } from "@/shared/components/ui/Modal";
@@ -263,7 +264,7 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
   }, [preview]);
 
   const detailQuery = useQuery({
-    queryKey: ["application", applicationId],
+    queryKey: queryKeys.applications.detail(applicationId),
     queryFn: () => authorized((token) => getApplication(token, applicationId)),
     staleTime: 0,
     refetchOnMount: "always",
@@ -281,14 +282,13 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
 
   const refreshAll = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["applications"] }),
-      queryClient.invalidateQueries({ queryKey: ["application", applicationId], exact: true }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.applications.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.applications.detail(applicationId), exact: true }),
     ]);
 
-  const handleSuccess = (message: string) => {
+  const handleSuccess = (message: string, options: { includeInterviews?: boolean } = {}) => {
     showToast({ type: "success", message });
-    void queryClient.invalidateQueries({ queryKey: ["applications"] });
-    void queryClient.removeQueries({ queryKey: ["application", applicationId] });
+    void invalidateAfterApplicationDecision(queryClient, applicationId, options);
     onClose();
   };
 
@@ -522,7 +522,11 @@ export function ApplicationReviewModal({ applicationId, onClose }: ApplicationRe
                   <InvitePanel
                     {...panelProps}
                     jobId={detail.jobId}
-                    onSuccess={() => handleSuccess("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.")}
+                    onSuccess={() =>
+                      handleSuccess("Đã mời phỏng vấn. Thư mời đã được xếp hàng gửi tới ứng viên.", {
+                        includeInterviews: true,
+                      })
+                    }
                   />
                 )}
               </div>
