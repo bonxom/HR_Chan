@@ -90,6 +90,7 @@ export function InterviewerDashboard() {
                           <StatusBadge status={item.status} />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                          {item.calendarProvider === "fake" && <span className="text-amber-800">Lịch mô phỏng cũ — cần HR cập nhật phòng họp.</span>}
                           {item.meetLink && (
                             <a
                               href={item.meetLink}

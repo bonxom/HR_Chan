@@ -11,7 +11,7 @@ from app.core import clock
 from app.core.config import Settings
 from app.core.exceptions import Failure, failure
 from app.modules.accounts import repository as account_repository
-from app.modules.accounts.dev_fixtures import DEV_PERSONAS_BY_ID
+from app.modules.accounts.dev_fixtures import DEV_PERSONAS_BY_ID, dev_persona_email
 from app.modules.accounts.models import Account
 from app.modules.accounts.rules import (
     AccountStatus,
@@ -197,19 +197,20 @@ async def dev_login(
     The session is a normal credentialed session: status checks, revocation, CSRF,
     and authorization still apply. The endpoint disappears unless explicitly enabled.
     """
-    if not settings.dev_login_enabled:
+    if not settings.dev_login_enabled or settings.email_provisioning_mode == "gmail-alias":
         return failure(404, "not_found", "Not found")
     persona = DEV_PERSONAS_BY_ID.get(persona_id)
     if persona is None:
         return failure(404, "not_found", "Not found")
 
     moment = now or clock.utcnow()
-    account = await account_repository.get_by_email(session, persona.email, for_update=True)
+    persona_email = dev_persona_email(persona, settings)
+    account = await account_repository.get_by_email(session, persona_email, for_update=True)
     if account is None:
         # Self-heal so the development buttons work on a fresh database.
         account = Account(
             full_name=persona.full_name,
-            email=persona.email,
+            email=persona_email,
             account_type=persona.account_type,
             roles=list(persona.roles),
             status=AccountStatus.ACTIVE,
@@ -233,7 +234,7 @@ async def dev_login(
         return failure(
             409,
             "invalid_status_transition",
-            f"Dev account {persona.email} is {status_value}; unlock it or run seed-dev-accounts.",
+            f"Dev account {persona_email} is {status_value}; unlock it or run seed-dev-accounts.",
         )
 
     session_row, refresh_token = await _create_session(

@@ -28,6 +28,13 @@ function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(<StrictMode><QueryClientProvider client={client}><ResponsePage /></QueryClientProvider></StrictMode>);
 }
+
+it("labels legacy simulation and does not offer a fake Meet link", async () => {
+  vi.mocked(resolveResponse).mockResolvedValue({ ...interview, calendar_provider: "fake" } as ResponseView);
+  show();
+  await screen.findByText("Lịch mô phỏng cũ — bộ phận tuyển dụng cần cập nhật phòng họp.");
+  expect(screen.queryByRole("link", { name: "Mở Google Meet" })).not.toBeInTheDocument();
+});
 beforeEach(() => {
   vi.mocked(resolveResponse).mockReset().mockResolvedValue(interview);
   vi.mocked(submitResponse).mockReset().mockResolvedValue({ outcome: "ACCEPTED", message: "Đã xác nhận lịch phỏng vấn." });

@@ -178,8 +178,10 @@ async def test_update_event_moves_the_event():
     )
 
 
-def test_factory_picks_mcp_when_configured_and_fake_otherwise(tmp_path):
-    fake = build_google_workspace(Settings(_env_file=None, fake_google_db_path=tmp_path / "g.db"))
+def test_factory_picks_mcp_when_configured_and_fake_only_when_explicit(tmp_path):
+    fake = build_google_workspace(
+        Settings(_env_file=None, calendar_provider="fake", fake_google_db_path=tmp_path / "g.db")
+    )
     assert isinstance(fake, SqliteFakeGoogleWorkspace)
 
     real = build_google_workspace(

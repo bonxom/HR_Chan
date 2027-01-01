@@ -30,6 +30,16 @@ class PasswordRecoveryRequest(BaseModel):
     email: EmailStr
 
 
+class PasswordRecoveryResponse(BaseModel):
+    status: Literal["accepted"] = "accepted"
+    method: Literal["otp"] | None = None
+
+
+class PasswordOtpCompleteRequest(PasswordRecoveryRequest):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    new_password: str = Field(min_length=PASSWORD_MIN_CHARS, max_length=PASSWORD_MAX_CHARS)
+
+
 class PasswordCompleteRequest(BaseModel):
     token: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=PASSWORD_MIN_CHARS, max_length=PASSWORD_MAX_CHARS)
@@ -38,7 +48,3 @@ class PasswordCompleteRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_CHARS)
     new_password: str = Field(min_length=PASSWORD_MIN_CHARS, max_length=PASSWORD_MAX_CHARS)
-
-
-class MessageResponse(BaseModel):
-    status: str

@@ -74,8 +74,8 @@ export async function changePasswordRequest(
   return mapSession(data);
 }
 
-export async function requestPasswordRecovery(email: string): Promise<void> {
-  await apiRequest<{ status: string }>("/api/v1/auth/password/recovery", {
+export async function requestPasswordRecovery(email: string) {
+  return apiRequest<{ status: string; method?: "otp" }>("/api/v1/auth/password/recovery", {
     method: "POST",
     body: { email },
   });
@@ -85,5 +85,12 @@ export async function completePassword(token: string, newPassword: string): Prom
   await apiRequest<void>("/api/v1/auth/password/complete", {
     method: "POST",
     body: { token, new_password: newPassword },
+  });
+}
+
+export async function completePasswordOtp(email: string, code: string, password: string) {
+  await apiRequest<void>("/api/v1/auth/password/complete-otp", {
+    method: "POST",
+    body: { email, code, new_password: password },
   });
 }

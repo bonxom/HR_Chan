@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -56,6 +56,7 @@ export function SchedulePicker({
   const { authorized } = useAuth();
   const [month, setMonth] = useState(() => companyToday().slice(0, 7));
   const [day, setDay] = useState<string | null>(null);
+  const checkedFirstMonth = useRef(false);
 
   const monthQuery = useQuery({
     queryKey: ["schedule", "month", interviewerId, month],
@@ -89,6 +90,13 @@ export function SchedulePicker({
   const data = monthQuery.data;
   const shown = data?.month ?? month;
   const refreshing = dayQuery.isFetching;
+
+  useEffect(() => {
+    if (checkedFirstMonth.current || !data || data.month !== month) return;
+    checkedFirstMonth.current = true;
+    const earliestMonth = data.earliestDate.slice(0, 7);
+    if (month < earliestMonth) setMonth(earliestMonth);
+  }, [data, month]);
 
   return (
     <div className="space-y-3">
@@ -130,12 +138,14 @@ export function SchedulePicker({
             ))}
             {data.days.map((item) => {
               const label = `${dayLabel(item.date)}${item.events ? `, ${item.events} lịch` : ""}`;
+              const hint = `${label}${item.selectable ? ", bấm xem khung giờ" : ", chưa thể đặt lịch"}`;
               const active = day === item.date;
               return (
                 <button
                   key={item.date}
                   type="button"
                   aria-label={label}
+                  title={hint}
                   aria-pressed={active}
                   onClick={() => pickDay(item.date)}
                   disabled={disabled}
@@ -143,7 +153,7 @@ export function SchedulePicker({
                     active
                       ? "bg-indigo-600 font-bold text-white"
                       : item.selectable
-                        ? "text-slate-800 hover:bg-indigo-50"
+                        ? `text-slate-800 hover:bg-indigo-50 ${item.events ? "ring-1 ring-emerald-300" : ""}`
                         : "text-slate-300 hover:bg-slate-50"
                   }`}
                 >
@@ -160,8 +170,7 @@ export function SchedulePicker({
           </div>
         )}
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" /> Ngày người phỏng vấn đã có lịch · ngày
-          mờ không đặt được
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" /> Chấm đỏ: đã có lịch, vẫn bấm được để xem giờ còn trống · ngày mờ chưa đặt được
         </p>
       </div>
 

@@ -65,6 +65,8 @@ def _is_busy(event: dict) -> bool:
 
 
 class McpGoogleWorkspace:
+    provider = "mcp"
+
     def __init__(self, client, *, calendar_id: str = "primary") -> None:
         self.client = client
         self.calendar_id = calendar_id
@@ -124,7 +126,7 @@ class McpGoogleWorkspace:
             except GoogleWorkspaceError:
                 pass  # The caller's orphan handling never sees this id; nothing else to do.
             raise GoogleWorkspaceError("meet_link_missing")
-        return CalendarEvent(event_id, link)
+        return CalendarEvent(event_id, link, self.provider, self.calendar_id)
 
     async def update_event(self, event_id, start, end):
         await self.client.call_tool(

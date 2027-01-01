@@ -93,7 +93,7 @@ export function LoginPage() {
         <Card className="p-8">
           <h1 className="text-xl font-extrabold text-slate-900">Đăng nhập nội bộ</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sử dụng email công ty được cấp trên tên miền sis.hust.edu.vn.
+            Sử dụng địa chỉ email công ty đã cấp cho bạn.
           </p>
 
           <form className="mt-6 space-y-4" onSubmit={handleSubmit} noValidate>
@@ -102,7 +102,7 @@ export function LoginPage() {
               name="email"
               type="email"
               autoComplete="username"
-              placeholder="ten.ban@sis.hust.edu.vn"
+              placeholder="ten.ban@example.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />

@@ -8,7 +8,8 @@ export interface ResponseView {
   expires_at: string;
   allowed_actions: ResponseAction[];
   start_at?: string;
-  meet_link?: string;
+  meet_link?: string | null;
+  calendar_provider?: "google" | "mcp" | "fake" | "disabled";
   can_reschedule?: boolean;
   consent_mode?: "GRANT" | "ACKNOWLEDGE";
   policy_ver?: string;

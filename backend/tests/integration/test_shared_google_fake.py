@@ -96,6 +96,8 @@ def test_factory_resolves_shared_relative_path_against_backend():
     from app.core.config import BACKEND_DIR, Settings
     from app.integrations.factories import build_google_workspace
 
-    settings = Settings(_env_file=None, fake_google_db_path="local/calendar.sqlite3")
+    settings = Settings(
+        _env_file=None, calendar_provider="fake", fake_google_db_path="local/calendar.sqlite3"
+    )
     calendar = build_google_workspace(settings)
     assert calendar.path == str(BACKEND_DIR / "local" / "calendar.sqlite3")

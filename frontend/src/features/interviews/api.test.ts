@@ -20,6 +20,12 @@ import { interviewDetailJson, interviewSummaryJson } from "@/test/fixtures";
 const TOKEN = "t";
 
 describe("interviews api", () => {
+  it("does not expose a legacy simulated meeting link", async () => {
+    stubFetch({ "GET /api/v1/interviews/7": () => jsonResponse({ ...interviewDetailJson(), calendar_provider: "fake" }) });
+    const detail = await getInterview(TOKEN, 7);
+    expect(detail.meetLink).toBeNull();
+    expect(detail).toMatchObject({ calendarProvider: "fake" });
+  });
   it("HR gọi /interviews, người phỏng vấn gọi /interviews/mine; gửi bộ lọc và đổi camelCase", async () => {
     const page = () => jsonResponse({ items: [interviewSummaryJson()], total: 1, page: 1, page_size: 20 });
     const { calls } = stubFetch({ "GET /api/v1/interviews": page, "GET /api/v1/interviews/mine": page });

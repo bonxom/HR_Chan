@@ -4,7 +4,7 @@ from sqlalchemy import text
 from app.cli import DEV_ACCOUNTS, DEV_SEED_PASSWORD, seed_dev_accounts
 from app.core.config import Settings
 from app.modules.accounts.rules import AccountStatus, AccountType
-from app.modules.accounts.service import create_account
+from app.modules.accounts.service import bootstrap_admin, create_account
 from app.modules.auth.passwords import verify_password
 
 pytestmark = pytest.mark.database
@@ -185,3 +185,50 @@ async def test_demo_reference_data_is_idempotent(clean_database, session_factory
             )
         )
         assert departments == 2
+
+
+async def test_alias_seed_preserves_credentials_and_status(
+    clean_database, session_factory, settings
+):
+    enabled = settings.model_copy(
+        update={
+            "dev_seed_enabled": True,
+            "email_provisioning_mode": "gmail-alias",
+            "company_email_base": "company@gmail.com",
+        }
+    )
+    assert (await seed_dev_accounts(session_factory, enabled))[1]["code"] == "bootstrap_required"
+    async with session_factory() as session:
+        await bootstrap_admin(
+            session,
+            full_name="Demo Admin",
+            email="company+admin@gmail.com",
+            settings=enabled,
+            email_client=None,
+        )
+    code, _ = await seed_dev_accounts(session_factory, enabled)
+    assert code == 0
+    query = text("SELECT id, email, password_hash FROM accounts ORDER BY id")
+    async with session_factory() as session:
+        original = (await session.execute(query)).all()
+        assert {row.email for row in original} == {
+            f"company+{tag}@gmail.com" for tag in ("admin", "hr", "interviewer", "manager", "nv001")
+        }
+        assert all(
+            not verify_password(DEV_SEED_PASSWORD, row.password_hash)
+            for row in original
+            if row.password_hash
+        )
+        await session.execute(
+            text("UPDATE accounts SET status='LOCKED' WHERE email='company+hr@gmail.com'")
+        )
+        await session.commit()
+    assert (await seed_dev_accounts(session_factory, enabled))[0] == 0
+    async with session_factory() as session:
+        assert (await session.execute(query)).all() == original
+        assert (
+            await session.scalar(
+                text("SELECT status FROM accounts WHERE email='company+hr@gmail.com'")
+            )
+            == "LOCKED"
+        )

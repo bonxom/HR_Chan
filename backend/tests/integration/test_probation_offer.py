@@ -469,6 +469,50 @@ async def test_accept_moves_to_awaiting_account_and_notifies_admin_and_hr(
     assert again.status_code == 422
 
 
+async def test_demo_accept_concurrently_provisions_once(
+    api, apply_cleanup, session_factory, email_outbox
+):
+    import asyncio
+
+    from apply_support import outbox_rows
+
+    world, token, _ = await offered(api, session_factory, email_outbox)
+    api.settings.company_email_base = "company@gmail.com"
+    api.settings.email_provisioning_mode = "gmail-alias"
+    payload = {"token": token, "action": "ACCEPTED"}
+    replies = await asyncio.gather(respond(api, "submit", payload), respond(api, "submit", payload))
+    assert sorted(reply.status_code for reply in replies) == [200, 422]
+    assert (await app_state(session_factory, world["application"])).status == "ON_PROBATION"
+    row = await one(
+        session_factory,
+        "SELECT a.email, a.status, a.password_hash, p.manager_id, p.department_id "
+        "FROM probations p JOIN accounts a ON a.id=p.trainee_id WHERE p.application_id=:a",
+        a=world["application"],
+    )
+    assert row.email.startswith("company+nv") and row.email.endswith("@gmail.com")
+    assert row.status == "PENDING_SETUP" and row.password_hash is None
+    assert (row.manager_id, row.department_id) == (world["manager"], world["department"])
+    [mail] = await outbox_rows(session_factory, "TRAINEE_ALIAS_CREATED")
+    assert mail.to_email == world["candidate_email"]
+    assert row.email in mail.body and "/forgot-password" in mail.body
+
+
+async def test_demo_alias_allocator_parallel_transactions(session_factory, settings):
+    import asyncio
+
+    from app.modules.probation.provisioning_service import allocate_trainee_alias
+
+    settings.company_email_base = "company@gmail.com"
+    settings.email_provisioning_mode = "gmail-alias"
+
+    async def allocate():
+        async with session_factory.begin() as session:
+            return await allocate_trainee_alias(session, settings)
+
+    results = await asyncio.gather(*(allocate() for _ in range(8)))
+    assert len(set(results)) == len(results)
+
+
 @pytest.mark.parametrize("note", ["  Đã nhận việc khác  ", None])
 async def test_decline_records_optional_reason(
     api, apply_cleanup, session_factory, email_outbox, note

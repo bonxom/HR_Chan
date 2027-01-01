@@ -2,10 +2,12 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 
 from app.core import clock
+from app.modules.interviews.calendar_operations import CalendarOperationSweep, cancel_owned_event
 from app.modules.interviews.models import (
+    CalendarOperation,
     Interview,
     InterviewStatus,
     OrphanedCalendarEvent,
@@ -24,17 +26,30 @@ class CalendarCancellationSweep:
         self.upper_bound: int | None = None
 
     async def run(self):
-        cleared = await self._sweep_interviews()
-        resolved = await self._sweep_orphans()
-        return cleared + resolved
+        return await self._sweep_interviews() + await self._sweep_orphans()
 
     async def _sweep_interviews(self):
+        recovered = await CalendarOperationSweep(
+            self.session_factory, self.google, timeout=self.timeout
+        ).run()
         async with self.session_factory() as session:
-            pending = select(Interview.id, Interview.google_event_id).where(
+            pending = select(
+                Interview.id,
+                Interview.google_event_id,
+                Interview.calendar_provider,
+                Interview.calendar_id,
+            ).where(
                 Interview.status == InterviewStatus.CANCELLED,
                 Interview.needs_manual_calendar_fix.is_(True),
                 Interview.google_event_id.is_not(None),
                 Interview.google_event_id != "",
+                ~exists(
+                    select(CalendarOperation.id).where(
+                        CalendarOperation.event_id == Interview.google_event_id,
+                        CalendarOperation.provider == Interview.calendar_provider,
+                        CalendarOperation.calendar_id == Interview.calendar_id,
+                    )
+                ),
             )
             if self.upper_bound is None:
                 # Finish a finite pass before revisiting older pending events.
@@ -42,7 +57,7 @@ class CalendarCancellationSweep:
                     pending.with_only_columns(func.max(Interview.id))
                 )
                 if self.upper_bound is None:
-                    return 0
+                    return recovered
             pending = (
                 pending.where(
                     Interview.id > self.cursor,
@@ -55,14 +70,14 @@ class CalendarCancellationSweep:
         if not rows:
             self.cursor = 0
             self.upper_bound = None
-            return 0
-        cleared = 0
-        for interview_id, event_id in rows:
+            return recovered
+        cleared = recovered
+        for interview_id, event_id, provider, calendar_id in rows:
             self.cursor = interview_id
             try:
                 # The PostgreSQL read transaction has closed before the adapter call.
                 async with asyncio.timeout(self.timeout):
-                    await self.google.cancel_event(event_id)
+                    await cancel_owned_event(self.google, event_id, provider, calendar_id)
                 async with self.session_factory.begin() as session:
                     result = await session.execute(
                         update(Interview)
@@ -84,6 +99,10 @@ class CalendarCancellationSweep:
         return cleared
 
     async def _sweep_orphans(self):
+        if self.google.provider in ("google", "disabled"):
+            # Upstream's legacy queue has no provider identity. Direct API work
+            # is recovered through calendar_operations instead.
+            return 0
         now = clock.utcnow()
         async with self.session_factory() as session:
             rows = (

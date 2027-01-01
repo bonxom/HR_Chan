@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+client_secret_*.json
 .venv/
 backend/.local/
 __pycache__/

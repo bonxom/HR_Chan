@@ -7,6 +7,7 @@ outbox ID, error code): never a message body, a code, a link or a credential.
 import argparse
 import asyncio
 import json
+import secrets
 import sys
 from collections.abc import Sequence
 from datetime import timedelta
@@ -20,6 +21,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, Failure
 from app.integrations.email.client import build_email_client
 from app.integrations.email.service import build_email_service
+from app.integrations.email.templates import password_link_url
 from app.integrations.factories import build_cv_storage
 from app.integrations.google_workspace.client import GoogleWorkspaceError
 from app.integrations.google_workspace.oauth import authorize_interactively
@@ -27,9 +29,16 @@ from app.integrations.storage.client import StorageError
 from app.integrations.storage.minio_storage import KEY_PATTERN
 from app.modules.accounts import repository as account_repository
 from app.modules.accounts import service as account_service
-from app.modules.accounts.dev_fixtures import DEV_ACCOUNTS, DEV_SEED_PASSWORD
+from app.modules.accounts.dev_fixtures import (
+    DEV_ACCOUNTS as DEV_ACCOUNTS,
+)
+from app.modules.accounts.dev_fixtures import (
+    DEV_PERSONAS,
+    DEV_SEED_PASSWORD,
+    dev_persona_email,
+)
 from app.modules.accounts.models import Account
-from app.modules.accounts.rules import AccountStatus
+from app.modules.accounts.rules import AccountStatus, company_alias
 from app.modules.auth.passwords import hash_password_async
 from app.modules.notifications.models import EmailStatus
 from app.modules.notifications.rendering import InvalidRecipientError, TemplateRenderError
@@ -90,7 +99,6 @@ SAMPLE_VARS = {
     "ttl_minutes": "5",
     "job_title": "Thư thử nghiệm HR Chan",
     "ttl_hours": "24",
-    "set_password_url": "http://localhost:5173/set-password#token=demo-test-only",
     "application_id": "0",
     "failed_template": "TEST",
     "error_code": "demo",
@@ -207,10 +215,38 @@ async def seed_dev_accounts(
             "message": "Set DEV_SEED_ENABLED=true to seed development accounts",
         }
 
-    password_hash = await hash_password_async(DEV_SEED_PASSWORD)
+    alias_mode = settings.email_provisioning_mode == "gmail-alias"
+    accounts = tuple(
+        (
+            dev_persona_email(persona, settings),
+            persona.full_name,
+            persona.account_type,
+            persona.roles,
+        )
+        for persona in DEV_PERSONAS
+    )
+    if alias_mode:
+        accounts = tuple(
+            (
+                company_alias(settings, "nv001" if persona.id == "trainee" else persona.id),
+                persona.full_name,
+                persona.account_type,
+                persona.roles,
+            )
+            for persona in DEV_PERSONAS
+            if persona.id != "admin"
+        )
+    password_hash = None if alias_mode else await hash_password_async(DEV_SEED_PASSWORD)
     async with session_factory() as session:
         await account_repository.acquire_administration_lock(session)
-        for email, full_name, account_type, roles in DEV_ACCOUNTS:
+        if alias_mode and not await account_repository.admin_exists(session):
+            return 1, {
+                "status": "refused",
+                "code": "bootstrap_required",
+                "message": "Use bootstrap-admin to create the first Admin and send its invitation",
+            }
+        new_department_emails = []
+        for email, full_name, account_type, roles in accounts:
             account = await account_repository.get_by_email(session, email, for_update=True)
             if account is None:
                 account = Account(
@@ -219,9 +255,14 @@ async def seed_dev_accounts(
                     account_type=account_type,
                     roles=list(roles),
                     status=AccountStatus.ACTIVE,
-                    password_hash=password_hash,
+                    password_hash=password_hash
+                    or await hash_password_async(secrets.token_urlsafe(32)),
                 )
+                if roles in (("DEPT_MANAGER",), ("PROBATION",)):
+                    new_department_emails.append(email)
                 await account_repository.add_account(session, account)
+                continue
+            if alias_mode:
                 continue
             account.full_name = full_name
             account.account_type = account_type
@@ -240,9 +281,18 @@ async def seed_dev_accounts(
             text(
                 "UPDATE accounts SET department_id ="
                 " (SELECT id FROM departments WHERE name = 'Demo Recruitment')"
-                " WHERE email IN ('dev.manager@sis.hust.edu.vn','dev.trainee@sis.hust.edu.vn')"
+                " WHERE email = ANY(CAST(:emails AS text[]))"
                 " AND department_id IS NULL"
-            )
+            ),
+            {
+                "emails": new_department_emails
+                if alias_mode
+                else [
+                    email
+                    for email, _, _, roles in accounts
+                    if roles in (("DEPT_MANAGER",), ("PROBATION",))
+                ]
+            },
         )
         await session.execute(
             text(
@@ -258,7 +308,7 @@ async def seed_dev_accounts(
             "status": "seeded",
             "accounts": [
                 {"email": email, "account_type": account_type.value, "roles": list(roles)}
-                for email, _name, account_type, roles in DEV_ACCOUNTS
+                for email, _name, account_type, roles in accounts
             ],
         },
         settings,
@@ -304,7 +354,10 @@ async def run_send_test_email(values: argparse.Namespace, settings: Settings) ->
                 email_service,
                 template_code=values.template,
                 to=values.to,
-                vars=SAMPLE_VARS,
+                vars={
+                    **SAMPLE_VARS,
+                    "set_password_url": password_link_url(settings.frontend_url, "demo-test-only"),
+                },
                 secret_vars=SAMPLE_SECRETS,
             )
         except InvalidRecipientError:

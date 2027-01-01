@@ -141,8 +141,13 @@ invitation and rejection under /api/applications. The versioned review routes ar
 also available under /api/v1/applications. Authenticate as an employee with HR.
 Use the version from the application response for invitation and rejection.
 
-The development Google adapter starts with an empty calendar and supports
-configurable busy periods and failures in tests. The interview length (default 60
+Calendar is disabled by default. For real events, apply reviewed migrations through `0025`,
+set `CALENDAR_PROVIDER=google`, provide Google OAuth credentials with `calendar.events`
+and set `GOOGLE_CALENDAR_ID` to the explicit primary calendar ID (normally the organizer
+email, not `primary`). See the [activation guide](../EMAIL_DEMO_SETUP.md).
+For isolated development only, `CALENDAR_PROVIDER=fake` enables the local simulator;
+fake Meet links are suppressed in interview/response views. Tests inject isolated adapters.
+The interview length (default 60
 minutes) is a system setting at `/app/admin/settings`; `INTERVIEW_DURATION_MINUTES`
 in an existing `backend/.env` no longer has any effect. HR supplies a timezone-aware start time. The server validates the
 whole meeting against configured working hours, holidays, response deadlines and
@@ -167,7 +172,7 @@ original deadline, reopening a used link shows only its recorded outcome and tim
 Submit retries require an explicit click. A 409 refreshes changed consent state
 before another confirmation. Valid consent keeps its original policy and expiry.
 
-API and worker share FAKE_GOOGLE_DB_PATH, defaulting to
+In explicit fake mode, API and worker share FAKE_GOOGLE_DB_PATH, defaulting to
 backend/.local/fake-google.sqlite3. Relative configured paths resolve against
 backend. This file belongs to the development calendar adapter. Application data
 uses PostgreSQL. Keep the file private and out of Git. Unknown event IDs from an
@@ -175,7 +180,9 @@ older process-local fake remain flagged for HR review.
 
 ### Real Google Calendar (MCP)
 
-Without Google settings the app uses the fake calendar above. To create real events
+Set `CALENDAR_PROVIDER=mcp` to select MCP explicitly. A complete existing MCP
+configuration without CALENDAR_PROVIDER also selects MCP; otherwise Calendar is
+disabled by default. To create real events
 with Google Meet links, one organizer Google account owns every event and invites the
 interviewer or trainee as a guest:
 
@@ -203,8 +210,10 @@ The worker expires unused links and retries flagged calendar cancellations every
 60 seconds and at startup. Google cancellation occurs after the decision commits.
 The needs_manual_calendar_fix flag remains set until that exact event is confirmed
 cancelled. A failed event does not prevent later events from being attempted.
-Both sweeps finish a finite ID range before starting a new pass, so continuous
-new arrivals cannot indefinitely postpone retries of older eligible records.
+The legacy flag-based sweeps finish a finite ID range before starting a new pass.
+Real Google cleanup uses durable operation rows with a next-attempt time and capped
+backoff. A 404/410 deletion is accepted only after confirming access to that calendar,
+so loss of calendar permissions cannot masquerade as successful cleanup.
 SMTP can redeliver after a lost acknowledgement.
 
 Talent-pool policies have a dedicated TALENT_POOL_POLICY_VERSION, initially
@@ -216,8 +225,9 @@ The supplied Nginx configuration suppresses access/error logging for response-li
 entry paths and sends no-store/no-referrer headers. Apply equivalent redaction at
 any upstream proxy or monitoring service. Browser history replacement cannot erase
 an initial request already recorded elsewhere. Candidate data and raw request
-bodies must stay out of monitoring breadcrumbs. Consent withdrawal and live Google
-orphan recovery belong to later phases.
+bodies must stay out of monitoring breadcrumbs. Consent withdrawal remains outside
+this flow. Google creation intents and orphan cleanup persist in `calendar_operations`;
+recovery checks application locks and event references before deleting anything.
 
 ### First Admin and cleanup
 
@@ -657,3 +667,41 @@ requests can queue only once. The worker still reserves separately for every
 provider attempt; availability checked at enqueue time does not promise a future
 reservation. Parsed CV data, HR notes and the existing review deadline survive
 retry. The dialog polls while AI is pending and displays the new score or reason.
+
+## Deliverable development persona addresses
+
+For local domain-mode demos, set `DEV_EMAIL_BASE=your-demo-inbox@gmail.com` to
+resolve the five dev personas to `+admin`, `+hr`, `+interviewer`, `+manager`, and
+`+trainee` addresses. Both dev login and `seed-dev-accounts` use this setting.
+Leave it empty to retain the original fixture addresses. Keep dev login disabled
+outside local development. Gmail-alias provisioning still disables dev login.
+
+On an existing database, changing the setting alone does not migrate accounts:
+back up and explicitly update the five existing account emails while preserving
+their IDs before restarting the API. Do not reseed to migrate accounts, because
+seeding restores fixture roles and passwords. Do not configure an address that
+already belongs to a different account. This option does not redirect candidate
+mail or change the allowed domains for manual Admin provisioning. While dev login
+is enabled, account validation also accepts the five exact dev aliases so their
+profiles remain editable; arbitrary Gmail addresses are still rejected.
+
+### Reconciling the unpublished local Calendar migration chain
+
+Published main uses revisions 0021/0022 for orphan recovery and probation task
+calendar fields. The local Gmail alias, OTP delivery and provenance migrations
+now use 0023/0024/0025. A normal database on main can run `alembic upgrade head`.
+
+An older local demo already stamped 0023 has different migration contents. Stop
+its API and workers, take and restore-test a database backup, then run the guarded
+reconciliation utility with DATABASE_URL pointing to that verified local database:
+
+```sh
+python -m app.db.reconcile_local_migrations --expected-database YOUR_LOCAL_DB
+python -m app.db.reconcile_local_migrations --expected-database YOUR_LOCAL_DB --apply --backup-file /path/to/verified.dump
+```
+
+The first command checks without writing. The second adds missing main schema,
+restores the published AI usage source constraint, verifies all old row contents
+and the alias sequence, and updates the migration version atomically. It refuses
+a published main schema, a wrong database name, or a second reconciliation. Never
+use an unconditional `alembic stamp` to conceal this revision collision.

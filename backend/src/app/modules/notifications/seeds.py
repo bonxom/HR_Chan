@@ -28,6 +28,13 @@ class TemplateSeed:
 
 TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
     TemplateSeed(
+        TemplateCode.APPLICATION_RECEIVED,
+        "Đã nhận hồ sơ ứng tuyển – {job_title}",
+        "Xin chào {full_name},\nHR-Chan đã nhận hồ sơ ứng tuyển của bạn cho vị trí "
+        "{job_title}. Mã hồ sơ của bạn là #{application_id}. Cảm ơn bạn đã ứng tuyển.",
+        ("full_name", "job_title", "application_id"),
+    ),
+    TemplateSeed(
         TemplateCode.INTERVIEW_RESPONSE_HR,
         "Phản hồi phỏng vấn – hồ sơ #{application_id}",
         "Hồ sơ #{application_id}, vị trí {job_title}.\n"
@@ -134,6 +141,13 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         ("full_name", "otp_code", "ttl_minutes", "job_title"),
     ),
     TemplateSeed(
+        TemplateCode.OTP_PASSWORD,
+        "Mã xác thực đặt mật khẩu HR-Chan",
+        "Xin chào {full_name},\nMã đặt mật khẩu HR-Chan của bạn là {otp_code}. "
+        "Mã có hiệu lực trong {ttl_minutes} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này.",
+        ("full_name", "otp_code", "ttl_minutes"),
+    ),
+    TemplateSeed(
         TemplateCode.ACCOUNT_INVITATION,
         "Kích hoạt tài khoản HR Chan",
         "Xin chào {full_name},\n\n"
@@ -185,6 +199,23 @@ TEMPLATE_SEEDS: tuple[TemplateSeed, ...] = (
         "Hồ sơ #{application_id}, vị trí {job_title}.\n"
         "Phản hồi: {response}, lúc {response_time}.\nLý do: {note}",
         ("application_id", "job_title", "response", "response_time", "note"),
+    ),
+    TemplateSeed(
+        TemplateCode.TRAINEE_ALIAS_CREATED,
+        "Tài khoản thử việc của {full_name}",
+        "Xin chào {full_name},\nEmail công ty của bạn là {company_email}. "
+        "Bạn bắt đầu thử việc ngày {start_date}, vị trí {job_title}, phòng {department}.\n"
+        "Để đặt mật khẩu lần đầu, mở {setup_url}, nhập email công ty và xác thực mã OTP "
+        "gửi tới email công ty. Sau đó đăng nhập tại {login_url}.",
+        (
+            "full_name",
+            "company_email",
+            "start_date",
+            "job_title",
+            "department",
+            "setup_url",
+            "login_url",
+        ),
     ),
     TemplateSeed(
         TemplateCode.TRAINEE_WELCOME,

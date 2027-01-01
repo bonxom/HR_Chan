@@ -13,7 +13,7 @@ verified contact, creates the application (SCORING / ai PENDING / no score), con
 code; the status history is written by the database trigger. Duplicate applications are
 reported only after a valid OTP proves email ownership; wrong codes are counted
 and committed before the error is returned; the 5th one locks the email for 15 minutes.
-No confirmation email is sent.
+A receipt for the verified address is queued with the new application.
 """
 
 import logging
@@ -413,6 +413,17 @@ class ApplicationService:
         live.consumed_at = now
         try:
             application_id = await repository.add_application(self.session, application)
+            await NotificationService(self.settings).enqueue(
+                self.session,
+                template_code=TemplateCode.APPLICATION_RECEIVED,
+                application_id=application_id,
+                to=email,
+                vars={
+                    "full_name": candidate.full_name,
+                    "job_title": job.title,
+                    "application_id": application_id,
+                },
+            )
             await grant_submission_consent(
                 self.session,
                 self.settings,

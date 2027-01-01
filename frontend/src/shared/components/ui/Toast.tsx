@@ -21,17 +21,22 @@ export const ToastContainer: React.FC = () => {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     addToastHandler = (newToast) => {
       const id = Math.random().toString(36).substring(7);
       setToasts((prev) => [...prev, { ...newToast, id }]);
 
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 4000);
+      timers.add(timer);
     };
 
     return () => {
       addToastHandler = null;
+      timers.forEach(clearTimeout);
+      timers.clear();
     };
   }, []);
 

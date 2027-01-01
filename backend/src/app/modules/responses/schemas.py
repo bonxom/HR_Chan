@@ -30,6 +30,7 @@ class ResponseViewOut(BaseModel):
     allowed_actions: list[str]
     start_at: datetime | None = None
     meet_link: str | None = None
+    calendar_provider: str | None = None
     can_reschedule: bool | None = None
     consent_mode: Literal["GRANT", "ACKNOWLEDGE"] | None = None
     policy_ver: str | None = None

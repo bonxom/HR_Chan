@@ -25,6 +25,7 @@ TEST_LIMITER_SECRET = "test-limiter-hmac-secret-0123456789ab"
 TEST_OUTBOX_KEY = "test-outbox-encryption-key-0123456789abcdef"
 
 AUTH_TABLES = (
+    "calendar_operations",
     "audit_events",
     "auth_rate_limits",
     "auth_password_links",

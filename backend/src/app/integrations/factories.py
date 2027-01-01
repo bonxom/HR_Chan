@@ -9,7 +9,7 @@ from app.core.exceptions import AppError
 from app.integrations.antivirus.client import ClamAVScanner
 from app.integrations.captcha.client import TurnstileVerifier
 from app.integrations.embeddings.openai_compatible import OpenAICompatibleEmbeddingClient
-from app.integrations.google_workspace.client import FakeGoogleWorkspace, IGoogleWorkspace
+from app.integrations.google_workspace.client import IGoogleWorkspace
 from app.integrations.google_workspace.mcp_client import GoogleMcpClient
 from app.integrations.google_workspace.mcp_workspace import McpGoogleWorkspace
 from app.integrations.google_workspace.sqlite_fake import SqliteFakeGoogleWorkspace
@@ -118,10 +118,22 @@ def build_scanner(settings: Settings) -> ClamAVScanner:
 
 
 def build_google_workspace(settings: Settings | None = None) -> IGoogleWorkspace:
+    from app.integrations.google_workspace.client import DisabledGoogleWorkspace
+    from app.integrations.google_workspace.google_api import GoogleCalendarWorkspace
+
     if settings is None:
-        return FakeGoogleWorkspace()
-    if settings.google_calendar_configured():
-        # Settings validation guarantees the OAuth values are present with the URL.
+        return DisabledGoogleWorkspace()
+    provider = settings.calendar_provider
+    if (
+        "calendar_provider" not in settings.model_fields_set
+        and settings.google_calendar_configured()
+    ):
+        provider = "mcp"
+    if provider == "disabled":
+        return DisabledGoogleWorkspace()
+    if provider == "mcp":
+        if not settings.google_calendar_configured():
+            return DisabledGoogleWorkspace()
         return McpGoogleWorkspace(
             GoogleMcpClient(
                 settings.google_calendar_mcp_url,
@@ -131,6 +143,19 @@ def build_google_workspace(settings: Settings | None = None) -> IGoogleWorkspace
                 timeout=settings.google_calendar_timeout_seconds,
             )
         )
+    if settings.calendar_provider == "google":
+        if not all(
+            (
+                settings.google_client_id,
+                settings.google_client_secret,
+                settings.google_refresh_token,
+                settings.google_calendar_id,
+            )
+        ):
+            return DisabledGoogleWorkspace()
+        if settings.google_calendar_id == "primary":
+            return DisabledGoogleWorkspace()
+        return GoogleCalendarWorkspace(settings)
     path = settings.fake_google_db_path
     if not path.is_absolute():
         path = BACKEND_DIR / path

@@ -98,6 +98,7 @@ EXPECTED_PATHS = {
     "/api/v1/auth/activity",
     "/api/v1/auth/password/change",
     "/api/v1/auth/password/complete",
+    "/api/v1/auth/password/complete-otp",
     "/api/v1/accounts",
     "/api/v1/accounts/{account_id}",
     "/api/v1/accounts/{account_id}/roles",

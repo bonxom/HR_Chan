@@ -9,6 +9,7 @@ from app.modules.audit.schemas import AuditAction
 from app.modules.departments.models import Department
 from app.modules.notifications.schemas import TemplateCode
 from app.modules.notifications.service import NotificationService
+from app.modules.probation.provisioning_service import TraineeProvisioningService
 from app.modules.probation.repository import active_admins
 from app.modules.responses.notifications import audit_response, display_time, notify_hr
 
@@ -62,7 +63,12 @@ class ProbationOfferResponseHandler(ResponseHandler):
             application.updated_at = context.now
             audit = AuditAction.PROBATION_OFFER_ACCEPTED
             message = "Bạn đã đồng ý lời mời thử việc. Thông tin tài khoản sẽ được gửi qua email."
-            await self._notify_admin(context)
+            if self.settings.email_provisioning_mode == "gmail-alias":
+                await TraineeProvisioningService(self.session, self.settings).provision_accepted(
+                    application, context.now
+                )
+            else:
+                await self._notify_admin(context)
         else:
             self._decline(context, note or None)
             audit = AuditAction.PROBATION_OFFER_DECLINED

@@ -712,3 +712,50 @@ async def test_expired_invitation_hides_manage_actions(world, api, google, sessi
     assert rows[item["interview"]]["can_manage"] is False
     detail = await api(hr(world), "GET", f"/interviews/{item['interview']}")
     assert detail.json()["can_manage"] is False
+
+
+async def test_legacy_reschedule_creates_real_meet_without_deleting_fake_id(
+    world,
+    api,
+    google,
+    session_factory,
+):
+    from app.integrations.google_workspace.client import CalendarEvent
+    from app.modules.responses.calendar_sync import CalendarCancellationSweep
+
+    item = await managed(session_factory, world, google)
+    detail = (await api(hr(world), "GET", f"/interviews/{item['interview']}")).json()
+    assert detail["calendar_provider"] == "fake" and detail["meet_link"] is None
+
+    class RealGoogleStub(FakeGoogleWorkspace):
+        provider, calendar_id = "google", "organizer@example.test"
+
+        async def create_event(self, email, start, end, title, *, event_id):
+            self.events[event_id] = (email, start, end)
+            return CalendarEvent(
+                event_id, "https://meet.google.com/new-real-room", self.provider, self.calendar_id
+            )
+
+    real = RealGoogleStub()
+    api.google = real
+    response = await api(
+        hr(world),
+        "POST",
+        f"/interviews/{item['interview']}/reschedule",
+        json={"start_at": NEW_START.isoformat(), "version": 1},
+    )
+    assert response.status_code == 200, response.text
+    assert item["event"] not in real.cancelled
+    detail = (await api(hr(world), "GET", f"/interviews/{item['interview']}")).json()
+    assert detail["calendar_provider"] == "google"
+    assert detail["meet_link"] == "https://meet.google.com/new-real-room"
+    response = await api(
+        hr(world),
+        "POST",
+        f"/interviews/{item['interview']}/cancel",
+        json={"reason": "Cancelled", "version": 2},
+    )
+    assert response.status_code == 200, response.text
+    assert await CalendarCancellationSweep(session_factory, real).run() == 1
+    assert not real.events
+    assert len(real.cancelled) == 1 and item["event"] not in real.cancelled

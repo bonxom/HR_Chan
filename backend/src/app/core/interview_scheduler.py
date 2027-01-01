@@ -52,12 +52,7 @@ class InterviewScheduler:
                 gap_days -= 1
         return day
 
-    async def validate(self, interviewer, start, now):
-        return await self._check(interviewer, start, now, busy=None)
-
-    async def _check(self, interviewer, start, now, *, busy):
-        """Validate one slot; ``busy`` holds calendar intervals read in advance, or
-        ``None`` to ask the calendar for this slot alone."""
+    async def validate(self, interviewer, start, now, *, busy_intervals=None):
         if start.tzinfo is None or start.utcoffset() is None:
             raise AppError("Giờ phỏng vấn cần có múi giờ", 422, "invalid_slot")
         opening, closing, holidays = await self.calendar()
@@ -82,11 +77,13 @@ class InterviewScheduler:
             )
             .limit(1)
         )
-        if busy is None:
-            taken = bool(await self.google.free_busy([interviewer.email], start, end))
-        else:
-            taken = any(first < end and last > start for first, last in busy)
-        if occupied or taken:
+        if busy_intervals is None:
+            busy_intervals = await self.google.free_busy(
+                [str(interviewer.id) if self.google.provider == "google" else interviewer.email],
+                start,
+                end,
+            )
+        if occupied or any(first < end and last > start for first, last in busy_intervals):
             raise AppError("Khung giờ vừa có người đặt", 409, "slot_conflict")
         return end
 
@@ -101,9 +98,8 @@ class InterviewScheduler:
         result = []
         if day > date_to:
             return result
-        # One calendar read for the whole range instead of one per candidate slot.
         busy = await self.google.free_busy(
-            [interviewer.email],
+            [str(interviewer.id) if self.google.provider == "google" else interviewer.email],
             datetime.combine(day, opening, COMPANY_TZ),
             datetime.combine(date_to, closing, COMPANY_TZ),
         )
@@ -113,7 +109,7 @@ class InterviewScheduler:
                 end_of_day = datetime.combine(day, closing, COMPANY_TZ)
                 while start + duration <= end_of_day and len(result) < limit:
                     try:
-                        end = await self._check(interviewer, start, now, busy=busy)
+                        end = await self.validate(interviewer, start, now, busy_intervals=busy)
                         result.append({"start_at": start, "end_at": end})
                     except AppError as exc:
                         if exc.code != "slot_conflict":
@@ -136,6 +132,8 @@ class InterviewScheduler:
         created_by,
         google_event_id,
         meet_link,
+        calendar_provider="fake",
+        calendar_id="local",
     ):
         """Persist a validated reservation in the caller's transaction."""
         interview = Interview(
@@ -148,6 +146,8 @@ class InterviewScheduler:
             created_by=created_by,
             google_event_id=google_event_id,
             meet_link=meet_link,
+            calendar_provider=calendar_provider,
+            calendar_id=calendar_id,
         )
         self.session.add(interview)
         await self.session.flush()

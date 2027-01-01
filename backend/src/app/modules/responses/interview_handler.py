@@ -6,6 +6,7 @@ from app.core.response_links import LinkOutcome, invalid_link
 from app.modules.applications.models import ApplicationStatus
 from app.modules.audit.models import AuditEvent
 from app.modules.audit.schemas import AuditAction
+from app.modules.interviews.calendar_operations import public_meet_link, queue_cleanup
 from app.modules.interviews.models import InterviewStatus
 from app.modules.responses.notifications import (
     audit_response,
@@ -53,7 +54,8 @@ class InterviewResponseHandler(ResponseHandler):
             actions.append("RESCHEDULE_REQUESTED")
         return {
             "start_at": context.interview.start_at,
-            "meet_link": context.interview.meet_link,
+            "meet_link": public_meet_link(context.interview),
+            "calendar_provider": context.interview.calendar_provider,
             "allowed_actions": actions,
             "can_reschedule": available,
         }
@@ -89,7 +91,7 @@ class InterviewResponseHandler(ResponseHandler):
             audit = AuditAction.INTERVIEW_RESCHEDULE_REQUESTED
             message = "Yêu cầu đổi lịch đã được gửi đến bộ phận tuyển dụng."
         elif action == LinkOutcome.DECLINED:
-            self._cancel(context, note)
+            await self._cancel(context, note)
             audit = AuditAction.INTERVIEW_DECLINED
             message = "Đã ghi nhận từ chối phỏng vấn. Hủy sự kiện lịch đang chờ đồng bộ."
             await notify_calendar_pending(self.session, self.settings, context)
@@ -122,7 +124,15 @@ class InterviewResponseHandler(ResponseHandler):
             "message": message,
         }
 
-    def _cancel(self, context, reason):
+    async def _cancel(self, context, reason):
+        if context.interview.calendar_provider == "google":
+            await queue_cleanup(
+                self.session,
+                context.application.id,
+                context.interview.google_event_id,
+                context.interview.calendar_provider,
+                context.interview.calendar_id,
+            )
         context.interview.status = InterviewStatus.CANCELLED
         context.interview.decline_reason = reason
         context.interview.needs_manual_calendar_fix = True
@@ -130,7 +140,7 @@ class InterviewResponseHandler(ResponseHandler):
 
     async def expire(self, context):
         self.validate(context)
-        self._cancel(context, "Không phản hồi trong thời hạn")
+        await self._cancel(context, "Không phản hồi trong thời hạn")
         context.application.version += 1
         context.application.updated_at = context.now
         await notify_calendar_pending(self.session, self.settings, context)
