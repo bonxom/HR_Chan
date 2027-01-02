@@ -1,0 +1,68 @@
+name: Production email diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect OTP email delivery
+    runs-on: self-hosted
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Read sanitized configuration and OTP outbox status
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec -i hr-chan-backend python - <<'PY'
+          import asyncio
+          import asyncpg
+
+          from app.core.config import get_settings
+
+          settings = get_settings()
+          print('email_provider:', settings.email_provider)
+          print('smtp_host_configured:', bool(settings.smtp_host))
+          print('smtp_tls:', bool(settings.smtp_use_tls or settings.smtp_use_ssl))
+          print('gmail_credentials_configured:', all((
+              settings.google_client_id,
+              settings.google_client_secret,
+              settings.google_refresh_token,
+          )))
+
+          async def inspect():
+              dsn = str(settings.database_url).replace('postgresql+asyncpg://', 'postgresql://', 1)
+              connection = await asyncpg.connect(dsn)
+              try:
+                  template = await connection.fetchval(
+                      "SELECT EXISTS (SELECT 1 FROM email_templates WHERE code = 'OTP_APPLY')"
+                  )
+                  print('otp_template_present:', template)
+                  rows = await connection.fetch('''
+                      SELECT status::text AS status,
+                             CASE WHEN last_error IS NULL THEN '-'
+                                  WHEN last_error ~ '^[a-z][a-z0-9_]{0,50}$' THEN last_error
+                                  ELSE 'other' END AS error_code,
+                             COUNT(*) AS count
+                      FROM email_outbox
+                      WHERE template_code = 'OTP_APPLY'
+                        AND created_at >= now() - interval '48 hours'
+                      GROUP BY status, error_code
+                      ORDER BY status, error_code
+                  ''')
+                  for row in rows:
+                      print('otp_outbox:', row['status'], row['error_code'], row['count'])
+                  if not rows:
+                      print('otp_outbox: no rows in last 48 hours')
+              finally:
+                  await connection.close()
+
+          try:
+              asyncio.run(inspect())
+          except Exception as exc:
+              print('diagnostic_error_type:', type(exc).__name__)
+              raise SystemExit(1)
+          PY
