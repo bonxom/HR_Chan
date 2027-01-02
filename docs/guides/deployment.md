@@ -40,6 +40,24 @@ On the target Linux host:
 
 The CD workflow refuses to deploy if either `<DEPLOY_PATH>/.env` or `<DEPLOY_PATH>/backend/.env` is missing. On each deployment, it starts the backing services, takes a pre-deploy PostgreSQL backup, runs `alembic upgrade head` via the `migrate` profile, brings up `backend`, `worker`, and `frontend` with healthchecks, and retains the current plus 2 most recent images per service for rollback.
 
+### Configure Gmail delivery after deployment
+
+Production OTP requests require a real email provider. `EMAIL_PROVIDER=fake` deliberately
+returns `503` before creating an OTP outbox row. The manual
+[`Configure production Gmail`](../../.github/workflows/configure-production-gmail.yml)
+workflow reads the `GMAIL_OAUTH_CONFIG` secret from the `production` GitHub environment.
+Set that secret to a JSON object with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`GOOGLE_REFRESH_TOKEN`, and `MAIL_FROM_ADDRESS` for the authorized Gmail mailbox.
+Keep its value out of commits and workflow inputs.
+
+The workflow validates the refresh token and refuses to switch providers while mail
+is pending. It backs up the server's backend `.env`, recreates backend and worker with
+the current image tag, and sends one controlled message to the sender mailbox. A
+failed configuration or send check restores the previous `.env` and containers.
+The read-only [`Production email diagnostics`](../../.github/workflows/production-email-diagnostics.yml)
+workflow reports the selected provider, OTP template presence, and grouped OTP outbox
+error codes without printing addresses or secrets.
+
 ## Pre-deploy Database Backups
 
 Immediately before running migrations, the CD workflow creates a compressed (`pg_dump -Fc`) backup of the production database using the credentials from `<DEPLOY_PATH>/.env` (`POSTGRES_USER`, defaulting to `hr_chan`; `POSTGRES_DB`, defaulting to `hr_chan`). Backups are written to:

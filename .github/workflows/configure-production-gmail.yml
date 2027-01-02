@@ -1,0 +1,176 @@
+name: Configure production Gmail
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    environment: production
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || secrets.DEPLOY_PATH || '/home/dung/hr-chan' }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      GMAIL_OAUTH_CONFIG: ${{ secrets.GMAIL_OAUTH_CONFIG }}
+    steps:
+      - name: Validate provider and check pending mail
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${GMAIL_OAUTH_CONFIG:-}" ]]; then
+            echo 'GMAIL_OAUTH_CONFIG is missing' >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          config = json.loads(os.environ['GMAIL_OAUTH_CONFIG'])
+          names = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS')
+          if any(not isinstance(config.get(name), str) or not config[name].strip() for name in names):
+              raise SystemExit('Gmail config is incomplete')
+          if any('\n' in config[name] or '\r' in config[name] for name in names):
+              raise SystemExit('Gmail config contains a line break')
+          if not config['MAIL_FROM_ADDRESS'].endswith('@gmail.com'):
+              raise SystemExit('The sender must be the authorized Gmail mailbox')
+          body = urllib.parse.urlencode({
+              'grant_type': 'refresh_token',
+              'client_id': config['GOOGLE_CLIENT_ID'],
+              'client_secret': config['GOOGLE_CLIENT_SECRET'],
+              'refresh_token': config['GOOGLE_REFRESH_TOKEN'],
+          }).encode()
+          try:
+              with urllib.request.urlopen(
+                  urllib.request.Request('https://oauth2.googleapis.com/token', data=body),
+                  timeout=10,
+              ) as response:
+                  if not json.load(response).get('access_token'):
+                      raise SystemExit('OAuth response had no access token')
+          except Exception as exc:
+              print('oauth_validation_error_type:', type(exc).__name__)
+              raise SystemExit(1) from None
+          print('oauth_refresh_valid: true')
+          PY
+          pending=$(docker exec -i hr-chan-backend python - <<'PY'
+          import asyncio
+          import asyncpg
+          from app.core.config import get_settings
+
+          async def count():
+              dsn = str(get_settings().database_url).replace('postgresql+asyncpg://', 'postgresql://', 1)
+              connection = await asyncpg.connect(dsn)
+              try:
+                  print(await connection.fetchval("SELECT count(*) FROM email_outbox WHERE status = 'PENDING'"))
+              finally:
+                  await connection.close()
+
+          asyncio.run(count())
+          PY
+          )
+          echo "pending_mail_count: ${pending}"
+          if [[ "${pending}" != 0 ]]; then
+            echo 'Resolve pending mail before changing provider' >&2
+            exit 1
+          fi
+
+      - name: Update server configuration and recreate mail services
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${DEPLOY_PATH}/backend/.env"
+          compose="${DEPLOY_PATH}/docker-compose.prod.yml"
+          [[ -f "${target}" && -f "${compose}" ]]
+          image=$(docker inspect hr-chan-backend --format '{{.Config.Image}}')
+          tag="${image##*:}"
+          [[ "${tag}" =~ ^[0-9a-f]{40}$ ]]
+          backup="${target}.before-gmail-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -p -- "${target}" "${backup}"
+          chmod 600 -- "${backup}"
+
+          docker stop hr-chan-worker >/dev/null
+          restore() {
+            cp -p -- "${backup}" "${target}"
+            (cd "${DEPLOY_PATH}" && IMAGE_TAG="${tag}" \
+              docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate backend worker) || true
+          }
+          trap restore ERR
+
+          pending=$(docker exec -i hr-chan-backend python - <<'PY'
+          import asyncio
+          import asyncpg
+          from app.core.config import get_settings
+
+          async def count():
+              dsn = str(get_settings().database_url).replace('postgresql+asyncpg://', 'postgresql://', 1)
+              connection = await asyncpg.connect(dsn)
+              try:
+                  print(await connection.fetchval("SELECT count(*) FROM email_outbox WHERE status = 'PENDING'"))
+              finally:
+                  await connection.close()
+
+          asyncio.run(count())
+          PY
+          )
+          echo "pending_mail_after_worker_stop: ${pending}"
+          [[ "${pending}" == 0 ]]
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import tempfile
+
+          path = Path(os.environ['DEPLOY_PATH']) / 'backend' / '.env'
+          config = json.loads(os.environ['GMAIL_OAUTH_CONFIG'])
+          updates = {
+              'EMAIL_PROVIDER': 'gmail-api',
+              **{name: config[name] for name in (
+                  'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+                  'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS',
+              )},
+          }
+          lines = [line for line in path.read_text().splitlines()
+                   if line.split('=', 1)[0].strip() not in updates]
+          lines.extend(f'{name}={value}' for name, value in updates.items())
+          fd, name = tempfile.mkstemp(dir=path.parent, prefix='.env.gmail-')
+          try:
+              os.fchmod(fd, path.stat().st_mode & 0o777)
+              with os.fdopen(fd, 'w') as stream:
+                  stream.write('\n'.join(lines) + '\n')
+              os.replace(name, path)
+          finally:
+              if os.path.exists(name):
+                  os.unlink(name)
+          print('production_email_config_updated: true')
+          PY
+          (cd "${DEPLOY_PATH}" && IMAGE_TAG="${tag}" \
+            docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate --wait backend worker)
+          docker exec -i hr-chan-backend python - <<'PY'
+          import asyncio
+          from app.core.config import get_settings
+          from app.integrations.email.message import EmailMessage
+          from app.integrations.email.service import build_email_service
+
+          settings = get_settings()
+          if settings.email_provider != 'gmail-api':
+              raise SystemExit('Production email provider is not gmail-api')
+          message = EmailMessage(
+              to=settings.mail_from_address,
+              subject='HR Chan production Gmail check',
+              text_body='Controlled configuration check after production email setup.',
+              html_body='',
+          )
+          try:
+              asyncio.run(build_email_service(settings).send(message))
+          except Exception as exc:
+              print('gmail_send_error_type:', type(exc).__name__)
+              print('gmail_send_error_code:', getattr(exc, 'code', 'unknown'))
+              raise SystemExit(1) from None
+          print('gmail_provider_accepted_self_test: true')
+          PY
+          trap - ERR
