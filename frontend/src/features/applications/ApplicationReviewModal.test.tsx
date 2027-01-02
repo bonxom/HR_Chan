@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CSRF_ROUTE, errorResponse, jsonResponse, stubFetch, type RecordedRequest, type RouteHandler } from "@/test/apiStub";
 import { accountJson, applicationDetailJson, applicationSummaryJson, jobDetailJson } from "@/test/fixtures";
+import { companyToday } from "./format";
 import { BY_STATUS, COUNTS_ROUTE, applicationsRoute, countsJson, countsRoute, renderPipeline } from "./testUtils";
 
 const DAY = "2026-12-02";
@@ -69,6 +70,51 @@ async function pickDay(dialog: HTMLElement) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Chi tiết hồ sơ", () => {
+  it("opens the first bookable month when the current month is too early", async () => {
+    const currentMonth = companyToday().slice(0, 7);
+    const [year, month] = currentMonth.split("-").map(Number);
+    const earliestMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+    const { calls } = stubFetch(routes(freshState(), {
+      "GET /api/v1/interviews/schedule/month": (request) => {
+        const requestedMonth = new URL(request.path, "http://localhost").searchParams.get("month");
+        return jsonResponse({ month: requestedMonth, earliest_date: `${earliestMonth}-04`, days: [] });
+      },
+    }));
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
+
+    await within(dialog).findByText(`Tháng ${earliestMonth.slice(5)}/${earliestMonth.slice(0, 4)}`);
+    expect(callsTo(calls, "GET", "/api/v1/interviews/schedule/month").at(-1)?.path).toContain(`month=${earliestMonth}`);
+  });
+
+  it("lets HR choose a free slot on a day that already has an interview", async () => {
+    const currentMonth = companyToday().slice(0, 7);
+    const [year, month] = currentMonth.split("-").map(Number);
+    const bookableMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+    const bookedDay = `${bookableMonth}-04`;
+    stubFetch(routes(freshState(), {
+      "GET /api/v1/interviews/schedule/month": (request) => {
+        const requestedMonth = new URL(request.path, "http://localhost").searchParams.get("month");
+        return jsonResponse({
+          month: requestedMonth,
+          earliest_date: bookedDay,
+          days: requestedMonth === bookableMonth
+            ? [{ date: bookedDay, working: true, selectable: true, events: 1 }]
+            : [],
+        });
+      },
+      "GET /api/v1/interviews/schedule/day": () => jsonResponse({
+        date: bookedDay, working: true, selectable: true,
+        events: [{ start_at: `${bookedDay}T08:00:00+07:00`, end_at: `${bookedDay}T09:00:00+07:00`, kind: "interview", title: "Lịch đã đặt", status: "SCHEDULED" }],
+        slots: [{ start_at: `${bookedDay}T09:00:00+07:00`, end_at: `${bookedDay}T10:00:00+07:00` }],
+      }),
+    }));
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mời phỏng vấn" }));
+    await userEvent.click(await within(dialog).findByTitle(/1 lịch, bấm xem khung giờ/));
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "09:00 – 10:00" }));
+    expect(within(dialog).getByRole("button", { name: "Xác nhận mời" })).toBeEnabled();
+  });
   it("requeues failed AI screening once and refreshes the pending status", async () => {
     const state = freshState({ai_status:"NEEDS_REVIEW",ai_total_score:null,ai_failure_reason:"invalid_ai_output",hr_note:"Ghi chú HR"});
     const {calls} = stubFetch(routes(state, {

@@ -47,6 +47,8 @@ class Interview(Base):
         Enum(InterviewStatus, name="interview_status"), server_default="SCHEDULED"
     )
     google_event_id: Mapped[str | None] = mapped_column(String(200))
+    calendar_provider: Mapped[str] = mapped_column(String(20), server_default="fake")
+    calendar_id: Mapped[str] = mapped_column(String(300), server_default="local")
     meet_link: Mapped[str | None] = mapped_column(String(300))
     auto_scheduled: Mapped[bool] = mapped_column(Boolean)
     reschedule_note: Mapped[str | None] = mapped_column(String(500))
@@ -102,6 +104,31 @@ class OrphanedCalendarEvent(Base):
             "id",
             postgresql_where=text("resolved_at IS NULL"),
         ),
+    )
+
+
+class CalendarOperation(Base):
+    """Durable creation intent and deletion work, retained even if an application is purged."""
+
+    __tablename__ = "calendar_operations"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(200))
+    provider: Mapped[str] = mapped_column(String(20))
+    calendar_id: Mapped[str] = mapped_column(String(300))
+    application_id: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(String(20), server_default="CREATING")
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("provider", "calendar_id", "event_id", name="calendar_operation_event"),
+        CheckConstraint(
+            "state IN ('CREATING','LINKED','CLEANUP','CLEANED')", name="calendar_operation_state"
+        ),
+        Index("calendar_operations_due", "state", "next_attempt_at"),
     )
 
 

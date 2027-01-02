@@ -60,6 +60,7 @@ TOKEN = "invitation-token-SECRET-value-7f3a"
 TIMEOUT = 10.0
 
 EXPECTED_REQUIRED_VARS = {
+    "APPLICATION_RECEIVED": {"full_name", "job_title", "application_id"},
     "INTERVIEW_RESPONSE_HR": {
         "application_id",
         "job_title",
@@ -77,6 +78,7 @@ EXPECTED_REQUIRED_VARS = {
     "RESPONSE_EXPIRED_HR": {"application_id", "job_title", "response_subject", "response_deadline"},
     "CALENDAR_SYNC_REQUIRED_HR": {"application_id", "interview_id", "action"},
     "OTP_APPLY": {"full_name", "otp_code", "ttl_minutes", "job_title"},
+    "OTP_PASSWORD": {"full_name", "otp_code", "ttl_minutes"},
     "ACCOUNT_INVITATION": {"full_name", "set_password_url", "ttl_hours"},
     "PASSWORD_RECOVERY": {"full_name", "set_password_url", "ttl_minutes"},
     "EMAIL_DELIVERY_FAILED": {"application_id", "failed_template", "error_code"},
@@ -114,6 +116,15 @@ EXPECTED_REQUIRED_VARS = {
     },
     "PROBATION_ACCEPTED_ADMIN": {"full_name", "job_title", "department", "start_date"},
     "PROBATION_RESPONSE_HR": {"application_id", "job_title", "response", "response_time", "note"},
+    "TRAINEE_ALIAS_CREATED": {
+        "full_name",
+        "company_email",
+        "start_date",
+        "job_title",
+        "department",
+        "setup_url",
+        "login_url",
+    },
     "TRAINEE_WELCOME": {
         "full_name",
         "job_title",

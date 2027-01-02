@@ -241,13 +241,18 @@ docker compose --profile mail up -d
 # SMTP 127.0.0.1:1025, UI http://127.0.0.1:8025
 ```
 
-Set `SMTP_HOST=localhost` and `SMTP_PORT=1025` in `backend/.env`. Account, link,
-and audit state commit before delivery; a failed send leaves the account intact and
-the Admin sees `email_delivery: "failed"` with a resend option. For authentication
-and account emails, automatic retries and a background queue remain out of scope
-(business workflow emails instead enqueue into `email_outbox` for the worker).
-Production requires explicit SMTP credentials and a public frontend URL; never put
-them in chat or Git.
+Set `SMTP_HOST=localhost` and `SMTP_PORT=1025` in `backend/.env`. Account creation
+commits the account, password link, audit and outbox entry together and reports
+`email_delivery: "queued"`. The worker records delivery and retries temporary
+failures with the existing bounded policy.
+
+`EMAIL_PROVIDER=gmail-api` sends through HTTPS using OAuth and the `gmail.send`
+scope. In `EMAIL_PROVISIONING_MODE=gmail-alias`, employee recovery sends a six-digit
+OTP to the full company alias. Verification requires delivery, expiry, account
+binding and attempt checks. The first Admin uses the existing bootstrap invitation.
+Production domain validation remains available through `EMAIL_PROVISIONING_MODE=domain`.
+See the [Gmail demo setup](../EMAIL_DEMO_SETUP.md) for credentials, migration,
+personal onboarding emails and a deliberate live-send check.
 
 ## Cleanup and Operations
 

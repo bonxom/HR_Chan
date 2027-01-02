@@ -10,7 +10,7 @@ from typing import Protocol
 
 from app.core.config import Settings
 from app.integrations.email.message import EmailMessage
-from app.integrations.email.service import SmtpEmailService
+from app.integrations.email.service import SmtpEmailService, build_email_service
 
 __all__ = ["EmailClient", "EmailMessage", "SmtpEmailClient", "build_email_client", "deliver"]
 
@@ -32,6 +32,8 @@ class SmtpEmailClient:
 
 
 def build_email_client(settings: Settings) -> EmailClient | None:
+    if settings.email_provider == "gmail-api":
+        return build_email_service(settings)
     # Giữ hành vi cũ cho email tài khoản (chưa chuyển sang outbox ở bước này):
     # không có SMTP thật thì không gửi; chế độ fake cũng không gửi ra ngoài.
     if settings.email_provider != "smtp" or settings.smtp_host is None:

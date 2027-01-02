@@ -22,7 +22,7 @@ from app.modules.accounts.rules import (
     AccountType,
     EmployeeRole,
     RuleViolation,
-    ensure_allowed_email_domain,
+    ensure_company_email,
     validate_account_roles,
     validate_employee_roles,
     validate_full_name,
@@ -33,7 +33,7 @@ from app.modules.accounts.rules import (
 from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
-from app.modules.auth import password_links, sessions
+from app.modules.auth import password_links, recovery_otp, sessions
 from app.modules.auth.models import PasswordLinkPurpose
 from app.modules.auth.passwords import hash_password_async
 from app.modules.auth.rate_limits import LimitRule, consume
@@ -136,7 +136,7 @@ async def create_account(
 ) -> AccountDeliveryResult | Failure:
     moment = now or clock.utcnow()
     try:
-        normalized_email = ensure_allowed_email_domain(email, settings.allowed_email_domains)
+        normalized_email = ensure_company_email(email, settings)
         validated_name = validate_full_name(full_name)
         validated_roles = validate_account_roles(account_type, roles)
     except RuleViolation as exc:
@@ -212,7 +212,7 @@ async def bootstrap_admin(
     """Create the first Admin; only valid while no Admin account row exists."""
     moment = now or clock.utcnow()
     try:
-        normalized_email = ensure_allowed_email_domain(email, settings.allowed_email_domains)
+        normalized_email = ensure_company_email(email, settings)
         validated_name = validate_full_name(full_name)
     except RuleViolation as exc:
         return failure(400, "invalid_account", str(exc))
@@ -296,7 +296,7 @@ async def request_password_email(
         )
 
     try:
-        normalized_email = ensure_allowed_email_domain(email, settings.allowed_email_domains)
+        normalized_email = ensure_company_email(email, settings)
     except RuleViolation:
         await session.commit()
         return None
@@ -324,9 +324,6 @@ async def request_password_email(
         return None
 
     purpose = password_links.purpose_for_status(account.status)
-    _, token = await password_links.create_link(
-        session, account.id, purpose, settings=settings, now=moment
-    )
     await record_event(
         session,
         AuditEventInput(
@@ -338,8 +335,14 @@ async def request_password_email(
         ),
     )
     try:
-        await _queue_link_email(session, account, token, purpose, settings=settings)
-    except LinkEmailNotQueued:
+        if settings.email_provisioning_mode == "gmail-alias":
+            await recovery_otp.issue(session, account, settings, moment)
+        else:
+            _, token = await password_links.create_link(
+                session, account.id, purpose, settings=settings, now=moment
+            )
+            await _queue_link_email(session, account, token, purpose, settings=settings)
+    except (LinkEmailNotQueued, AppError, LookupError, ValueError):
         # Luôn trả cùng một kết quả chung để không lộ tài khoản; không tạo liên kết treo.
         await session.rollback()
         return None
@@ -443,10 +446,45 @@ async def complete_password_link(
         await session.rollback()
         return invalid_link()
 
+    link.consumed_at = moment
+    return await _finish_password(session, account, validated_password, moment, link.purpose)
+
+
+async def complete_password_otp(session, *, email, code, new_password, settings):
+    rejected = failure(400, "invalid_password_otp", "Mã xác thực không hợp lệ hoặc đã hết hạn.")
+    if settings.email_provisioning_mode != "gmail-alias":
+        return rejected
+    try:
+        normalized = ensure_company_email(email, settings)
+    except RuleViolation:
+        return rejected
+    try:
+        validated = validate_password(new_password)
+    except RuleViolation as exc:
+        return failure(400, "invalid_password", str(exc))
+    moment = clock.utcnow()
+    account = await repository.get_by_email(session, normalized, for_update=True)
+    if (
+        account is None
+        or account.account_type == AccountType.ADMIN
+        or account.status
+        not in (
+            AccountStatus.PENDING_SETUP,
+            AccountStatus.ACTIVE,
+            AccountStatus.PASSWORD_RESET_REQUIRED,
+        )
+        or not await recovery_otp.consume(session, account, code, settings, moment)
+    ):
+        await session.commit()
+        return rejected
+    purpose = password_links.purpose_for_status(account.status)
+    return await _finish_password(session, account, validated, moment, purpose)
+
+
+async def _finish_password(session, account, validated_password, moment, purpose):
     account.password_hash = await hash_password_async(validated_password)
     account.status = AccountStatus.ACTIVE
-    link.consumed_at = moment
-    await password_links.invalidate_outstanding(session, account.id, now=moment, keep_id=link.id)
+    await password_links.invalidate_outstanding(session, account.id, now=moment)
     await sessions.revoke_all_sessions(
         session,
         account.id,
@@ -460,7 +498,7 @@ async def complete_password_link(
             outcome=AuditOutcome.SUCCESS,
             target_type="account",
             target_id=str(account.id),
-            metadata={"purpose": link.purpose.value},
+            metadata={"purpose": purpose.value},
         ),
     )
     await session.commit()
@@ -811,9 +849,7 @@ async def update_account(
         if "full_name" in changes:
             changes["full_name"] = validate_full_name(changes["full_name"])
         if "email" in changes:
-            changes["email"] = ensure_allowed_email_domain(
-                changes["email"], settings.allowed_email_domains
-            )
+            changes["email"] = ensure_company_email(changes["email"], settings)
     except (RuleViolation, TypeError) as exc:
         return failure(400, "invalid_account", str(exc))
 

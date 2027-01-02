@@ -54,7 +54,7 @@ function section(
 
 const browserRouter = createBrowserRouter([
   ...responseRoutes,
-  // Public Candidate Portal (demonstration data)
+  // Public Candidate Portal (real public jobs API)
   {
     element: <CandidateLayout />,
     children: [

@@ -1,5 +1,6 @@
 """Account identity rules that do not depend on persistence or HTTP layers."""
 
+import re
 from collections.abc import Sequence
 from enum import StrEnum
 
@@ -61,6 +62,30 @@ def ensure_allowed_email_domain(email: str, allowed_domains: Sequence[str]) -> s
     if domain not in allowed:
         raise RuleViolation("Email address domain is not allowed")
     return normalize_email(email)
+
+
+def company_alias(settings, tag: str) -> str:
+    if not re.fullmatch(r"[a-z0-9]+", tag):
+        raise RuleViolation("Invalid company email tag")
+    local, domain = settings.company_email_base.split("@")
+    return f"{local}+{tag}@{domain}"
+
+
+def ensure_company_email(email: str, settings) -> str:
+    if settings.email_provisioning_mode != "gmail-alias":
+        if settings.dev_login_enabled and settings.dev_email_base:
+            from app.modules.accounts.dev_fixtures import DEV_PERSONAS, dev_persona_email
+
+            normalized = normalize_email(email)
+            if normalized in {dev_persona_email(p, settings) for p in DEV_PERSONAS}:
+                return normalized
+        return ensure_allowed_email_domain(email, settings.allowed_email_domains)
+    normalized = normalize_email(email)
+    local = normalized.partition("@")[0]
+    tag = local.partition("+")[2]
+    if normalized != company_alias(settings, tag):
+        raise RuleViolation("Email must belong to the configured company mailbox")
+    return normalized
 
 
 def validate_full_name(value: str) -> str:

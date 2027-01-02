@@ -10,6 +10,8 @@ from app.core.clock import COMPANY_TZ
 class CalendarEvent:
     event_id: str
     meet_link: str
+    provider: str = "fake"
+    calendar_id: str = "local"
 
 
 class GoogleWorkspaceError(Exception):
@@ -17,6 +19,9 @@ class GoogleWorkspaceError(Exception):
 
 
 class IGoogleWorkspace(Protocol):
+    provider: str
+    calendar_id: str
+
     async def free_busy(
         self, emails: list[str], start: datetime, end: datetime
     ) -> list[tuple[datetime, datetime]]: ...
@@ -42,6 +47,9 @@ def all_day_bounds(first_day: date, last_day: date) -> tuple[datetime, datetime]
 
 
 class FakeGoogleWorkspace:
+    provider = "fake"
+    calendar_id = "local"
+
     def __init__(self):
         self.busy: dict[str, list[tuple[datetime, datetime]]] = {}
         self.events: dict[str, tuple[str, datetime, datetime]] = {}
@@ -86,3 +94,17 @@ class FakeGoogleWorkspace:
             raise GoogleWorkspaceError("cancel_failed")
         self.events.pop(event_id, None)
         self.cancelled.append(event_id)
+
+
+class DisabledGoogleWorkspace:
+    provider = "disabled"
+    calendar_id = ""
+
+    async def free_busy(self, *args, **kwargs):
+        raise GoogleWorkspaceError("calendar_not_configured")
+
+    create_event = free_busy
+    update_event = free_busy
+    cancel_event = free_busy
+    create_all_day_event = free_busy
+    update_all_day_event = free_busy

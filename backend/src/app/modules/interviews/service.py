@@ -16,6 +16,7 @@ from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
 from app.modules.interviews import repository
+from app.modules.interviews.calendar_operations import public_meet_link
 from app.modules.interviews.models import Interview, InterviewResult, InterviewStatus, PassFail
 from app.modules.interviews.schemas import Outcome
 from app.modules.notifications.service import NotificationService
@@ -100,7 +101,8 @@ def _summary(
         start_at=interview.start_at,
         end_at=interview.end_at,
         status=interview.status,
-        meet_link=interview.meet_link,
+        meet_link=public_meet_link(interview),
+        calendar_provider=interview.calendar_provider,
         candidate_name=candidate.full_name,
         job_title=job.title,
         interviewer_id=interviewer.id,

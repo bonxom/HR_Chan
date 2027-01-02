@@ -8,20 +8,18 @@ credentials or raw server replies.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from email.message import EmailMessage as MimeMessage
-from email.utils import formataddr
 from typing import Any, Protocol
 
 import aiosmtplib
 
 from app.core.config import Settings
-from app.core.email_address import normalize_mailbox, strip_line_breaks
+from app.core.email_address import normalize_mailbox
 from app.integrations.email.errors import (
     EmailDeliveryError,
     PermanentEmailError,
     TemporaryEmailError,
 )
-from app.integrations.email.message import EmailMessage
+from app.integrations.email.message import EmailMessage, build_mime
 
 logger = logging.getLogger(__name__)
 
@@ -78,24 +76,12 @@ class SmtpEmailService:
         self._settings = settings
         self._transport: Transport = transport or aiosmtplib.send
 
-    def _build(self, message: EmailMessage, recipient: str) -> MimeMessage:
-        config = self._settings
-        mime = MimeMessage()
-        mime["From"] = formataddr((config.mail_from_name, config.mail_from_address))
-        mime["To"] = recipient
-        mime["Subject"] = strip_line_breaks(message.subject)
-        if message.message_id:
-            mime["Message-ID"] = strip_line_breaks(message.message_id)
-        mime.set_content(message.text_body)
-        mime.add_alternative(message.html_body, subtype="html")
-        return mime
-
     async def send(self, message: EmailMessage) -> None:
         try:
             recipient = normalize_mailbox(message.to)
         except ValueError:
             raise PermanentEmailError("invalid_recipient") from None
-        mime = self._build(message, recipient)
+        mime = build_mime(message, recipient, self._settings)
         config = self._settings
         error: EmailDeliveryError | None = None
         try:
@@ -132,6 +118,10 @@ class SmtpEmailService:
 
 
 def build_email_service(settings: Settings) -> IEmailService:
+    if settings.email_provider == "gmail-api":
+        from app.integrations.email.gmail import GmailApiEmailService
+
+        return GmailApiEmailService(settings)
     if settings.email_provider == "smtp":
         return SmtpEmailService(settings)
     return FakeEmailService()

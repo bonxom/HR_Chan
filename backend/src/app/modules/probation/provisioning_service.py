@@ -16,7 +16,8 @@ from app.modules.accounts.rules import (
     AccountType,
     EmployeeRole,
     RuleViolation,
-    ensure_allowed_email_domain,
+    company_alias,
+    ensure_company_email,
 )
 from app.modules.applications.models import Application, ApplicationStatus
 from app.modules.audit.models import AuditOutcome
@@ -41,6 +42,15 @@ def display_date(value):
 
 def duplicate_email():
     return AppError("Email công ty đã được dùng cho tài khoản khác", 409, "duplicate_email")
+
+
+async def allocate_trainee_alias(session, settings):
+    """The database allocates numbers across processes, including rolled-back requests."""
+    while True:
+        number = await session.scalar(text("SELECT nextval('trainee_alias_number')"))
+        email = company_alias(settings, f"nv{number:03d}")
+        if await accounts.get_by_email(session, email) is None:
+            return email
 
 
 class TraineeProvisioningService:
@@ -90,9 +100,7 @@ class TraineeProvisioningService:
         now = clock.utcnow()
         try:
             try:
-                email = ensure_allowed_email_domain(
-                    str(payload.company_email), self.settings.allowed_email_domains
-                )
+                email = ensure_company_email(str(payload.company_email), self.settings)
             except RuleViolation:
                 raise AppError(
                     "Email phải thuộc tên miền công ty", 422, "invalid_company_email"
@@ -104,28 +112,45 @@ class TraineeProvisioningService:
                 raise AppError("Hồ sơ không ở trạng thái chờ cấp tài khoản", 409, "invalid_state")
             if application.version != payload.version:
                 raise AppError("Hồ sơ đã thay đổi", 409, "version_conflict")
-            offer = await repository.offer_for(self.session, application.id)
-            job = await self.session.get(JobPosting, application.job_id)
-            candidate = await self.session.get(Candidate, application.candidate_id)
-            manager = await self.session.get(Account, offer.manager_id)
-            department = await self.session.get(Department, job.department_id)
+            result = await self._create(application, email, actor_id, now)
+            await self.session.commit()
+            return result
+        except Exception:
+            await self.session.rollback()
+            raise
 
-            await accounts.acquire_administration_lock(self.session)
-            if await accounts.get_by_email(self.session, email) is not None:
-                raise duplicate_email()
-            trainee = Account(
-                full_name=candidate.full_name.strip()[:200],
-                email=email,
-                account_type=AccountType.EMPLOYEE,
-                roles=[EmployeeRole.PROBATION.value],
-                status=AccountStatus.PENDING_SETUP,
-                password_hash=None,
-                department_id=job.department_id,
-            )
-            try:
-                await accounts.add_account(self.session, trainee)
-            except IntegrityError:
-                raise duplicate_email() from None
+    async def provision_accepted(self, application, now):
+        """Caller owns the locked response and commits the entire decision."""
+        await self.session.flush()
+        return await self._create(application, None, None, now)
+
+    async def _create(self, application, email, actor_id, now):
+        offer = await repository.offer_for(self.session, application.id)
+        job = await self.session.get(JobPosting, application.job_id)
+        candidate = await self.session.get(Candidate, application.candidate_id)
+        manager = await self.session.get(Account, offer.manager_id)
+        department = await self.session.get(Department, job.department_id)
+
+        await accounts.acquire_administration_lock(self.session)
+        if email is None:
+            email = await allocate_trainee_alias(self.session, self.settings)
+        elif await accounts.get_by_email(self.session, email) is not None:
+            raise duplicate_email()
+        trainee = Account(
+            full_name=candidate.full_name.strip()[:200],
+            email=email,
+            account_type=AccountType.EMPLOYEE,
+            roles=[EmployeeRole.PROBATION.value],
+            status=AccountStatus.PENDING_SETUP,
+            password_hash=None,
+            department_id=job.department_id,
+        )
+        try:
+            await accounts.add_account(self.session, trainee)
+        except IntegrityError:
+            raise duplicate_email() from None
+        token = None
+        if self.settings.email_provisioning_mode != "gmail-alias":
             _, token = await password_links.create_link(
                 self.session,
                 trainee.id,
@@ -133,62 +158,80 @@ class TraineeProvisioningService:
                 settings=self.settings,
                 now=now,
             )
-            # end_date là ngày thử việc cuối cùng (tính cả hai đầu): N ngày từ start_date
-            # kết thúc vào start_date + N - 1. Không dời theo ngày cấp tài khoản.
-            probation = Probation(
-                application_id=application.id,
-                trainee_id=trainee.id,
-                manager_id=offer.manager_id,
-                department_id=job.department_id,
-                start_date=offer.start_date,
-                end_date=offer.start_date + timedelta(days=offer.duration_days - 1),
-                status=ProbationStatus.ONGOING,
-            )
-            self.session.add(probation)
-            await self.session.execute(
-                text("SELECT set_config('app.actor_id',:actor,true)"), {"actor": str(actor_id)}
-            )
-            application.status = ApplicationStatus.ON_PROBATION
-            application.version += 1
-            application.updated_at = now
-            await self.session.flush()
-
-            await self._emails(trainee, token, job, department, manager, probation, application)
-            await self._audit(actor_id, trainee, probation, application)
-            result = {
-                "application_id": application.id,
-                "application_status": application.status.value,
-                "version": application.version,
-                "account_id": trainee.id,
-                "probation_id": probation.id,
-                "start_date": probation.start_date,
-                "end_date": probation.end_date,
-                "email_delivery": "queued",
-            }
-            await self.session.commit()
-            return result
-        except Exception:
-            await self.session.rollback()
-            raise
-
-    async def _emails(self, trainee, token, job, department, manager, probation, application):
-        notifications = NotificationService(self.settings)
-        await notifications.enqueue(
-            self.session,
-            template_code=TemplateCode.TRAINEE_WELCOME,
-            to=trainee.email,
-            user_id=trainee.id,
+        # end_date là ngày thử việc cuối cùng (tính cả hai đầu): N ngày từ start_date
+        # kết thúc vào start_date + N - 1. Không dời theo ngày cấp tài khoản.
+        probation = Probation(
             application_id=application.id,
-            vars={
-                "full_name": trainee.full_name,
-                "job_title": job.title,
-                "start_date": display_date(probation.start_date),
-                "manager_name": manager.full_name,
-                "set_password_url": password_link_url(self.settings.frontend_url, token),
-                "ttl_hours": str(max(1, self.settings.invitation_ttl_seconds // 3600)),
-            },
-            secret_vars=frozenset({"set_password_url"}),
+            trainee_id=trainee.id,
+            manager_id=offer.manager_id,
+            department_id=job.department_id,
+            start_date=offer.start_date,
+            end_date=offer.start_date + timedelta(days=offer.duration_days - 1),
+            status=ProbationStatus.ONGOING,
         )
+        self.session.add(probation)
+        await self.session.execute(
+            text("SELECT set_config('app.actor_id',:actor,true)"),
+            {"actor": str(actor_id) if actor_id else ""},
+        )
+        application.status = ApplicationStatus.ON_PROBATION
+        application.version += 1
+        application.updated_at = now
+        await self.session.flush()
+
+        await self._emails(
+            trainee, token, job, department, manager, probation, application, candidate
+        )
+        await self._audit(actor_id, trainee, probation, application)
+        return {
+            "application_id": application.id,
+            "application_status": application.status.value,
+            "version": application.version,
+            "account_id": trainee.id,
+            "probation_id": probation.id,
+            "start_date": probation.start_date,
+            "end_date": probation.end_date,
+            "email_delivery": "queued",
+        }
+
+    async def _emails(
+        self, trainee, token, job, department, manager, probation, application, candidate
+    ):
+        notifications = NotificationService(self.settings)
+        if token is None:
+            base = self.settings.frontend_url.rstrip("/")
+            await notifications.enqueue(
+                self.session,
+                template_code=TemplateCode.TRAINEE_ALIAS_CREATED,
+                to=candidate.email,
+                application_id=application.id,
+                vars={
+                    "full_name": trainee.full_name,
+                    "company_email": trainee.email,
+                    "department": department.name,
+                    "job_title": job.title,
+                    "start_date": display_date(probation.start_date),
+                    "login_url": f"{base}/login",
+                    "setup_url": f"{base}/forgot-password",
+                },
+            )
+        else:
+            await notifications.enqueue(
+                self.session,
+                template_code=TemplateCode.TRAINEE_WELCOME,
+                to=trainee.email,
+                user_id=trainee.id,
+                application_id=application.id,
+                vars={
+                    "full_name": trainee.full_name,
+                    "job_title": job.title,
+                    "start_date": display_date(probation.start_date),
+                    "manager_name": manager.full_name,
+                    "set_password_url": password_link_url(self.settings.frontend_url, token),
+                    "ttl_hours": str(max(1, self.settings.invitation_ttl_seconds // 3600)),
+                },
+                secret_vars=frozenset({"set_password_url"}),
+            )
         variables = {
             "full_name": trainee.full_name,
             "job_title": job.title,

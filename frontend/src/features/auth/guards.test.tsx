@@ -188,7 +188,7 @@ describe("RequireAccess", () => {
     expect(canAccess(authAccount({ roles: ["HR", "INTERVIEWER"] }), { roles: ["INTERVIEWER"] })).toBe(
       true,
     );
-    expect(canAccess(authAccount({ roles: ["HR"] }), { accountType: "ADMIN" })).toBe(false);
+    expect(canAccess(authAccount({ email: "demo+admin@gmail.com", roles: ["HR"] }), { accountType: "ADMIN" })).toBe(false);
   });
 
   it("keeps admin sections closed to employees and employee sections closed to admins", async () => {

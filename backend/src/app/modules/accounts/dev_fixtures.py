@@ -5,6 +5,7 @@ These personas are the only identities a development bypass may authenticate as.
 
 from dataclasses import dataclass
 
+from app.core.config import Settings
 from app.modules.accounts.rules import AccountType
 
 DEV_SEED_PASSWORD = "dev-only-password"
@@ -46,6 +47,15 @@ DEV_PERSONAS: tuple[DevPersona, ...] = (
 )
 
 DEV_PERSONAS_BY_ID = {persona.id: persona for persona in DEV_PERSONAS}
+
+
+def dev_persona_email(persona: DevPersona, settings: Settings) -> str:
+    """Resolve only fixed dev identities; never redirect other recipients."""
+    if settings.dev_email_base:
+        local, domain = settings.dev_email_base.split("@")
+        return f"{local}+{persona.id}@{domain}"
+    return persona.email
+
 
 # Backwards-compatible shape for the seeding command.
 DEV_ACCOUNTS = tuple(

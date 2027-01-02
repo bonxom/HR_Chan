@@ -98,6 +98,7 @@ COLUMNS = {
         "email": ("citext", False, None),
         "purpose": ("otp_purpose", False, None),
         "code_hash": ("text", False, None),
+        "delivery_id": ("int8", True, None),
         "submission_id": ("int8", True, None),
         "job_id": ("int8", True, None),
         "user_id": ("uuid", True, None),  # users(id) -> accounts(id) UUID (00 §4.11)
@@ -157,6 +158,7 @@ CONSTRAINTS = {
     "otp_codes_job_id_fkey": ("otp_codes", "f"),
     "otp_codes_submission_id_fkey": ("otp_codes", "f"),
     "otp_codes_user_id_fkey": ("otp_codes", "f"),
+    "otp_codes_delivery_id_fkey": ("otp_codes", "f"),
     "applications_pkey": ("applications", "p"),
     "applications_candidate_id_job_id_key": ("applications", "u"),
     "applications_ai_total_score_check": ("applications", "c"),
@@ -177,6 +179,7 @@ FK_TARGETS = {
     "otp_codes_job_id_fkey": "job_postings",
     "otp_codes_submission_id_fkey": "cv_submissions",
     "otp_codes_user_id_fkey": "accounts",
+    "otp_codes_delivery_id_fkey": "email_outbox",
     "applications_candidate_id_fkey": "candidates",
     "applications_criteria_set_fk": "criteria_sets",
     "applications_decided_by_fkey": "accounts",

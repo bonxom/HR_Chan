@@ -119,7 +119,9 @@ export function ensureReferenceData(): void {
       "('hr_review_days',5,NULL,5,1,10)," +
       "('talent_pool_months',12,NULL,12,1,36)," +
       "('max_reschedule_requests',2,NULL,2,0,5)," +
-      "('reschedule_handle_days',1,NULL,1,1,3) ON CONFLICT (key) DO NOTHING",
+      "('reschedule_handle_days',1,NULL,1,1,3)," +
+      "('interview_duration_minutes',60,NULL,60,15,180)," +
+      "('interview_gap_days',1,NULL,1,1,5) ON CONFLICT (key) DO NOTHING",
   );
 }
 
@@ -172,7 +174,7 @@ const usedMessageIds = new Set<string>();
 
 export async function latestTokenFor(email: string): Promise<string> {
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    const response = await fetch(`${mailpitUrl}/api/v1/messages?limit=20`);
+    const response = await fetch(`${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=20`);
     const payload = (await response.json()) as { messages: MailpitMessage[] };
     const message = payload.messages.find(
       (item) => !usedMessageIds.has(item.ID) && isRecentFor(item, email),

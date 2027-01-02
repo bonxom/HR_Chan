@@ -12,6 +12,7 @@ from app.integrations.google_workspace.client import GoogleWorkspaceError
 from app.modules.accounts.models import Account
 from app.modules.applications.models import Application, ApplicationStatus
 from app.modules.candidates.models import Candidate
+from app.modules.interviews.calendar_operations import create_tracked_event, link_event
 from app.modules.interviews.models import Interview, OrphanedCalendarEvent
 from app.modules.notifications.service import NotificationService
 from app.modules.recruitment.models import JobInterviewer, JobPosting
@@ -73,6 +74,9 @@ class InterviewInvitationService:
             await self._queue_orphan(event_id)
 
     async def _queue_orphan(self, event_id):
+        if self.google.provider == "google":
+            # Direct API creation already has a durable, provider-bound intent.
+            return
         try:
             async with self.session_factory.begin() as session:
                 await session.execute(
@@ -106,7 +110,15 @@ class InterviewInvitationService:
             expires_at = await self.scheduler.deadline(now)
             job = await self.session.get(JobPosting, application.job_id)
             candidate = await self.session.get(Candidate, application.candidate_id)
-            event = await self.google.create_event(interviewer.email, start_at, end_at, job.title)
+            event = await create_tracked_event(
+                self.session_factory,
+                self.google,
+                application.id,
+                str(interviewer.id) if self.google.provider == "google" else interviewer.email,
+                start_at,
+                end_at,
+                job.title,
+            )
             interview = await self.scheduler.reserve(
                 application_id=application.id,
                 interviewer_id=interviewer.id,
@@ -117,7 +129,10 @@ class InterviewInvitationService:
                 created_by=actor_id,
                 google_event_id=event.event_id,
                 meet_link=event.meet_link,
+                calendar_provider=event.provider,
+                calendar_id=event.calendar_id,
             )
+            await link_event(self.session, event)
             link = await ResponseLinkService(self.session, self.settings.public_base_url).issue(
                 purpose="CONFIRM_INTERVIEW",
                 application_id=application.id,

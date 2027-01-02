@@ -17,7 +17,7 @@ Contract:
 * Errors: 409 ``already_applied`` (only after a valid OTP proves email ownership, including
   the loser of a concurrent double submit), 409 ``job_not_accepting``; wrong binding ->
   422 on ``otp_code``.
-* No confirmation email is sent.
+* The receipt is queued in the transaction that records the application.
 * ``app.core.otp.cleanup.purge_stale_codes(session_factory, now) -> int`` deletes OTP rows
   whose ``expires_at`` is more than 24 h before ``now`` (beyond the hourly resend window
   and the 15-minute lock), so old codes never keep postings or CVs from being deleted.
@@ -136,10 +136,15 @@ async def test_valid_otp_creates_exactly_one_scoring_application(
     assert consent.expires_at > consent.consented_at + timedelta(days=360)
     assert consent.revoked_at is None
 
-    # Only the OTP email exists: no submission confirmation email (context 00 §4.1).
     assert len(flow.email.attempted) == 1
-    templates = await rows(session_factory, "SELECT template_code FROM email_outbox")
-    assert [row.template_code for row in templates] == ["OTP_APPLY"]
+    [receipt] = await rows(
+        session_factory,
+        "SELECT to_email, status, body FROM email_outbox WHERE template_code='APPLICATION_RECEIVED'"
+        " AND application_id=:id",
+        id=application.id,
+    )
+    assert receipt.to_email == candidate.email and receipt.status == "PENDING"
+    assert str(application.id) in receipt.body
 
 
 async def test_verified_contact_replaces_existing_candidate_data_only_after_otp(
@@ -303,6 +308,13 @@ async def test_concurrent_double_submit_creates_only_one_application(
     assert error_code(loser) == "already_applied"
     assert "IntegrityError" not in loser.text and "duplicate key" not in loser.text
     assert len(await applications(session_factory)) == 1
+    assert (
+        await scalar(
+            session_factory,
+            "SELECT count(*) FROM email_outbox WHERE template_code='APPLICATION_RECEIVED'",
+        )
+        == 1
+    )
     consumed = await scalar(
         session_factory, "SELECT count(*) FROM otp_codes WHERE consumed_at IS NOT NULL"
     )

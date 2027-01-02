@@ -27,7 +27,6 @@ from application_flow_support import (
     FakeCaptcha,
     flow_settings,
     insert_open_job,
-    make_storage,
     request_otp,
     submit,
     upload_ok,
@@ -190,8 +189,32 @@ async def test_otp_through_send_now_reaches_mailpit_and_the_outbox_stays_masked(
     assert code not in row.body and code not in row.subject
 
 
+@pytest.fixture
+def smoke_storage(mailpit_settings):
+    from minio import Minio
+
+    from app.integrations.factories import build_cv_storage
+
+    config = flow_settings(mailpit_settings, minio_bucket=f"hr-chan-smoke-{uuid.uuid4().hex}")
+    client = Minio(
+        config.minio_endpoint,
+        access_key=config.minio_access_key.get_secret_value(),
+        secret_key=config.minio_secret_key.get_secret_value(),
+        secure=False,
+    )
+    try:
+        storage = build_cv_storage(config)
+        assert storage is not None
+        yield config, storage
+    finally:
+        if client.bucket_exists(config.minio_bucket):
+            for obj in client.list_objects(config.minio_bucket, recursive=True):
+                client.remove_object(config.minio_bucket, obj.object_name)
+            client.remove_bucket(config.minio_bucket)
+
+
 async def test_full_api_flow_with_real_store_clamav_and_mailpit(
-    apply_cleanup, session_factory, mailpit_settings, mailbox, tmp_path
+    apply_cleanup, session_factory, mailbox, smoke_storage
 ) -> None:
     from httpx import ASGITransport, AsyncClient
 
@@ -199,13 +222,11 @@ async def test_full_api_flow_with_real_store_clamav_and_mailpit(
     from app.integrations.email.service import SmtpEmailService
     from app.main import create_app
 
-    cv_dir = tmp_path / "smoke-cv-store"
-    cv_dir.mkdir()
-    config = flow_settings(mailpit_settings, cv_dir)
+    config, storage = smoke_storage
     app = create_app(
         config,
         email_service=SmtpEmailService(config),
-        storage=make_storage(config),
+        storage=storage,
         scanner=ClamAVScanner(CLAMAV_HOST, CLAMAV_PORT, timeout=10),
         captcha=FakeCaptcha(),  # CAPTCHA thật KHÔNG được kiểm ở smoke này
     )
@@ -233,6 +254,7 @@ async def test_full_api_flow_with_real_store_clamav_and_mailpit(
     assert count == 1
     [row] = await outbox_rows(session_factory, "OTP_APPLY")
     assert row.status == "SENT" and code not in row.body
-    assert len(await outbox_rows(session_factory)) == 1  # no confirmation email queued
+    [receipt] = await outbox_rows(session_factory, "APPLICATION_RECEIVED")
+    assert receipt.status == "PENDING"
     await asyncio.sleep(1)
     assert len(await mailbox.search(recipient)) == 1  # only the OTP reached the mailbox

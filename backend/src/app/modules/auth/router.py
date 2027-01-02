@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request, Response
 
-from app.core.exceptions import Failure
+from app.core.exceptions import AppError, Failure
 from app.core.security import (
     CurrentPrincipal,
     SettingsDep,
@@ -17,16 +17,15 @@ from app.modules.auth.schemas import (
     CsrfResponse,
     DevLoginRequest,
     LoginRequest,
-    MessageResponse,
     PasswordChangeRequest,
     PasswordCompleteRequest,
+    PasswordOtpCompleteRequest,
     PasswordRecoveryRequest,
+    PasswordRecoveryResponse,
     TokenResponse,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-RECOVERY_ACCEPTED = MessageResponse(status="accepted")
 
 
 def _complete_session_response(
@@ -190,15 +189,17 @@ async def current_account(
     return AccountRead.from_account(account)
 
 
-@router.post("/password/recovery", status_code=202, response_model=MessageResponse)
+@router.post("/password/recovery", status_code=202, response_model_exclude_none=True)
 async def request_password_recovery(
     payload: PasswordRecoveryRequest,
     request: Request,
     response: Response,
     session: SessionDep,
     settings: SettingsDep,
-) -> MessageResponse:
+) -> PasswordRecoveryResponse:
     csrf.require_trusted_origin(request, settings)
+    if settings.email_provisioning_mode == "gmail-alias" and settings.email_provider == "fake":
+        raise AppError("Chưa cấu hình dịch vụ gửi OTP.", 503, "email_unavailable")
     outcome = await account_service.request_password_email(
         session,
         email=str(payload.email),
@@ -209,7 +210,31 @@ async def request_password_recovery(
     if isinstance(outcome, Failure):
         outcome.raise_error()
     csrf.no_store(response)
-    return RECOVERY_ACCEPTED
+    return PasswordRecoveryResponse(
+        method="otp" if settings.email_provisioning_mode == "gmail-alias" else None
+    )
+
+
+@router.post("/password/complete-otp", status_code=204)
+async def complete_password_otp(
+    payload: PasswordOtpCompleteRequest,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> Response:
+    csrf.require_trusted_origin(request, settings)
+    result = await account_service.complete_password_otp(
+        session,
+        email=str(payload.email),
+        code=payload.code,
+        new_password=payload.new_password,
+        settings=settings,
+    )
+    if isinstance(result, Failure):
+        result.raise_error()
+    response = Response(status_code=204)
+    csrf.no_store(response)
+    return response
 
 
 @router.post("/password/complete", status_code=204)

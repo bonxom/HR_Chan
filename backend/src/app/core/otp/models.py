@@ -35,6 +35,9 @@ class OtpCode(Base):
         Enum(OtpPurpose, name="otp_purpose"), nullable=False
     )
     code_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    delivery_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("email_outbox.id", ondelete="SET NULL")
+    )
     submission_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("cv_submissions.id", name="otp_codes_submission_id_fkey")
     )

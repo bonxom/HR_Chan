@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 RESPONSE_PATHS = {"/api/v1/responses/resolve", "/api/v1/responses/submit"}
+APPLICATION_PATHS = {"/api/v1/applications", "/api/v1/applications/otp"}
 
 
 def response_headers(request):
@@ -57,10 +58,27 @@ def failure(status_code: int, code: str, message: str, retry_after: int | None =
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path not in RESPONSE_PATHS:
+        if request.url.path == "/api/v1/auth/password/complete-otp":
+            return JSONResponse(
+                status_code=422,
+                content={"error": {"code": "invalid_input", "message": "Dữ liệu không hợp lệ."}},
+                headers={"Cache-Control": "no-store"},
+            )
+        if request.url.path not in RESPONSE_PATHS | APPLICATION_PATHS:
             return await request_validation_exception_handler(request, exc)
         # Input, ctx and arbitrary extra-field names may contain the submitted token.
-        fields = {"token", "action", "note", "policy_ver", "consent_snapshot"}
+        fields = {
+            "token",
+            "action",
+            "note",
+            "policy_ver",
+            "consent_snapshot",
+            "submission_id",
+            "submission_token",
+            "job_id",
+            "otp_code",
+            "retention_months",
+        }
         detail = [
             {
                 "type": item["type"],

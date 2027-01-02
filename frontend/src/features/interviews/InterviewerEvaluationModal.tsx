@@ -98,6 +98,7 @@ export function InterviewProfileModal({ interviewId, onClose }: { interviewId: n
                   {data.candidate.phone && <p className="text-slate-600">{data.candidate.phone}</p>}
                 </div>
                 <div className="flex gap-2">
+                  {data.calendarProvider === "fake" && <span className="text-amber-800">Lịch mô phỏng cũ — cần HR cập nhật phòng họp.</span>}
                   {data.meetLink && (
                     <a
                       href={data.meetLink}

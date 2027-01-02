@@ -20,6 +20,7 @@ export interface InterviewSummaryJson {
   end_at: string;
   status: InterviewStatus;
   meet_link: string | null;
+  calendar_provider?: "google" | "mcp" | "fake" | "disabled";
   candidate_name: string;
   job_title: string;
   interviewer_id: string;
@@ -65,6 +66,7 @@ export interface InterviewSummary {
   endAt: string;
   status: InterviewStatus;
   meetLink: string | null;
+  calendarProvider?: "google" | "mcp" | "fake" | "disabled";
   candidateName: string;
   jobTitle: string;
   interviewerName: string;

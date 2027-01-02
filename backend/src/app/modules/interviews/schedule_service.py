@@ -111,7 +111,11 @@ class InterviewScheduleService:
         ]
         own = {(event["start_at"], event["end_at"]) for event in events}
         try:
-            busy = await self.google.free_busy([interviewer.email], start, end)
+            busy = await self.google.free_busy(
+                [str(interviewer.id) if self.google.provider == "google" else interviewer.email],
+                start,
+                end,
+            )
         except GoogleWorkspaceError:
             raise AppError(
                 "Không truy cập được lịch phỏng vấn", 503, "calendar_unavailable"
@@ -124,7 +128,7 @@ class InterviewScheduleService:
                     start_at=busy_start,
                     end_at=busy_end,
                     kind="busy",
-                    title="Bận (lịch Google)",
+                    title="Bận (lịch chung của đơn vị tổ chức)",
                     status=None,
                 )
             )

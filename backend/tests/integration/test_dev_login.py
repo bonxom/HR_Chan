@@ -17,6 +17,63 @@ LOGIN_URL = "/api/v1/auth/login"
 ME_URL = "/api/v1/auth/me"
 
 
+async def test_mapped_personas_reuse_existing_accounts(
+    clean_database, session_factory, settings, email_outbox
+):
+    from app.cli import seed_dev_accounts
+
+    config = settings.model_copy(update={"dev_seed_enabled": True, "dev_login_enabled": True})
+    await seed_dev_accounts(session_factory, config)
+    async with session_factory() as session:
+        before = (
+            await session.execute(
+                text("SELECT id,email,roles,password_hash FROM accounts ORDER BY email")
+            )
+        ).all()
+        for row in before:
+            persona = row.email.split("@")[0].removeprefix("dev.")
+            await session.execute(
+                text("UPDATE accounts SET email=:email WHERE id=:id"),
+                {"id": row.id, "email": f"demo.owner+{persona}@gmail.com"},
+            )
+        await session.commit()
+
+    config = config.model_copy(update={"dev_email_base": "demo.owner@gmail.com"})
+    app = create_app(config, email_client=email_outbox)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            for row in before:
+                persona = row.email.split("@")[0].removeprefix("dev.")
+                response = await dev_login(client, persona)
+                assert response.status_code == 200
+                assert response.json()["account"]["id"] == str(row.id)
+                assert response.json()["account"]["email"] == f"demo.owner+{persona}@gmail.com"
+    async with session_factory() as session:
+        after = (
+            await session.execute(text("SELECT id,roles,password_hash FROM accounts ORDER BY id"))
+        ).all()
+    assert {r.id: (r.roles, r.password_hash) for r in after} == {
+        r.id: (r.roles, r.password_hash) for r in before
+    }
+
+
+async def test_configured_seed_uses_same_addresses_as_login(
+    clean_database, session_factory, settings
+):
+    from app.cli import seed_dev_accounts
+
+    config = settings.model_copy(
+        update={"dev_seed_enabled": True, "dev_email_base": "demo.owner@gmail.com"}
+    )
+    code, payload = await seed_dev_accounts(session_factory, config)
+    assert code == 0
+    assert {a["email"] for a in payload["accounts"]} == {
+        f"demo.owner+{p}@gmail.com" for p in ["admin", "hr", "interviewer", "manager", "trainee"]
+    }
+
+
 @pytest.fixture
 async def dev_client(
     settings: Settings, email_outbox, clean_database

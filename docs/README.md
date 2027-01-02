@@ -18,6 +18,9 @@ its handoffs and open decisions before writing a feature spec.
 
 ## Engineering Reference
 
+The [Gmail demo setup guide](EMAIL_DEMO_SETUP.md) covers Gmail API delivery, company
+aliases, account setup, and local/cloud operation for Project III.
+
 | Document | Purpose |
 | --- | --- |
 | [Workflow](engineering/workflow.md) | Six steps, approval gates, scope changes, and handoff |

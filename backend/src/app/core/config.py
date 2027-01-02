@@ -23,7 +23,9 @@ ENV_FILE = BACKEND_DIR / ".env"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "HR Chan API"
     database_url: PostgresDsn = "postgresql+asyncpg://hr_chan:local_dev_only@localhost:5432/hr_chan"
@@ -36,13 +38,43 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:5173"
     talent_pool_policy_version: str = Field(default="talent-pool-v1", min_length=1, max_length=20)
     fake_google_db_path: Path = BACKEND_DIR / ".local" / "fake-google.sqlite3"
-    # Google Calendar qua MCP server của Google. Để trống cả bốn biến thì dùng lịch giả
-    # (SQLite). GOOGLE_OAUTH_CLIENT_ID/SECRET đứng riêng chỉ để chạy `google-authorize`.
+    # MCP configuration is preserved; explicit CALENDAR_PROVIDER takes precedence.
     google_calendar_mcp_url: str | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: SecretStr | None = None
     google_oauth_refresh_token: SecretStr | None = None
     google_calendar_timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
+    calendar_provider: Literal["disabled", "fake", "google", "mcp"] = "disabled"
+    google_calendar_id: str | None = None
+    email_provisioning_mode: Literal["domain", "gmail-alias"] = "domain"
+    company_email_base: str | None = None
+    dev_email_base: str | None = None
+
+    @field_validator("dev_email_base")
+    @classmethod
+    def _validate_dev_email_base(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        base = normalize_mailbox(value).lower()
+        local, _, domain = base.partition("@")
+        if domain != "gmail.com" or "+" in local:
+            raise ValueError("DEV_EMAIL_BASE requires an untagged gmail.com mailbox")
+        return base
+
+    @model_validator(mode="after")
+    def _validate_company_base(self):
+        if self.email_provisioning_mode == "gmail-alias":
+            base = (
+                normalize_mailbox(self.company_email_base).lower()
+                if self.company_email_base
+                else ""
+            )
+            local, _, domain = base.partition("@")
+            if domain != "gmail.com" or "+" in local:
+                raise ValueError("COMPANY_EMAIL_BASE requires an untagged gmail.com mailbox")
+            object.__setattr__(self, "company_email_base", base)
+        return self
+
     allowed_email_domains: list[str] = ["sis.hust.edu.vn"]
 
     # Fixed HS256 signing; the secret is backend-only and has no usable default.
@@ -78,7 +110,10 @@ class Settings(BaseSettings):
     # Email. EMAIL_PROVIDER=fake chỉ mô phỏng (không gửi ra ngoài); smtp gửi thật qua
     # SMTP_HOST (Mailpit khi phát triển). Bỏ trống thì suy ra: có SMTP_HOST -> smtp,
     # không có -> fake, để cấu hình Mailpit/auth cũ vẫn hoạt động như trước.
-    email_provider: Literal["fake", "smtp"] | None = None
+    email_provider: Literal["fake", "smtp", "gmail-api"] | None = None
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_refresh_token: SecretStr | None = None
     smtp_host: str | None = None
     smtp_port: int = 1025
     smtp_username: str | None = None
@@ -253,6 +288,13 @@ class Settings(BaseSettings):
             )
         if self.email_provider == "smtp" and self.smtp_host is None:
             raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
+        if self.email_provider == "gmail-api":
+            for name in ("google_client_id", "google_client_secret", "google_refresh_token"):
+                value = getattr(self, name)
+                if isinstance(value, SecretStr):
+                    value = value.get_secret_value()
+                if not value or not value.strip():
+                    raise ValueError(f"EMAIL_PROVIDER=gmail-api requires {name.upper()}")
         if self.smtp_use_tls and self.smtp_use_ssl:
             raise ValueError("SMTP_USE_TLS and SMTP_USE_SSL cannot both be enabled")
         try:

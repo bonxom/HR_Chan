@@ -99,6 +99,7 @@ async def test_calendar_revisits_older_events_despite_continuous_arrivals(
             )
 
     class RecoveringGoogle:
+        provider, calendar_id = "fake", "local"
         recovered = False
 
         async def cancel_event(self, event_id):
@@ -233,6 +234,8 @@ async def test_retry_cursor_advances_past_failed_event(response_world, session_f
         )
 
     class SelectiveGoogle:
+        provider, calendar_id = "fake", "local"
+
         async def cancel_event(self, event_id):
             if event_id == "fake-event":
                 raise GoogleWorkspaceError("failure")
@@ -340,6 +343,7 @@ async def test_calendar_success_before_database_failure_recovers_after_restart(
     await submit(session_factory, settings, token, "DECLINED", "Busy")
 
     class IdempotentGoogle:
+        provider, calendar_id = "fake", "local"
         calls = 0
         cancelled = False
 
@@ -380,6 +384,8 @@ async def test_calendar_timeout_keeps_flag_and_advances_cursor(
     await submit(session_factory, settings, token, "DECLINED", "Busy")
 
     class HangingGoogle:
+        provider, calendar_id = "fake", "local"
+
         async def cancel_event(self, event_id):
             await asyncio.Event().wait()
 

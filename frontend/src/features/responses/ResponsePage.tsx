@@ -147,7 +147,8 @@ export function ResponsePage() {
           {isOffer && view.manager_name && <p className="flex items-center gap-3"><UserRound className="h-4 w-4 shrink-0 text-slate-500" /><span>Quản lý trực tiếp: {view.manager_name}</span></p>}
           {!isConsent && view.start_at && <p className="flex items-center gap-3"><CalendarDays className="h-4 w-4 shrink-0 text-emerald-700" /><span>{localTime(view.start_at)} · Giờ Việt Nam</span></p>}
           <p className="flex items-center gap-3"><Clock3 className="h-4 w-4 shrink-0 text-slate-500" /><span>Hạn phản hồi {localTime(view.expires_at)} · Giờ Việt Nam</span></p>
-          {!isConsent && view.meet_link && <a href={view.meet_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-3 font-medium text-emerald-800 underline underline-offset-4"><Video className="h-4 w-4" />Mở Google Meet</a>}
+          {!isConsent && view.calendar_provider === "fake" && <p className="text-amber-800">Lịch mô phỏng cũ — bộ phận tuyển dụng cần cập nhật phòng họp.</p>}
+          {!isConsent && view.calendar_provider !== "fake" && view.calendar_provider !== "disabled" && view.meet_link && <a href={view.meet_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-3 font-medium text-emerald-800 underline underline-offset-4"><Video className="h-4 w-4" />Mở Google Meet</a>}
         </div>
         {isConsent ? (
           <div className="space-y-5">

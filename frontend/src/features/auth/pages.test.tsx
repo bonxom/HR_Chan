@@ -213,6 +213,22 @@ describe("LoginPage", () => {
 });
 
 describe("RecoveryPage", () => {
+  it("submits the code for the same company alias and confirms completion", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({
+      "POST /api/v1/auth/password/recovery": () => jsonResponse({status: "accepted", method: "otp"}, 202),
+      "POST /api/v1/auth/password/complete-otp": () => jsonResponse(null, 204),
+    });
+    renderRoutes(<Route path="/forgot-password" element={<RecoveryPage />} />, ["/forgot-password"]);
+    const email = "demo+nv001@gmail.com";
+    await user.type(screen.getByLabelText("Email công việc"), email);
+    await user.click(screen.getByRole("button", {name: "Gửi yêu cầu"}));
+    await user.type(await screen.findByLabelText("Mã OTP"), "123456");
+    await user.type(screen.getByLabelText("Mật khẩu mới"), "new-password");
+    await user.click(screen.getByRole("button", {name: "Đặt mật khẩu"}));
+    expect(await screen.findByText("Đã đặt mật khẩu.")).toBeInTheDocument();
+    expect(calls.at(-1)?.body).toEqual({email, code: "123456", new_password: "new-password"});
+  });
   it("shows the same generic outcome for any address", async () => {
     const user = userEvent.setup();
     const { calls } = stubFetch({
@@ -224,10 +240,10 @@ describe("RecoveryPage", () => {
     await waitFor(() => expect(calls.length).toBe(0));
 
     await user.type(screen.getByLabelText("Email công việc"), "unknown@sis.hust.edu.vn");
-    await user.click(screen.getByRole("button", { name: "Gửi liên kết đặt lại" }));
+    await user.click(screen.getByRole("button", { name: "Gửi yêu cầu" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Nếu email hợp lệ và thuộc tài khoản đang hoạt động",
+      "Nếu email hợp lệ và tài khoản được phép đặt mật khẩu",
     );
   });
 
@@ -242,7 +258,7 @@ describe("RecoveryPage", () => {
     ]);
 
     await user.type(screen.getByLabelText("Email công việc"), "person@sis.hust.edu.vn");
-    await user.click(screen.getByRole("button", { name: "Gửi liên kết đặt lại" }));
+    await user.click(screen.getByRole("button", { name: "Gửi yêu cầu" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Nếu email hợp lệ");
     expect(screen.getByText(/Bạn đã gửi quá nhiều yêu cầu/)).toBeInTheDocument();

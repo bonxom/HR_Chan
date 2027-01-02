@@ -107,6 +107,24 @@ async def test_send_test_email_goes_through_send_now_and_masks_the_outbox(
         assert leaked not in printed
 
 
+async def test_password_email_sample_uses_deployed_frontend_url(
+    apply_cleanup, cli_settings, sender
+):
+    cli_settings.frontend_url = "https://demo.example.test"
+    code, _ = await run(
+        cli_settings,
+        "send-test-email",
+        "--to",
+        "test@example.test",
+        "--template",
+        "PASSWORD_RECOVERY",
+    )
+    assert code == 0
+    [message] = sender.delivered
+    assert "https://demo.example.test/set-password#token=" in message.text_body
+    assert "localhost" not in message.text_body
+
+
 async def test_failed_test_email_exits_non_zero_with_only_the_code(
     apply_cleanup, session_factory, cli_settings, sender
 ) -> None:

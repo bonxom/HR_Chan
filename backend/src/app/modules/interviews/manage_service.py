@@ -15,6 +15,11 @@ from app.modules.audit.models import AuditOutcome
 from app.modules.audit.schemas import AuditAction, AuditEventInput
 from app.modules.audit.service import record_event
 from app.modules.interviews import repository
+from app.modules.interviews.calendar_operations import (
+    create_tracked_event,
+    link_event,
+    queue_cleanup,
+)
 from app.modules.interviews.models import Interview, InterviewResult, InterviewStatus
 from app.modules.interviews.service import can_manage
 from app.modules.notifications.repository import active_hr_recipients
@@ -139,6 +144,14 @@ class InterviewManageService:
             # Sweep đồng bộ lịch hủy sự kiện Google sau khi lưu.
             interview.status = InterviewStatus.CANCELLED
             interview.needs_manual_calendar_fix = True
+            if interview.calendar_provider == "google":
+                await queue_cleanup(
+                    self.session,
+                    application.id,
+                    interview.google_event_id,
+                    interview.calendar_provider,
+                    interview.calendar_id,
+                )
             await self._set_actor(actor_id)
             application.status = ApplicationStatus.PENDING_HR_REVIEW
             application.hr_note = f"Đã hủy lịch phỏng vấn: {payload.reason}"
@@ -241,18 +254,28 @@ class InterviewManageService:
             return None
         return stored is not None
 
-    async def _cancel_old_event(self, event_id, application_id, interview_id):
+    async def _cancel_queued_old_event(self, event_id, application_id, interview_id):
+        from app.modules.interviews.calendar_operations import cancel_owned_event
+        from app.modules.interviews.models import CalendarOperation
+
         if not event_id:
             return
         try:
-            await self.google.cancel_event(event_id)
+            async with self.session_factory() as session:
+                row = await session.scalar(
+                    select(CalendarOperation).where(
+                        CalendarOperation.event_id == event_id,
+                        CalendarOperation.application_id == application_id,
+                        CalendarOperation.state == "CLEANUP",
+                    )
+                )
+                if row is None:
+                    return
+                await cancel_owned_event(self.google, event_id, row.provider, row.calendar_id)
+                row.state = "CLEANED"
+                await session.commit()
         except Exception:
-            logger.error("Old calendar event not cancelled google_event_id=%s", event_id)
-            await self._remind_hr(
-                application_id,
-                interview_id,
-                f"đã xếp lại lịch nhưng chưa hủy được sự kiện lịch cũ {event_id}",
-            )
+            await self._remind_hr(application_id, interview_id, "Chờ đồng bộ hủy lịch cũ")
 
     async def reschedule(self, actor_id, interview_id, payload):
         event = None
@@ -268,7 +291,25 @@ class InterviewManageService:
             end_at = await scheduler.validate(interviewer, start_at, now)
             expires_at = await scheduler.deadline(now)
             old_event, old_start = interview.google_event_id, interview.start_at
-            event = await self.google.create_event(interviewer.email, start_at, end_at, job.title)
+            await queue_cleanup(
+                self.session,
+                application.id,
+                old_event,
+                interview.calendar_provider,
+                interview.calendar_id,
+            )
+            event = await create_tracked_event(
+                self.session_factory,
+                self.google,
+                application.id,
+                str(interviewer.id) if self.google.provider == "google" else interviewer.email,
+                start_at,
+                end_at,
+                job.title,
+            )
+            await link_event(self.session, event)
+            interview.calendar_provider = event.provider
+            interview.calendar_id = event.calendar_id
             interview.start_at = start_at
             interview.end_at = end_at
             interview.google_event_id = event.event_id
@@ -334,7 +375,7 @@ class InterviewManageService:
                 committed = await self._committed(event.event_id) if committing else False
                 if committed:
                     # Đã lưu dù commit báo lỗi: hoàn tất như thành công.
-                    await self._cancel_old_event(old_event, application_id, interview_id)
+                    await self._cancel_queued_old_event(old_event, application_id, interview_id)
                     return body
                 if committed is False:
                     await self._compensate(event.event_id, application_id, interview_id)
@@ -347,5 +388,5 @@ class InterviewManageService:
                     "Không cập nhật được lịch phỏng vấn", 503, "calendar_unavailable"
                 ) from None
             raise
-        await self._cancel_old_event(old_event, application_id, interview_id)
+        await self._cancel_queued_old_event(old_event, application_id, interview_id)
         return body

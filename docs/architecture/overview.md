@@ -4,9 +4,9 @@ HR_Chan is a hiring and onboarding application, organized as a monorepo with a
 FastAPI backend and React frontend. Authentication, account administration, audit,
 job postings with versioned scoring criteria, CV applications with OTP,
 OpenAI-compatible CV text extraction and screening, HR application review,
-interview invitations, read-only HR interview scheduling, and candidate response
-links are implemented, as are interview results, probation tracking, reporting and a
-Google Calendar adapter over Google's Calendar MCP server (fake calendar by default). See
+interview invitations, HR interview scheduling, candidate response links and a
+single-organizer Google Calendar/Meet adapter are implemented. Google integration
+requires OAuth activation. See
 [backend](../engineering/conventions/backend.md),
 [frontend](../engineering/conventions/frontend.md), and the
 [authentication guide](../guides/authentication.md) for implementation rules and
@@ -79,8 +79,8 @@ locking an account or revoking a session rejects an otherwise valid JWT. See the
 | `src/app/modules/responses/`, `core/response_handler.py` | Public token-based responses, consent evidence, expiry and deferred calendar cleanup |
 | `src/app/modules/job_matching/` | UC2.03 job suggestions: query rewrite, embeddings, pgvector search, explanations and the job-embedding worker step |
 | `src/app/modules/notifications/` | Email templates, encrypted outbox and delivery processing |
-| `src/app/integrations/email/` | SMTP adapter for account messages and candidate/HR notifications |
-| `src/app/integrations/` | OpenAI-compatible structured screening adapter, encrypted MinIO CV object storage (`EncryptedMinioStorage`), CAPTCHA/antivirus adapters, `SqliteFakeGoogleWorkspace` or the Google Calendar MCP adapter (`McpGoogleWorkspace`, chosen by settings), and embedding/vector Protocols |
+| `src/app/integrations/email/` | Shared MIME messages, SMTP and OAuth Gmail API adapters for account and business notifications |
+| `src/app/integrations/` | OpenAI-compatible screening, encrypted MinIO CV storage, CAPTCHA/antivirus, real Google Calendar/Meet and explicit development fake adapters, embedding/vector Protocols |
 | `src/app/worker.py` | Posting expiry/retention, outbox delivery, CV/OTP cleanup, AI screening, review reminders, response expiry, and calendar cleanup |
 | `src/app/cli.py` | First-Admin bootstrap, email-template seeding, test-email CLI, dev-account/department/holiday seeding, and auth cleanup |
 | `alembic/` | Migration history (`0001`–`0017`, `application_screening`, `talent_pool_submission`): pgvector, auth/audit, jobs/criteria (`min_score`), applications/outbox, `application_scores`, interviews/response links, talent-pool consent (`SUBMISSION_FORM`), durable screening claims/results, interview results/prep/reschedule message, AI usage/budget (`0012`), HR report read indexes (`0013`), job-matching AI usage (`0014`), the talent-pool CV embedding index (`0015`), and probations (`0016`) with probation tasks and submissions (`0017`), the probation plan AI usage operation (`0019`) and the task start day (`0020`) |
@@ -141,7 +141,8 @@ names or contact details to the LLM.
 CVs use encrypted storage, and the email worker delivers
 messages through the outbox. HR review APIs provide protected application reads
 (with AI recommendations and verified evidence quotes), original CV downloads,
-interview invitations and rejection. The calendar interface uses a fake workspace.
+interview invitations and rejection. Calendar uses a configured single Google organizer;
+disabled configuration fails closed and simulation requires explicit opt-in.
 Interview reservation constraints enforce one active interview per application and
 prevent overlapping active meetings for the same interviewer. Review reminders
 deduplicate daily outbox messages under transaction-scoped locks.
@@ -152,10 +153,18 @@ detect changes between rendering and submission. An already-valid grant is
 acknowledged with its original evidence. New consent grants and renewals write
 policy evidence and token consumption in the same transaction.
 
-Cancelled interviews carry a durable cleanup flag. The worker calls the calendar
-outside PostgreSQL transactions and conditionally clears that flag after success.
-The development Google adapter shares events in a private SQLite file across API
-and worker processes. Its unit-test adapter supports isolated in-memory state.
+Migration `0023` records event provider/calendar provenance and durable creation/cleanup
+operations. Creation intent commits separately before HTTP; successful invitation links
+the intent in the application transaction. Recovery locks the application before its
+operation and skips active transactions, checks references, then cancels orphan events.
+Failed cleanup retries with capped backoff. Calendar calls are bounded; recovery holds
+its locks during deletion. Legacy cancelled rows retain the earlier flag-based sweep.
+Legacy fake IDs never reach Google and simulated links are suppressed in public views.
+Rescheduling creates a replacement event/Meet and queues cleanup of the previous event
+atomically. The explicit organizer calendar ID protects recovery across config changes.
+App-owned events carry interviewer IDs; other busy organizer events block all interviewers.
+Personal calendars and Google attendee invitations are outside this integration.
+Development fake mode still shares a private SQLite file between API and worker.
 
 With `GOOGLE_CALENDAR_MCP_URL` and the organizer account's OAuth settings,
 `build_google_workspace` returns `McpGoogleWorkspace` instead. It calls the tools of
@@ -182,20 +191,20 @@ portal from the guarded internal workspace.
 | `features/candidates/` (apply form, OTP) | Real flow: CV upload → email OTP → application, via `candidates` and `applications` APIs; capability and OTP state stay in memory |
 | `features/applications/` | HR application pipeline (`/app/hr/applications`), review modal (scores, AI recommendations, evidence quotes), CV download, reject, and interview invitation backed by real APIs |
 | `features/hr/` | HR overview (`/app/hr`) backed by `/api/v1/applications/counts`, applications, jobs, and `/api/v1/interviews` |
-| `features/interviews/` | Read-only HR schedule (`/app/hr/interviews`) backed by `GET /api/v1/interviews`; `InterviewerDashboard` still uses `MockApplicationReviewModal` and bundled mock data |
+| `features/interviews/` | Real HR schedule, reschedule/cancel actions, interviewer schedule and grading backed by `/api/v1/interviews` |
 | `features/responses/` | Public `/r/:token` candidate response flow (interview confirm/decline/reschedule and talent-pool consent), clearing the token from the URL |
-| `features/reports/` | HR reporting workspace (`/app/hr/reports`): real AI screening effectiveness, recruitment funnel, and Excel/PDF exports backed by `/api/v1/reports/*`; deferred Probation tab remains explicitly marked `MOCK` |
+| `features/reports/` | HR reporting workspace (`/app/hr/reports`): real AI screening, recruitment funnel, probation reporting and Excel/PDF exports backed by `/api/v1/reports/*` |
 | `features/probation/` | Manager and trainee probation screens on the real API: tasks, review, conclusion, the plan agent dialog (`PlanDraftDialog`) and the trainee task calendar (`ProbationCalendar`) |
 | `shared/layouts/` | Candidate portal and authenticated dashboard shell |
-| `shared/services/` | Typed HTTP transport with structured errors, plus the mock store for demonstration data |
+| `shared/services/` | Typed HTTP transport with structured errors; test fixtures live separately under `src/test/` |
 | `shared/components/ui/` | Reusable Input, Button, Card, Modal, Badge, Toast |
 | `configs/` | Environment configuration |
 
 Access tokens are never persisted; refresh, login, logout, and password change run
 inside an origin-wide Web Locks lock, and logout propagates to other tabs. Route
-guards improve navigation only — the backend remains the authority. Mock business
-datasets are demonstration data, not confidential data protected by backend
-policies, and must not be described as such.
+guards improve navigation only — the backend remains the authority. Mounted
+business screens fetch API data. Test fixtures and the unrouted WorkHandover
+demonstration are not production data sources.
 
 The real application pipeline polls every 15 seconds while visible and refetches
 on focus. It distinguishes processing, unavailable results, failures and a valid
