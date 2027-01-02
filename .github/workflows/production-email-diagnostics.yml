@@ -24,6 +24,42 @@ jobs:
           from app.core.config import get_settings
 
           settings = get_settings()
+          from urllib.parse import urlsplit
+          for name in ('jwt_secret', 'limiter_secret', 'outbox_encryption_key', 'cv_encryption_key', 'submission_token_secret', 'otp_secret'):
+              value = getattr(settings, name)
+              print(name + '_valid_length:', bool(value and len(value.get_secret_value()) >= 32))
+          origin = 'https://hr.orbit-todo.click'
+          print('frontend_url_matches_public_origin:', settings.frontend_url.rstrip('/') == origin)
+          print('public_base_url_matches_public_origin:', settings.public_base_url.rstrip('/') == origin)
+          print('cors_contains_public_origin:', origin in settings.cors_origins)
+          print('trusted_origins_contains_public_origin:', origin in (settings.trusted_origins or settings.cors_origins))
+          for name in ('cookie_secure', 'cookie_samesite', 'dev_login_enabled', 'dev_seed_enabled', 'trust_forwarded_for', 'trusted_proxy_hops', 'email_provisioning_mode'):
+              print(name + ':', getattr(settings, name))
+          print('allowed_email_domains:', ','.join(settings.allowed_email_domains))
+          print('turnstile_secret_configured:', bool(settings.turnstile_secret_key))
+          print('turnstile_hostname_matches:', settings.turnstile_expected_hostname == 'hr.orbit-todo.click')
+          print('turnstile_action_configured:', bool(settings.turnstile_expected_action))
+          print('turnstile_known_test_secret:', bool(settings.turnstile_secret_key and settings.turnstile_secret_key.get_secret_value().startswith(('1x000000', '2x000000', '3x000000'))))
+          from app.integrations.factories import build_screening_llm, build_embedding_client, build_cv_storage, build_probation_storage
+          print('screening_adapter_configured:', build_screening_llm(settings) is not None)
+          print('embedding_adapter_configured:', build_embedding_client(settings) is not None)
+          print('ai_endpoint_https:', bool(settings.base_url and urlsplit(settings.base_url).scheme == 'https'))
+          print('cv_storage_configured:', build_cv_storage(settings) is not None)
+          print('probation_storage_configured:', build_probation_storage(settings) is not None)
+          try:
+              from minio import Minio
+              client = Minio(settings.minio_endpoint, access_key=settings.minio_access_key.get_secret_value(), secret_key=settings.minio_secret_key.get_secret_value(), secure=settings.minio_secure)
+              print('cv_bucket_exists:', client.bucket_exists(settings.minio_bucket))
+              print('probation_bucket_exists:', client.bucket_exists(settings.minio_probation_bucket or settings.minio_bucket + '-probation'))
+          except Exception as exc:
+              print('storage_probe_error_type:', type(exc).__name__)
+          try:
+              import socket
+              with socket.create_connection((settings.clamav_host, settings.clamav_port), timeout=5) as sock:
+                  sock.sendall(b'zPING\0')
+                  print('clamav_ping_ok:', b'PONG' in sock.recv(128))
+          except Exception as exc:
+              print('clamav_probe_error_type:', type(exc).__name__)
           print('email_provider:', settings.email_provider)
           print('calendar_provider:', settings.calendar_provider)
           print('calendar_id_configured:', bool(settings.google_calendar_id))
@@ -39,6 +75,11 @@ jobs:
               dsn = str(settings.database_url).replace('postgresql+asyncpg://', 'postgresql://', 1)
               connection = await asyncpg.connect(dsn)
               try:
+                  print('database_revision:', await connection.fetchval('SELECT version_num FROM alembic_version'))
+                  from app.modules.notifications.seeds import TEMPLATE_SEEDS
+                  codes = set(await connection.fetch('SELECT code FROM email_templates'))
+                  existing = {row['code'] for row in codes}
+                  print('missing_email_templates:', ','.join(seed.code.value for seed in TEMPLATE_SEEDS if seed.code.value not in existing) or 'none')
                   template = await connection.fetchval(
                       "SELECT EXISTS (SELECT 1 FROM email_templates WHERE code = 'OTP_APPLY')"
                   )
@@ -68,3 +109,4 @@ jobs:
               print('diagnostic_error_type:', type(exc).__name__)
               raise SystemExit(1)
           PY
+          docker inspect --format '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' hr-chan-backend hr-chan-worker hr-chan-frontend hr-chan-db hr-chan-minio hr-chan-clamav
