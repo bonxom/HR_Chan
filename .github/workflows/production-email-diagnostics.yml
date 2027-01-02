@@ -25,6 +25,8 @@ jobs:
 
           settings = get_settings()
           print('email_provider:', settings.email_provider)
+          print('calendar_provider:', settings.calendar_provider)
+          print('calendar_id_configured:', bool(settings.google_calendar_id))
           print('smtp_host_configured:', bool(settings.smtp_host))
           print('smtp_tls:', bool(settings.smtp_use_tls or settings.smtp_use_ssl))
           print('gmail_credentials_configured:', all((
