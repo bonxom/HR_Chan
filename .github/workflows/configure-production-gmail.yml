@@ -31,7 +31,7 @@ jobs:
           import urllib.request
 
           config = json.loads(os.environ['GMAIL_OAUTH_CONFIG'])
-          names = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS')
+          names = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS', 'GOOGLE_CALENDAR_ID')
           if any(not isinstance(config.get(name), str) or not config[name].strip() for name in names):
               raise SystemExit('Gmail config is incomplete')
           if any('\n' in config[name] or '\r' in config[name] for name in names):
@@ -49,8 +49,13 @@ jobs:
                   urllib.request.Request('https://oauth2.googleapis.com/token', data=body),
                   timeout=10,
               ) as response:
-                  if not json.load(response).get('access_token'):
+                  token = json.load(response).get('access_token')
+                  if not token:
                       raise SystemExit('OAuth response had no access token')
+              calendar_url = 'https://www.googleapis.com/calendar/v3/calendars/' + urllib.parse.quote(config['GOOGLE_CALENDAR_ID'], safe='') + '/events?maxResults=1'
+              with urllib.request.urlopen(urllib.request.Request(calendar_url, headers={'Authorization': 'Bearer ' + token}), timeout=10) as response:
+                  if response.status != 200:
+                      raise SystemExit('Calendar access check failed')
           except Exception as exc:
               print('oauth_validation_error_type:', type(exc).__name__)
               raise SystemExit(1) from None
@@ -129,9 +134,10 @@ jobs:
           config = json.loads(os.environ['GMAIL_OAUTH_CONFIG'])
           updates = {
               'EMAIL_PROVIDER': 'gmail-api',
+              'CALENDAR_PROVIDER': 'google',
               **{name: config[name] for name in (
                   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-                  'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS',
+                  'GOOGLE_REFRESH_TOKEN', 'MAIL_FROM_ADDRESS', 'GOOGLE_CALENDAR_ID',
               )},
           }
           lines = [line for line in path.read_text().splitlines()
@@ -152,9 +158,11 @@ jobs:
             docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate --wait backend worker)
           docker exec -i hr-chan-backend python - <<'PY'
           import asyncio
+          from datetime import datetime, timedelta, UTC
           from app.core.config import get_settings
           from app.integrations.email.message import EmailMessage
           from app.integrations.email.service import build_email_service
+          from app.integrations.google_workspace.google_api import GoogleCalendarWorkspace
 
           settings = get_settings()
           if settings.email_provider != 'gmail-api':
@@ -166,6 +174,9 @@ jobs:
               html_body='',
           )
           try:
+              now = datetime.now(UTC)
+              asyncio.run(GoogleCalendarWorkspace(settings).free_busy([], now, now + timedelta(days=1)))
+              print('production_calendar_read: success')
               asyncio.run(build_email_service(settings).send(message))
           except Exception as exc:
               print('gmail_send_error_type:', type(exc).__name__)
